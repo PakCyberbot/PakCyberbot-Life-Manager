@@ -302,12 +302,15 @@ export function createDriveSync(store: ElectronDataStore) {
     return createData.id;
   }
 
-  async function findFile(accessToken: string, folderId: string): Promise<{ id: string; modifiedTime: string } | null> {
+  async function findFile(
+    accessToken: string,
+    folderId: string
+  ): Promise<{ id: string; modifiedTime: string; size?: string } | null> {
     const q = encodeURIComponent(`name='${DB_FILE_NAME}' and '${folderId}' in parents and trashed=false`);
-    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime)`, {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime,size)`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    const data = (await res.json()) as { files?: { id: string; modifiedTime: string }[] };
+    const data = (await res.json()) as { files?: { id: string; modifiedTime: string; size?: string }[] };
     return data.files?.[0] ?? null;
   }
 
@@ -422,7 +425,18 @@ export function createDriveSync(store: ElectronDataStore) {
       if (!res.ok) return { ok: false, error: `Drive download failed (${res.status}).` };
 
       const buf = Buffer.from(await res.arrayBuffer());
-      fs.writeFileSync(dbFilePath, buf);
+      // Never let a bad download replace the real database — the same lesson mobile learned the
+      // hard way (a half-written file over the live database left the app unable to boot). The
+      // bytes must be a SQLite file and, when Drive reports one, exactly the expected size; they're
+      // then written to a temp file and renamed into place, so a crash mid-write can't leave a
+      // truncated database behind either.
+      const expectedSize = file.size ? Number(file.size) : null;
+      if (buf.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0' || (expectedSize !== null && buf.length !== expectedSize)) {
+        return { ok: false, error: 'The file downloaded from Drive was incomplete or not a database — your local data was left untouched.' };
+      }
+      const tempPath = `${dbFilePath}.download`;
+      fs.writeFileSync(tempPath, buf);
+      fs.renameSync(tempPath, dbFilePath);
       // A plain, immediate fs write to the sidecar file, not store.setSetting — this has to
       // survive the app.exit() that Auto Sync's pull-on-startup fires right after this returns,
       // which a debounced ElectronDataStore write never would (see the top-of-file comment).

@@ -8,6 +8,7 @@ import { scheduleTimeTableNotifications, TIME_TABLE_NOTIFICATIONS_SETTING_KEY } 
 import { scheduleCalendarNotifications, CALENDAR_NOTIFICATIONS_SETTING_KEY } from './notifications/calendarNotifications';
 import { useShareIntentCapture } from './native/useShareIntentCapture';
 import { runBackHandlers } from './native/backButtonStack';
+import { DB_RECOVERY_NOTICE_KEY } from '@life-manager/db/src/capacitorDriver';
 import { MobileDashboardScreen } from './screens/MobileDashboardScreen';
 import { MobileLibraryScreen } from './screens/MobileLibraryScreen';
 import { MoreScreen } from './screens/MoreScreen';
@@ -45,6 +46,16 @@ export function App() {
   const { slots, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
   const { events, fetchEvents, loaded: calendarLoaded } = useCalendarStore();
   const [autoSyncFailedMessage, setAutoSyncFailedMessage] = useState<string | null>(null);
+  // One-shot: capacitorDriver.ts leaves this behind when startup had to repair a damaged database.
+  const [dbRecoveryNotice, setDbRecoveryNotice] = useState<string | null>(() => {
+    try {
+      const notice = localStorage.getItem(DB_RECOVERY_NOTICE_KEY);
+      if (notice) localStorage.removeItem(DB_RECOVERY_NOTICE_KEY);
+      return notice;
+    } catch {
+      return null;
+    }
+  });
 
   const { pendingWebLinkShare, resolvePendingWebLinkShare, dismissPendingWebLinkShare } = useShareIntentCapture(setScreen);
 
@@ -148,6 +159,7 @@ export function App() {
         {screen === 'news' && <NewsView onNavigate={setScreen} />}
       </MobileShell>
       <Toast message={autoSyncFailedMessage} onDismiss={() => setAutoSyncFailedMessage(null)} />
+      <Toast message={dbRecoveryNotice} onDismiss={() => setDbRecoveryNotice(null)} durationMs={15000} />
       <Dialog
         open={!!pendingWebLinkShare}
         onClose={dismissPendingWebLinkShare}

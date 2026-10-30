@@ -14,6 +14,9 @@ import { decryptSecretWeb, encryptSecretWeb, SECRET_SETTING_KEYS_WEB } from './s
 
 const DB_NAME = 'life-manager';
 
+/** localStorage key holding a one-shot message for the UI when startup had to repair the database. */
+export const DB_RECOVERY_NOTICE_KEY = 'dbRecoveryNotice';
+
 // Same seed data as electronDriver.ts — kept in sync manually since this file
 // can't share code across a Node-vs-WebView boundary that cleanly.
 const DEFAULT_QUOTES: string[] = [
@@ -89,10 +92,15 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
 
   const consistency = await sqlite.checkConnectionsConsistency();
   const isConn = (await sqlite.isConnection(DB_NAME, false)).result;
-  const db: SQLiteDBConnection =
+  let db: SQLiteDBConnection =
     consistency.result && isConn
       ? await sqlite.retrieveConnection(DB_NAME, false)
       : await sqlite.createConnection(DB_NAME, false, 'no-encryption', 1, false);
+
+  // Resolved before open() — the plugin's getUrl() only needs the connection object to exist
+  // (Database.java just returns its File path), so this works even when the file won't open,
+  // which is exactly when the recovery below needs it.
+  const dbFilePath = (await db.getUrl()).url ?? '';
 
   // A genuinely corrupted on-disk file used to throw here and propagate all the way up to
   // main.tsx's bootstrap() with nothing catching it — the app just sat on its "Loading your
@@ -103,36 +111,77 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
   // fails on the very first `PRAGMA journal_mode` it runs against the file, before this driver
   // ever gets a chance to run its own schema/migration statements.
   //
-  // Best-effort self-heal: retry once against a freshly deleted file. This does NOT reliably work
-  // for this exact failure mode — confirmed by reading the plugin's own Android source
-  // (Database.java's deleteDB() tries to open() the file first, purely to close it cleanly,
-  // before removing it, so it throws the identical corruption error instead of ever deleting
-  // anything — there is no lower-level "just unlink the bytes" call exposed to JS.  It's still
-  // attempted here (cheap, and it does help a milder corruption where open() partially succeeds),
-  // but a second failure is expected and must never be swallowed: it propagates as a real,
-  // typed error so main.tsx can show the user something actionable instead of hanging silently a
-  // second time. There is no way to recover the corrupted bytes themselves — if this device ever
-  // pushed to Drive before going bad, that copy is untouched (a push only ever uploads from a
-  // database that was actually open and working at the time), so reconnecting Drive and Pulling
-  // in Settings is the real way back, not anything this function can do on its own.
+  // Self-heal. The plugin's own db.delete() can't do this — Database.java's deleteDB() tries to
+  // open() the file first, purely to close it cleanly, so it throws the identical corruption error
+  // instead of deleting anything (confirmed in the field: the app then dead-ended on the startup
+  // error screen until the user cleared app storage by hand). @capacitor/filesystem's deleteFile/
+  // copy *can* touch the raw file directly, so recovery goes through that instead:
+  //   1. If Drive pull's `.prev` backup exists (mobileDriveSync.ts keeps the pre-pull file there),
+  //      restore it — the device is back exactly as it was before the bad pull, Drive connection
+  //      and all.
+  //   2. Otherwise unlink the corrupted file and start from an empty database — the app boots,
+  //      and the user can reconnect Drive in Settings and Pull their data back.
+  // Either way a one-shot notice is left in localStorage for App.tsx to show, so this never
+  // happens silently. If even a fresh database won't open, the error still propagates to
+  // main.tsx's StartupErrorScreen.
   try {
     await db.open();
   } catch (openError) {
-    console.warn('[capacitorDriver] db.open() failed — attempting to discard and recreate the database:', openError);
+    console.warn('[capacitorDriver] db.open() failed — attempting recovery:', openError);
+    if (!dbFilePath) throw new Error(`Could not open the local database (${String(openError)}).`);
     try {
-      await db.delete();
+      await sqlite.closeConnection(DB_NAME, false);
+    } catch {
+      // The connection may not be registered as open — fine, we only need the file released.
+    }
+    const removeFile = async (path: string) => {
+      try {
+        await Filesystem.deleteFile({ path });
+      } catch {
+        // Fine if it doesn't exist.
+      }
+    };
+    for (const suffix of ['', '-wal', '-shm', '-journal']) await removeFile(`${dbFilePath}${suffix}`);
+
+    let restoredBackup = false;
+    try {
+      await Filesystem.copy({ from: `${dbFilePath}.prev`, to: dbFilePath });
+      restoredBackup = true;
+    } catch {
+      // No backup to restore — continue with a fresh, empty database.
+    }
+
+    const reopen = async () => {
+      db = await sqlite.createConnection(DB_NAME, false, 'no-encryption', 1, false);
       await db.open();
-    } catch (recoveryError) {
-      throw new Error(
-        `Could not open the local database — it appears to be corrupted and could not be automatically repaired (${String(recoveryError)}).`
+    };
+    try {
+      await reopen();
+    } catch (restoreError) {
+      if (!restoredBackup) {
+        throw new Error(`Could not open the local database, even after resetting it (${String(restoreError)}).`);
+      }
+      // The backup itself was bad too — fall back to a fresh database.
+      try {
+        await sqlite.closeConnection(DB_NAME, false);
+      } catch {
+        // As above.
+      }
+      for (const suffix of ['', '-wal', '-shm', '-journal']) await removeFile(`${dbFilePath}${suffix}`);
+      restoredBackup = false;
+      await reopen();
+    }
+    try {
+      localStorage.setItem(
+        DB_RECOVERY_NOTICE_KEY,
+        restoredBackup
+          ? 'Your local data was damaged and has been restored to how it was before the last Drive pull.'
+          : 'Your local data was damaged and has been reset. Reconnect Google Drive in Settings and Pull to get your data back.'
       );
+    } catch {
+      // Best-effort notice only.
     }
   }
-
-  // Cached once, right after opening — needed by importRawDatabase (below) and by anything reading the
-  // path post-close (Drive pull, via getDatabaseFilePath()), since a closed/reopening connection can't be
-  // relied on to answer getUrl() consistently mid-operation.
-  const dbFilePath = (await db.getUrl()).url ?? '';
 
   for (const statement of SCHEMA_STATEMENTS) await db.execute(statement);
 

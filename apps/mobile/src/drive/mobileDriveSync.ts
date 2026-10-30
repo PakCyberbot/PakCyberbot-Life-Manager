@@ -100,6 +100,10 @@ export function createMobileDriveSync(store: MobileDataStore): DriveApi {
   // both triggers pullIfNewer() at startup AND subscribes via onAutoSyncFailed, same two-step shape
   // as desktop's App.tsx, backed by this plain in-module listener list instead of ipcRenderer.
   let autoSyncFailListeners: Array<(message: string) => void> = [];
+  // Guards against Auto Sync's startup pull and a manual Pull from Settings (or a debounced
+  // auto-push) overlapping on the same database file. Stays true after a successful swap — the
+  // page reloads right after, and nothing should touch the file in that window.
+  let pullInProgress = false;
   async function credentials() {
     return {
       clientId: await store.getSetting('googleClientId'),
@@ -269,17 +273,23 @@ export function createMobileDriveSync(store: MobileDataStore): DriveApi {
     return (createRes.data as { id: string }).id;
   }
 
-  async function findFile(accessToken: string, folderId: string): Promise<{ id: string; modifiedTime: string } | null> {
+  async function findFile(
+    accessToken: string,
+    folderId: string
+  ): Promise<{ id: string; modifiedTime: string; size?: string } | null> {
     const q = encodeURIComponent(`name='${DB_FILE_NAME}' and '${folderId}' in parents and trashed=false`);
     const res = await driveFetch({
-      url: `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime)`,
+      url: `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime,size)`,
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    const data = (res.data ?? {}) as { files?: { id: string; modifiedTime: string }[] };
+    const data = (res.data ?? {}) as { files?: { id: string; modifiedTime: string; size?: string }[] };
     return data.files?.[0] ?? null;
   }
 
   async function push(): Promise<{ ok: boolean; error?: string }> {
+    // Never upload while a pull is swapping the database file — that would push a half-replaced
+    // file to Drive and poison every other device's next pull too.
+    if (pullInProgress) return { ok: false, error: 'A pull is in progress — try again in a moment.' };
     const accessToken = await getAccessToken();
     if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
 
@@ -340,11 +350,29 @@ export function createMobileDriveSync(store: MobileDataStore): DriveApi {
     }
   }
 
+  // Real bug found in the field (v1.2.0, a ~9 MB database after books were synced from desktop):
+  // pull() used to close the connection and then FileTransfer.downloadFile straight over the live
+  // database file — the native downloader opens the target with a plain truncating
+  // FileOutputStream and streams into it, no temp file. The app process died partway through that
+  // download (logs show the old process replaced by a fresh one with no JS error in between), so
+  // the next launch found a half-written file: "database disk image is malformed" on the very
+  // first PRAGMA, and the app could never boot again. Drive's own copy was confirmed byte-identical
+  // to desktop's and healthy — the damage was purely this in-place overwrite. Now: download to a
+  // separate temp file while the live database stays untouched and open, verify it's complete
+  // (byte size must match Drive's metadata), and only then close the connection, keep the old file
+  // as a `.prev` backup (capacitorDriver.ts restores it automatically if the new one ever fails to
+  // open), and swap the new one in with a rename. Any interruption before the rename now leaves
+  // only a stray temp file behind, never a broken database.
   async function pull(): Promise<{ ok: boolean; error?: string }> {
-    const accessToken = await getAccessToken();
-    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
-
+    if (pullInProgress) return { ok: false, error: 'A pull is already in progress.' };
+    pullInProgress = true;
+    let tempPath: string | null = null;
+    let closed = false;
+    let swapped = false;
     try {
+      const accessToken = await getAccessToken();
+      if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
+
       const dbFilePath = await store.getDatabaseFilePath();
       if (!dbFilePath) return { ok: false, error: 'Could not locate the database file on this device.' };
 
@@ -352,32 +380,70 @@ export function createMobileDriveSync(store: MobileDataStore): DriveApi {
       const file = await findFile(accessToken, folderId);
       if (!file) return { ok: false, error: 'No backup found in Drive yet — push from a device first.' };
 
-      // Release the file lock before overwriting it — the same reasoning as
-      // importRawDatabase's local-backup-import path.
-      await store.close();
-
+      tempPath = `${dbFilePath}.download`;
       await FileTransfer.downloadFile({
         url: `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`,
-        path: dbFilePath,
+        path: tempPath,
         headers: { Authorization: `Bearer ${accessToken}` },
-        // Defaults to 60s otherwise — this file is a personal database, typically a few MB at
-        // most, so failing faster surfaces a real network problem sooner than leaving the UI
-        // showing "Pulling…" for a full minute with no feedback.
+        // Defaults to 60s otherwise — failing faster surfaces a real network problem sooner than
+        // leaving the UI showing "Pulling…" for a full minute with no feedback.
         connectTimeout: 30_000,
         readTimeout: 30_000,
       });
 
+      const downloaded = await Filesystem.stat({ path: tempPath });
+      const expected = file.size ? Number(file.size) : null;
+      if (downloaded.size < 100 || (expected !== null && downloaded.size !== expected)) {
+        return {
+          ok: false,
+          error: `Download from Drive was incomplete (${downloaded.size} of ${expected ?? '?'} bytes) — your local data was left untouched. Try again on a stable connection.`,
+        };
+      }
+
+      // Release the file lock before swapping — the same reasoning as importRawDatabase's
+      // local-backup-import path. From here on the live database is closed, so failures must
+      // still reload rather than leave the UI talking to a closed connection.
+      await store.close();
+      closed = true;
+      try {
+        await Filesystem.deleteFile({ path: `${dbFilePath}.prev` });
+      } catch {
+        // Fine if there's no previous backup yet.
+      }
+      try {
+        await Filesystem.copy({ from: dbFilePath, to: `${dbFilePath}.prev` });
+      } catch {
+        // Best-effort — the swap below is still safe without a backup, just not undoable.
+      }
+      await Filesystem.rename({ from: tempPath, to: dbFilePath });
+      swapped = true;
+
       // localStorage, not store.setSetting — this has to survive the database file having just
-      // been overwritten wholesale above, which a setting written *into* that same database never
+      // been replaced wholesale above, which a setting written *into* that same database never
       // would (see the top-of-file comment).
       writeDriveSyncState({ lastPulledAt: new Date().toISOString(), driveFileModifiedTime: file.modifiedTime });
 
       // Mirrors desktop's app.relaunch() after a pull — a fresh createCapacitorDataStore()
-      // call on reload opens a new connection against the freshly-downloaded file.
+      // call on reload opens a new connection against the freshly-swapped file.
       setTimeout(() => window.location.reload(), 400);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String(err) };
+    } finally {
+      if (tempPath && !swapped) {
+        try {
+          await Filesystem.deleteFile({ path: tempPath });
+        } catch {
+          // Nothing to clean up.
+        }
+      }
+      if (closed && !swapped) {
+        // The connection is already closed but the old file is still in place — reload so the app
+        // reopens it rather than carrying on against a closed connection.
+        setTimeout(() => window.location.reload(), 400);
+      } else if (!swapped) {
+        pullInProgress = false;
+      }
     }
   }
 
