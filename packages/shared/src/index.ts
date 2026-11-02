@@ -509,6 +509,148 @@ export interface BodyMetric extends BaseRow {
 }
 
 // ---------------------------------------------------------------------------
+// Mind Maps — a free-form canvas (text/image nodes, connections between them,
+// freehand drawing). The whole canvas lives as one JSON document in a single
+// `data` TEXT column rather than a table per element: a map is always loaded,
+// edited, and saved as one unit, and that keeps it inside the same generic
+// CRUD path every other table uses (no new IPC, no per-element rows to sync).
+// ---------------------------------------------------------------------------
+
+export interface MindMap extends BaseRow {
+  title: string;
+  /** JSON-serialized MindMapData — parse with parseMindMapData(), never JSON.parse directly. */
+  data: string;
+}
+
+/** Named palette keys (not raw hex) so every element follows the light/dark theme's own accent
+ * colors — see MINDMAP_COLORS in packages/ui's mindmap editor for the key → CSS-variable mapping. */
+export type MindMapColor = 'default' | 'violet' | 'blue' | 'amber' | 'emerald' | 'rose' | 'teal' | 'ink';
+/** Only for `text` nodes — the box style around the text. */
+export type MindMapNodeShape = 'rounded' | 'pill' | 'plain';
+export type MindMapFontSize = 'sm' | 'md' | 'lg' | 'xl';
+export type MindMapNodeType = 'text' | 'image' | 'emoji' | 'shape' | 'drawing' | 'link' | 'ref';
+/** What a `ref` node points at elsewhere in the app. `localPath` is a raw file/folder on one
+ * computer (desktop only to open, same hostname gating as File Manager). */
+export type MindMapRefType = 'goal' | 'milestone' | 'task' | 'book' | 'video' | 'webLink' | 'fileLink' | 'localPath' | 'event';
+/** Only for `shape` nodes — the geometric outline drawn (see packages/ui's mindmapShapes.tsx). */
+export type MindMapShapeKind =
+  | 'rectangle'
+  | 'rounded'
+  | 'ellipse'
+  | 'diamond'
+  | 'triangle'
+  | 'hexagon'
+  | 'star'
+  | 'parallelogram'
+  | 'arrow'
+  | 'heart'
+  | 'speech';
+
+export interface MindMapNode {
+  id: ID;
+  /** text: a self-sizing idea box. image: an inlined picture. emoji: a single emoji glyph scaled
+   * to the node's height. shape: a geometric outline with an optional label (`text`). drawing: a
+   * group of pen strokes that moves/resizes as one object — see `strokes` below. link: a web page
+   * card (`url`, title in `text`, preview image in `src`, `favicon`). ref: a live card for
+   * something elsewhere in the app (`refType`/`refId`) — `text`/`subtitle` are a snapshot shown
+   * only if the live item can't be found (deleted, or not on this device). */
+  type: MindMapNodeType;
+  refType?: MindMapRefType;
+  refId?: ID;
+  /** milestone → its goal's id; localPath → the hostname it was picked on. */
+  refParentId?: string;
+  subtitle?: string;
+  /** link → the page URL; localPath ref → the file/folder path. */
+  url?: string;
+  favicon?: string | null;
+  /** Top-left corner, in world (canvas) coordinates. */
+  x: number;
+  y: number;
+  width: number;
+  /** For text nodes (and link/ref cards without `fixedHeight`) this is the last *measured* rendered
+   * height — they size their own height to their content. For every other type it's the real
+   * display height. */
+  height: number;
+  /** link/ref cards only: true once the user has resized the card's height by hand — it then keeps
+   * that height (content clipped to fit) instead of following its content. */
+  fixedHeight?: boolean;
+  text?: string;
+  /** data: URI, downscaled on insert so a dropped photo can't bloat the database. */
+  src?: string;
+  color: MindMapColor;
+  shape?: MindMapNodeShape;
+  shapeKind?: MindMapShapeKind;
+  fontSize?: MindMapFontSize;
+  /** `drawing` nodes only: strokes in the drawing's own native coordinate space (0,0 = the
+   * drawing's top-left as first drawn), plus that native size — the node's current width/height
+   * scale them, so a drawing resizes as one object. */
+  strokes?: MindMapStroke[];
+  drawingWidth?: number;
+  drawingHeight?: number;
+  /** Free-form details shown in the object's details popup — any node type can carry them. */
+  notes?: string;
+  /** An optional URL attached to the object, openable from its details popup. */
+  link?: string;
+}
+
+export interface MindMapEdge {
+  id: ID;
+  from: ID;
+  to: ID;
+  color: MindMapColor;
+  /** Draw an arrowhead at the `to` end. */
+  arrow?: boolean;
+}
+
+export interface MindMapStroke {
+  id: ID;
+  /** Flat [x0, y0, x1, y1, …] world-coordinate list. */
+  points: number[];
+  color: MindMapColor;
+  width: number;
+}
+
+export interface MindMapViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface MindMapData {
+  version: 1;
+  nodes: MindMapNode[];
+  edges: MindMapEdge[];
+  /** Loose pen strokes — only exist while a drawing is still in progress (or in maps made before
+   * drawings were grouped). Finishing a pen session groups them into one `drawing` node. */
+  strokes: MindMapStroke[];
+  viewport: MindMapViewport;
+}
+
+export function emptyMindMapData(): MindMapData {
+  return { version: 1, nodes: [], edges: [], strokes: [], viewport: { x: 0, y: 0, zoom: 1 } };
+}
+
+/** Tolerant parse — a malformed/empty `data` column yields an empty canvas rather than throwing,
+ * and missing arrays/viewport (e.g. a future or partially-written document) are filled in. */
+export function parseMindMapData(raw: string | null | undefined): MindMapData {
+  const empty = emptyMindMapData();
+  if (!raw) return empty;
+  try {
+    const parsed = JSON.parse(raw) as Partial<MindMapData>;
+    return {
+      version: 1,
+      nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
+      edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+      strokes: Array.isArray(parsed.strokes) ? parsed.strokes : [],
+      viewport:
+        parsed.viewport && typeof parsed.viewport.zoom === 'number' && parsed.viewport.zoom > 0 ? parsed.viewport : empty.viewport,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Toggleable sections
 // ---------------------------------------------------------------------------
 
@@ -528,6 +670,7 @@ export const TOGGLEABLE_SECTIONS = [
   'jobs',
   'fileManager',
   'health',
+  'mindMaps',
 ] as const;
 
 export type ToggleableSectionId = (typeof TOGGLEABLE_SECTIONS)[number];

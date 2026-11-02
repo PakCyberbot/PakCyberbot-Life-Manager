@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clapperboard,
   HeartPulse,
+  Network,
   Newspaper,
   Settings as SettingsIcon,
   Target,
@@ -17,6 +18,7 @@ import type { MobileScreenId, ReadOnlySectionId } from '../navigation';
 
 const SECTIONS: { id: ReadOnlySectionId; label: string; icon: typeof Target; accent: string }[] = [
   { id: 'goals', label: 'Goals', icon: Target, accent: 'text-accentGoals bg-accentGoals/10' },
+  { id: 'mindMaps', label: 'Mind Maps', icon: Network, accent: 'text-accentGoals bg-accentGoals/10' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, accent: 'text-accentCalendar bg-accentCalendar/10' },
   { id: 'money', label: 'Savings', icon: Wallet, accent: 'text-accentMoney bg-accentMoney/10' },
   { id: 'entertainment', label: 'Entertainment', icon: Clapperboard, accent: 'text-accentLibrary bg-accentLibrary/10' },
@@ -36,7 +38,7 @@ export function MoreScreen({ onNavigate }: { onNavigate: (s: MobileScreenId) => 
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">More</h1>
-        <p className="mt-1 text-sm text-muted">A quick look at everything else — view only.</p>
+        <p className="mt-1 text-sm text-muted">Everything else — mostly a quick look, with Goals and Savings editable.</p>
       </div>
 
       <Card className="divide-y divide-border overflow-hidden">

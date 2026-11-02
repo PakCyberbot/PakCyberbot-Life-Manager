@@ -422,6 +422,18 @@ export const SCHEMA_STATEMENTS: string[] = [
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
   )`,
+  // Mind Maps — one row per map; the whole canvas (nodes/edges/strokes/
+  // viewport) is a single JSON document in `data` (see MindMapData in
+  // packages/shared). Hard-deleted on remove, like Library items, since a
+  // map can carry sizable inlined data: URI images.
+  `CREATE TABLE IF NOT EXISTS mindMaps (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
   `CREATE TABLE IF NOT EXISTS bodyMetrics (
     id TEXT PRIMARY KEY,
     date TEXT NOT NULL,

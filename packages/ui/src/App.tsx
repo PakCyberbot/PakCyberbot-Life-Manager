@@ -17,6 +17,7 @@ import { EarningWaysScreen } from './screens/EarningWaysScreen';
 import { JobsScreen } from './screens/JobsScreen';
 import { FileManagerScreen } from './screens/FileManagerScreen';
 import { HealthScreen } from './screens/HealthScreen';
+import { MindMapsScreen } from './screens/MindMapsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 
 export function App() {
@@ -56,6 +57,7 @@ export function App() {
         {screen === 'jobs' && <JobsScreen onNavigate={setScreen} />}
         {screen === 'fileManager' && <FileManagerScreen />}
         {screen === 'health' && <HealthScreen />}
+        {screen === 'mindMaps' && <MindMapsScreen onNavigate={setScreen} />}
         {screen === 'settings' && <SettingsScreen />}
       </AppShell>
       <Toast message={autoSyncFailedMessage} onDismiss={() => setAutoSyncFailedMessage(null)} />

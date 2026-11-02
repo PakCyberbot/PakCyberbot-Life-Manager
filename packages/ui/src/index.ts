@@ -20,3 +20,6 @@ export { Toast } from './components/ui/Toast';
 export { PageNumberDial } from './components/ui/PageNumberDial';
 export { QuoteText } from './components/ui/QuoteText';
 export { renderQuoteMarkdown } from './lib/quoteMarkdown';
+export { MindMapEditor } from './components/mindmap/MindMapEditor';
+export { MindMapPreview } from './components/mindmap/MindMapPreview';
+export { useMindMapAutosave, type MindMapSaveStatus } from './components/mindmap/useMindMapAutosave';

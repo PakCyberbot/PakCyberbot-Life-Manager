@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, CalendarCheck2, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useCalendarStore } from '@life-manager/core';
+import { useCalendarStore, useUiFocusStore } from '@life-manager/core';
 import { toLocalDateKey, isSameMonth, isPastEvent, relativeDayLabel, type CalendarEvent } from '@life-manager/shared';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -99,6 +99,20 @@ export function CalendarScreen() {
     setSelectedDate(null);
     setEditingEvent(null);
   };
+
+  // A Mind Map reference card can ask Calendar to jump to one event: show its month and open it.
+  const { eventFocus, clearEventFocus } = useUiFocusStore();
+  useEffect(() => {
+    if (!eventFocus || !loaded) return;
+    const event = events.find((e) => e.id === eventFocus);
+    if (event) {
+      setCursor(new Date(event.startAt));
+      setTab(isPastEvent(event, new Date()) ? 'archived' : 'upcoming');
+      openEditDialog(event);
+    }
+    clearEventFocus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventFocus, loaded, events]);
 
   return (
     <div className="space-y-6">

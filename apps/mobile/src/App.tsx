@@ -21,6 +21,7 @@ import { EarningWaysView } from './screens/readonly/EarningWaysView';
 import { JobsView } from './screens/readonly/JobsView';
 import { HealthView } from './screens/readonly/HealthView';
 import { NewsView } from './screens/readonly/NewsView';
+import { MindMapsView } from './screens/MindMapsView';
 
 // Every "section" screen reached via the More menu (readonly/*View.tsx plus Settings) already
 // sends its own in-app back arrow to 'more' — SectionHeader's onBack={() => onNavigate('more')}
@@ -36,6 +37,7 @@ const SECTION_SCREENS: ReadonlySet<MobileScreenId> = new Set([
   'jobs',
   'health',
   'news',
+  'mindMaps',
   'settings',
 ]);
 
@@ -157,6 +159,7 @@ export function App() {
         {screen === 'jobs' && <JobsView onNavigate={setScreen} />}
         {screen === 'health' && <HealthView onNavigate={setScreen} />}
         {screen === 'news' && <NewsView onNavigate={setScreen} />}
+        {screen === 'mindMaps' && <MindMapsView onNavigate={setScreen} />}
       </MobileShell>
       <Toast message={autoSyncFailedMessage} onDismiss={() => setAutoSyncFailedMessage(null)} />
       <Toast message={dbRecoveryNotice} onDismiss={() => setDbRecoveryNotice(null)} durationMs={15000} />

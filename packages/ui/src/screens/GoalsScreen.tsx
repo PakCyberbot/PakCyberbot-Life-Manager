@@ -182,6 +182,15 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goals]);
 
+  // A Mind Map reference card (or anything else) can ask Goals to open one goal's detail directly.
+  const { goalFocus, clearGoalFocus } = useUiFocusStore();
+  useEffect(() => {
+    if (!goalFocus || !loaded) return;
+    const goal = goals.find((g) => g.id === goalFocus);
+    if (goal) setDetailGoal(goal);
+    clearGoalFocus();
+  }, [goalFocus, loaded, goals, clearGoalFocus]);
+
   const quickTasks = useMemo(() => tasks.filter((t) => !t.linkedGoalId), [tasks]);
 
   return (
