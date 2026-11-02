@@ -527,7 +527,18 @@ export interface MindMap extends BaseRow {
 export type MindMapColor = 'default' | 'violet' | 'blue' | 'amber' | 'emerald' | 'rose' | 'teal' | 'ink';
 /** Only for `text` nodes — the box style around the text. */
 export type MindMapNodeShape = 'rounded' | 'pill' | 'plain';
-export type MindMapFontSize = 'sm' | 'md' | 'lg' | 'xl';
+export type MindMapFontSize = 'sm' | 'md' | 'lg' | 'xl' | 'xxl';
+/** Horizontal text alignment inside a `text`/`shape` label. Unset keeps the original heuristic
+ * (left for Markdown-rich or plain-style text, center otherwise, per node type — see
+ * MindMapEditor's `alignClasses`). */
+export type MindMapAlign = 'left' | 'center' | 'right';
+/** `shape` nodes only. 'none' leaves just the outline — the shape's interior (and anything behind
+ * it, including connector lines) shows through, which is the point of using it as a boundary. */
+export type MindMapFill = 'solid' | 'none';
+/** `shape` nodes only — where the label sits. 'center' (the default) uses the shape's own usable-
+ * interior inset (see SHAPE_LABEL_INSET); anything else pins a small label badge to that edge/
+ * corner of the shape's bounding box instead, for things like a diagram's corner tag. */
+export type MindMapLabelPosition = 'center' | 'top' | 'bottom' | 'left' | 'right' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type MindMapNodeType = 'text' | 'image' | 'emoji' | 'shape' | 'drawing' | 'link' | 'ref';
 /** What a `ref` node points at elsewhere in the app. `localPath` is a raw file/folder on one
  * computer (desktop only to open, same hostname gating as File Manager). */
@@ -581,6 +592,13 @@ export interface MindMapNode {
   shape?: MindMapNodeShape;
   shapeKind?: MindMapShapeKind;
   fontSize?: MindMapFontSize;
+  /** Unset keeps the existing content-based heuristic — see MindMapAlign. */
+  align?: MindMapAlign;
+  /** `shape` nodes only — see MindMapFill. Unset behaves as 'solid' (the original, only, behavior). */
+  fill?: MindMapFill;
+  /** `shape` nodes only — see MindMapLabelPosition. Unset behaves as 'center' (the original, only,
+   * behavior). */
+  labelPosition?: MindMapLabelPosition;
   /** `drawing` nodes only: strokes in the drawing's own native coordinate space (0,0 = the
    * drawing's top-left as first drawn), plus that native size — the node's current width/height
    * scale them, so a drawing resizes as one object. */
@@ -598,8 +616,10 @@ export interface MindMapEdge {
   from: ID;
   to: ID;
   color: MindMapColor;
+  /** Draw an arrowhead at the `from` end. */
+  arrowStart?: boolean;
   /** Draw an arrowhead at the `to` end. */
-  arrow?: boolean;
+  arrowEnd?: boolean;
 }
 
 export interface MindMapStroke {
@@ -637,10 +657,19 @@ export function parseMindMapData(raw: string | null | undefined): MindMapData {
   if (!raw) return empty;
   try {
     const parsed = JSON.parse(raw) as Partial<MindMapData>;
+    const edges = Array.isArray(parsed.edges) ? parsed.edges : [];
     return {
       version: 1,
       nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
-      edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+      // A map saved before arrowStart/arrowEnd existed stores a single legacy `arrow: boolean`
+      // (always meaning "at the `to` end") — carry it forward as arrowEnd so old maps don't
+      // silently lose their arrowheads the first time they're reopened.
+      edges: edges.map((e) => {
+        const legacy = e as MindMapEdge & { arrow?: boolean };
+        return legacy.arrowStart === undefined && legacy.arrowEnd === undefined && legacy.arrow
+          ? { ...legacy, arrowEnd: true }
+          : legacy;
+      }),
       strokes: Array.isArray(parsed.strokes) ? parsed.strokes : [],
       viewport:
         parsed.viewport && typeof parsed.viewport.zoom === 'number' && parsed.viewport.zoom > 0 ? parsed.viewport : empty.viewport,

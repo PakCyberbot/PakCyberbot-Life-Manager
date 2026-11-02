@@ -1,4 +1,4 @@
-import type { MindMapColor, MindMapNode, MindMapShapeKind } from '@life-manager/shared';
+import type { MindMapColor, MindMapFill, MindMapNode, MindMapShapeKind } from '@life-manager/shared';
 import { strokeColor, strokePath } from './mindmapGeometry';
 
 // Shape outlines + the emoji palette for the mind-map editor. Every shape is a path in a fixed
@@ -85,13 +85,15 @@ export function shapePath(kind: MindMapShapeKind | undefined): string {
 /** The filled + outlined shape, meant to sit inside an <svg viewBox="0 0 100 100"
  * preserveAspectRatio="none"> (or a nested one of the same viewBox). Opaque by design — an
  * underlying surface-colored fill first, then the color tint — so connection lines drawn
- * center-to-center underneath are hidden, same as text nodes. */
-export function ShapeBody({ kind, color }: { kind: MindMapShapeKind | undefined; color: MindMapColor }) {
+ * center-to-center underneath are hidden, same as text nodes. `fill: 'none'` (a boundary/outline
+ * shape) deliberately skips both fill passes, keeping only the outline — anything behind it,
+ * connector lines included, shows through, which is the point of using one as a boundary. */
+export function ShapeBody({ kind, color, fill = 'solid' }: { kind: MindMapShapeKind | undefined; color: MindMapColor; fill?: MindMapFill }) {
   const d = shapePath(kind);
   return (
     <g>
-      <path d={d} fill="rgb(var(--color-surface))" />
-      {color !== 'default' && <path d={d} fill={strokeColor(color)} fillOpacity={0.18} />}
+      {fill !== 'none' && <path d={d} fill="rgb(var(--color-surface))" />}
+      {fill !== 'none' && color !== 'default' && <path d={d} fill={strokeColor(color)} fillOpacity={0.18} />}
       <path
         d={d}
         fill="none"

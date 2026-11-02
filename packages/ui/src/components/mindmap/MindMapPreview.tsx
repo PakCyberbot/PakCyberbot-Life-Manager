@@ -36,7 +36,8 @@ export function MindMapPreview({ data, className }: { data: string | MindMapData
         return (
           <g key={e.id}>
             <path d={edgePath(nodeRect(a), nodeRect(b))} fill="none" stroke={strokeColor(e.color)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-            {e.arrow && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12)} fill={strokeColor(e.color)} />}
+            {e.arrowStart && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12, 'a')} fill={strokeColor(e.color)} />}
+            {e.arrowEnd && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12, 'b')} fill={strokeColor(e.color)} />}
           </g>
         );
       })}
@@ -110,7 +111,7 @@ function PreviewNode({ node: n }: { node: MindMapNode }) {
       return (
         <g>
           <svg x={n.x} y={n.y} width={n.width} height={n.height} viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible">
-            <ShapeBody kind={n.shapeKind} color={n.color} />
+            <ShapeBody kind={n.shapeKind} color={n.color} fill={n.fill} />
           </svg>
           {label}
         </g>

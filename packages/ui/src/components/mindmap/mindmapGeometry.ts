@@ -36,7 +36,7 @@ export function nodeBorder(color: MindMapColor): string {
   return `rgb(var(${COLOR_VARS[color] ?? COLOR_VARS.default}) / 0.7)`;
 }
 
-export const FONT_SIZE_PX: Record<MindMapFontSize, number> = { sm: 12, md: 14, lg: 18, xl: 24 };
+export const FONT_SIZE_PX: Record<MindMapFontSize, number> = { sm: 12, md: 14, lg: 18, xl: 24, xxl: 32 };
 
 export interface Rect {
   x: number;
@@ -47,6 +47,11 @@ export interface Rect {
 
 export function pointInRect(px: number, py: number, r: Rect): boolean {
   return px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height;
+}
+
+/** True if two rects overlap at all (used by the marquee/rubber-band multi-select). */
+export function rectsIntersect(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
 /** A smooth curve between two nodes' centers — horizontal S-curve when they're mostly side by side
@@ -71,26 +76,33 @@ export function curveBetween(ax: number, ay: number, bx: number, by: number): st
   return `M ${ax} ${ay} C ${ax} ${ay + c}, ${bx} ${by - c}, ${bx} ${by}`;
 }
 
-/** Arrowhead for an edge drawn by edgePath(a, b), tip resting on b's border (not its center,
- * which is hidden under the opaque node). The curve's last control point sits purely horizontal
- * or purely vertical from b's center (see curveBetween), so it always arrives along that axis —
- * the tip is just b's center pushed back to the border along it. */
-export function arrowHeadPath(a: Rect, b: Rect, size: number): string {
+function arrowTip(tip: Rect, dx: number, dy: number, size: number): string {
+  const half = size / 2;
+  const tx = tip.x + tip.width / 2;
+  const ty = tip.y + tip.height / 2;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    const dir = dx >= 0 ? 1 : -1;
+    const tipX = tx - dir * (tip.width / 2);
+    return `M ${tipX} ${ty} L ${tipX - dir * size} ${ty - half} L ${tipX - dir * size} ${ty + half} Z`;
+  }
+  const dir = dy >= 0 ? 1 : -1;
+  const tipY = ty - dir * (tip.height / 2);
+  return `M ${tx} ${tipY} L ${tx - half} ${tipY - dir * size} L ${tx + half} ${tipY - dir * size} Z`;
+}
+
+/** Arrowhead for an edge drawn by edgePath(a, b), tip resting on the chosen end's border (not its
+ * center, which is hidden under the opaque node) — `end: 'b'` (the default, and the only option
+ * before per-end arrows existed) points in the a→b direction and sits at b; `end: 'a'` is the
+ * mirror image, pointing b→a and sitting at a, for an arrowhead at the start of the connection.
+ * The curve's last control point sits purely horizontal or purely vertical from the tip node's
+ * center (see curveBetween), so it always arrives along that axis — the tip is just that node's
+ * center pushed back to the border along it. */
+export function arrowHeadPath(a: Rect, b: Rect, size: number, end: 'a' | 'b' = 'b'): string {
   const ax = a.x + a.width / 2;
   const ay = a.y + a.height / 2;
   const bx = b.x + b.width / 2;
   const by = b.y + b.height / 2;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const half = size / 2;
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    const dir = dx >= 0 ? 1 : -1;
-    const tipX = bx - dir * (b.width / 2);
-    return `M ${tipX} ${by} L ${tipX - dir * size} ${by - half} L ${tipX - dir * size} ${by + half} Z`;
-  }
-  const dir = dy >= 0 ? 1 : -1;
-  const tipY = by - dir * (b.height / 2);
-  return `M ${bx} ${tipY} L ${bx - half} ${tipY - dir * size} L ${bx + half} ${tipY - dir * size} Z`;
+  return end === 'b' ? arrowTip(b, bx - ax, by - ay, size) : arrowTip(a, ax - bx, ay - by, size);
 }
 
 /** Freehand stroke → a smoothed SVG path (quadratic curves through segment midpoints), which reads

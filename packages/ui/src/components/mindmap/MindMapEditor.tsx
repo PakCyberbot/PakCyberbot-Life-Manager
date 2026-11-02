@@ -6,12 +6,18 @@ import {
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
+  type CSSProperties,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowDownToLine,
+  ArrowLeft,
   ArrowRight,
   ArrowUpToLine,
   Check,
@@ -32,6 +38,7 @@ import {
   Shapes,
   Smile,
   Spline,
+  Square,
   StickyNote,
   Trash2,
   Type,
@@ -43,10 +50,12 @@ import clsx from 'clsx';
 import { getApi } from '@life-manager/core';
 import {
   newId,
+  type MindMapAlign,
   type MindMapColor,
   type MindMapData,
   type MindMapEdge,
   type MindMapFontSize,
+  type MindMapLabelPosition,
   type MindMapNode,
   type MindMapNodeShape,
   type MindMapRefType,
@@ -67,8 +76,10 @@ import {
   pointInRect,
   pointNearStroke,
   prepareImage,
+  rectsIntersect,
   strokeColor,
   strokePath,
+  type Rect,
 } from './mindmapGeometry';
 import {
   DrawingStrokes,
@@ -132,10 +143,17 @@ type Interaction =
       tap?: { nodeId: string | null; handle?: string; url?: string; doubleTap: boolean };
     }
   | { kind: 'drag-node'; id: string; offsetX: number; offsetY: number }
+  /** Dragging any member of the current marquee multi-selection moves the whole group by the same
+   * delta — each node's own starting position is snapshotted up front rather than storing a
+   * per-node offset, since the delta (not an absolute position) is what's reapplied every frame. */
+  | { kind: 'drag-group'; startWorldX: number; startWorldY: number; starts: Map<string, { x: number; y: number }> }
   | { kind: 'resize-node'; id: string; startX: number; startY: number; startWidth: number; startHeight: number; mode: ResizeMode }
   | { kind: 'draw' }
   | { kind: 'connect'; fromId: string; viaHandle: boolean }
   | { kind: 'erase' }
+  /** Rubber-band select on empty canvas — world-space drag rectangle (not yet normalized to a
+   * top-left/width/height Rect; see the live `marqueeRect` state for that). */
+  | { kind: 'marquee'; startX: number; startY: number }
   | { kind: 'pinch'; startDist: number; startZoom: number; worldX: number; worldY: number }
   | null;
 
@@ -231,6 +249,12 @@ export function MindMapEditor({
 
   const [tool, setToolState] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
+  /** Marquee-selected node ids — separate from `selection` (which only ever holds one id) rather
+   * than folding "one" and "many" into a single shape, since almost every other piece of state
+   * (the single-object toolbar, details popup, editing) is inherently single-target anyway; only
+   * drag-to-move and delete need to act on a group, and both check this set directly. */
+  const [multiSelection, setMultiSelection] = useState<Set<string>>(new Set());
+  const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -334,6 +358,7 @@ export function MindMapEditor({
 
   const resetTransientUi = () => {
     setSelection(null);
+    setMultiSelection(new Set());
     setEditingId(null);
     setDetailsId(null);
     // Undoing a stroke mid-drawing should just drop that stroke from the session, not end the
@@ -676,6 +701,12 @@ export function MindMapEditor({
     commit({ ...docRef.current, nodes: [...docRef.current.nodes.filter((n) => n.id !== id), node] });
   };
 
+  const sendToBack = (id: string) => {
+    const node = docRef.current.nodes.find((n) => n.id === id);
+    if (!node) return;
+    commit({ ...docRef.current, nodes: [node, ...docRef.current.nodes.filter((n) => n.id !== id)] });
+  };
+
   const deleteNode = (id: string) => {
     commit(removeNodeFrom(docRef.current, id));
     setSelection(null);
@@ -683,6 +714,16 @@ export function MindMapEditor({
   };
 
   const deleteSelection = () => {
+    if (multiSelection.size > 0) {
+      const ids = multiSelection;
+      commit({
+        ...docRef.current,
+        nodes: docRef.current.nodes.filter((n) => !ids.has(n.id)),
+        edges: docRef.current.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to)),
+      });
+      setMultiSelection(new Set());
+      return;
+    }
     if (!selection) return;
     const d = docRef.current;
     if (selection.kind === 'node') return deleteNode(selection.id);
@@ -707,9 +748,21 @@ export function MindMapEditor({
     else commit({ ...d, strokes: d.strokes.map((s) => (s.id === selection.id ? { ...s, color } : s)) });
   };
 
-  const toggleEdgeArrow = (id: string) => {
+  const setMultiSelectionColor = (color: MindMapColor) => {
+    if (multiSelection.size === 0) return;
+    const ids = multiSelection;
+    commit({
+      ...docRef.current,
+      nodes: docRef.current.nodes.map((n) =>
+        ids.has(n.id) ? { ...n, color, ...(n.type === 'drawing' ? { strokes: (n.strokes ?? []).map((s) => ({ ...s, color })) } : {}) } : n
+      ),
+    });
+  };
+
+  const toggleEdgeArrow = (id: string, end: 'start' | 'end') => {
+    const key = end === 'start' ? 'arrowStart' : 'arrowEnd';
     const d = docRef.current;
-    commit({ ...d, edges: d.edges.map((e) => (e.id === id ? { ...e, arrow: !e.arrow } : e)) });
+    commit({ ...d, edges: d.edges.map((e) => (e.id === id ? { ...e, [key]: !e[key] } : e)) });
   };
 
   const finishEditing = (id: string, text: string) => {
@@ -1018,8 +1071,9 @@ export function MindMapEditor({
     if (nodeId) {
       const node = docRef.current.nodes.find((n) => n.id === nodeId);
       if (!node) return;
-      setSelection({ kind: 'node', id: nodeId });
       if (isDoubleTap) {
+        setSelection({ kind: 'node', id: nodeId });
+        setMultiSelection(new Set());
         // Double-click: edit a label in place, reopen a drawing for more drawing, or open the
         // details popup for anything without inline-editable content (images, emojis, cards).
         if (isLabelled(node)) setEditingId(nodeId);
@@ -1029,25 +1083,48 @@ export function MindMapEditor({
       }
       if (editingId === nodeId) return;
       beginTransient();
+      // Pressing down on a node that's already part of the current marquee selection moves the
+      // whole group together; pressing any other node (in or out of a selection) replaces the
+      // selection with just that one, same as every other single-click-to-select case here.
+      if (multiSelection.size > 1 && multiSelection.has(nodeId)) {
+        interaction.current = {
+          kind: 'drag-group',
+          startWorldX: world.x,
+          startWorldY: world.y,
+          starts: new Map([...multiSelection].map((id) => {
+            const n = docRef.current.nodes.find((n2) => n2.id === id)!;
+            return [id, { x: n.x, y: n.y }];
+          })),
+        };
+        return;
+      }
+      setSelection({ kind: 'node', id: nodeId });
+      setMultiSelection(new Set());
       interaction.current = { kind: 'drag-node', id: nodeId, offsetX: world.x - node.x, offsetY: world.y - node.y };
       return;
     }
 
     if (edgeEl) {
       setSelection({ kind: 'edge', id: edgeEl.dataset.edgeId! });
+      setMultiSelection(new Set());
       return;
     }
     if (strokeEl) {
       setSelection({ kind: 'stroke', id: strokeEl.dataset.strokeId! });
+      setMultiSelection(new Set());
       return;
     }
 
     setSelection(null);
+    setMultiSelection(new Set());
     if (isDoubleTap) {
       createTextNode(world.x, world.y);
       return;
     }
-    startPan();
+    // Empty canvas: a rubber-band multi-select, not a pan — panning stays available via the
+    // space/middle-click/Pan-tool branch earlier in this function, same as every other
+    // marquee-capable editor (Figma, draw.io) reserves plain left-drag for selection.
+    interaction.current = { kind: 'marquee', startX: world.x, startY: world.y };
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -1087,6 +1164,24 @@ export function MindMapEditor({
           nodes: d.nodes.map((n) => (n.id === current.id ? { ...n, x: world.x - current.offsetX, y: world.y - current.offsetY } : n)),
         });
         break;
+      case 'drag-group': {
+        const dx = world.x - current.startWorldX;
+        const dy = world.y - current.startWorldY;
+        applyDoc({
+          ...d,
+          nodes: d.nodes.map((n) => {
+            const start = current.starts.get(n.id);
+            return start ? { ...n, x: start.x + dx, y: start.y + dy } : n;
+          }),
+        });
+        break;
+      }
+      case 'marquee': {
+        const x = Math.min(current.startX, world.x);
+        const y = Math.min(current.startY, world.y);
+        setMarqueeRect({ x, y, width: Math.abs(world.x - current.startX), height: Math.abs(world.y - current.startY) });
+        break;
+      }
       case 'resize-node': {
         const dx = world.x - current.startX;
         const dy = world.y - current.startY;
@@ -1152,10 +1247,34 @@ export function MindMapEditor({
 
     switch (current.kind) {
       case 'drag-node':
+      case 'drag-group':
       case 'resize-node':
       case 'erase':
         endTransient();
         break;
+      case 'marquee': {
+        const rect = marqueeRect;
+        setMarqueeRect(null);
+        // A drag too small to have been intentional (world-space size scaled back to screen
+        // pixels) is just a click on empty canvas — deselect, same as before marquee existed.
+        if (!rect || (rect.width * viewportRef.current.zoom < 4 && rect.height * viewportRef.current.zoom < 4)) {
+          setSelection(null);
+          setMultiSelection(new Set());
+          break;
+        }
+        const matched = docRef.current.nodes.filter((n) => rectsIntersect(rect, nodeRect(n)));
+        if (matched.length === 0) {
+          setSelection(null);
+          setMultiSelection(new Set());
+        } else if (matched.length === 1) {
+          setSelection({ kind: 'node', id: matched[0].id });
+          setMultiSelection(new Set());
+        } else {
+          setSelection(null);
+          setMultiSelection(new Set(matched.map((n) => n.id)));
+        }
+        break;
+      }
       case 'draw': {
         let points = liveStrokeRef.current;
         if (points.length === 2) points = [...points, points[0] + 0.01, points[1]];
@@ -1247,7 +1366,10 @@ export function MindMapEditor({
     if (key === 'escape') {
       setPanel(null);
       if (tool === 'pen') finalizeDraft();
-      else setSelection(null);
+      else {
+        setSelection(null);
+        setMultiSelection(new Set());
+      }
       setToolState('select');
       return;
     }
@@ -1347,7 +1469,7 @@ export function MindMapEditor({
   const isEmpty = doc.nodes.length === 0 && doc.strokes.length === 0;
   const liveFrom = liveConnect ? nodeById.get(liveConnect.fromId) : undefined;
   const z = viewport.zoom;
-  const showSelectionBar = !readOnly && !!selection && !editingId && tool !== 'pen';
+  const showSelectionBar = !readOnly && (!!selection || multiSelection.size > 0) && !editingId && tool !== 'pen';
 
   return (
     <div
@@ -1394,7 +1516,8 @@ export function MindMapEditor({
                   <path d={d} fill="none" stroke="transparent" strokeWidth={14 / z} />
                   {selected && <path d={d} fill="none" stroke="rgb(var(--color-primary))" strokeOpacity={0.35} strokeWidth={8 / z} />}
                   <path d={d} fill="none" stroke={strokeColor(edge.color)} strokeWidth={2} strokeLinecap="round" />
-                  {edge.arrow && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12)} fill={strokeColor(edge.color)} />}
+                  {edge.arrowStart && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12, 'a')} fill={strokeColor(edge.color)} />}
+                  {edge.arrowEnd && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12, 'b')} fill={strokeColor(edge.color)} />}
                 </g>
               );
             })}
@@ -1446,7 +1569,7 @@ export function MindMapEditor({
             key={node.id}
             node={node}
             zoom={z}
-            selected={selectedNode?.id === node.id}
+            selected={selectedNode?.id === node.id || multiSelection.has(node.id)}
             showHandles={tool === 'select' && selectedNode?.id === node.id && editingId !== node.id}
             editing={editingId === node.id}
             onFinishEditing={(text) => finishEditing(node.id, text)}
@@ -1454,6 +1577,13 @@ export function MindMapEditor({
             pending={pendingLinkIds.has(node.id)}
           />
         ))}
+
+        {marqueeRect && (
+          <div
+            className="pointer-events-none absolute border border-primary bg-primary/10"
+            style={{ left: marqueeRect.x, top: marqueeRect.y, width: marqueeRect.width, height: marqueeRect.height }}
+          />
+        )}
       </div>
 
       {isEmpty && (
@@ -1597,90 +1727,142 @@ export function MindMapEditor({
           className="absolute bottom-2 left-1/2 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-surface/95 p-1 shadow-lg backdrop-blur"
           style={{ cursor: 'default' }}
         >
-          {!(selectedNode && (selectedNode.type === 'emoji' || selectedNode.type === 'link' || selectedNode.type === 'ref')) && (
-            <ColorSwatches value={selectedColor ?? 'default'} onChange={setSelectionColor} />
-          )}
-          {selectedNode?.type === 'text' && (
+          {multiSelection.size > 0 ? (
             <>
+              <span className="px-2 text-xs font-medium text-muted">{multiSelection.size} selected</span>
               <Divider />
-              {(['rounded', 'pill', 'plain'] as MindMapNodeShape[]).map((shape) => (
-                <ToolButton
-                  key={shape}
-                  active={(selectedNode.shape ?? 'rounded') === shape}
-                  title={shape === 'plain' ? 'Plain text' : shape === 'pill' ? 'Pill' : 'Box'}
-                  onClick={() => updateNode(selectedNode.id, { shape })}
-                >
-                  <span
-                    className={clsx(
-                      'block h-3 w-4 border-[1.5px] border-current',
-                      shape === 'rounded' && 'rounded-[3px]',
-                      shape === 'pill' && 'rounded-full',
-                      shape === 'plain' && 'border-dashed'
-                    )}
+              <ColorSwatches value="default" onChange={setMultiSelectionColor} />
+              <Divider />
+              <ToolButton title="Delete (Del)" onClick={deleteSelection} danger>
+                <Trash2 size={15} />
+              </ToolButton>
+            </>
+          ) : (
+            <>
+              {!(selectedNode && (selectedNode.type === 'emoji' || selectedNode.type === 'link' || selectedNode.type === 'ref')) && (
+                <ColorSwatches value={selectedColor ?? 'default'} onChange={setSelectionColor} />
+              )}
+              {selectedNode?.type === 'text' && (
+                <>
+                  <Divider />
+                  {(['rounded', 'pill', 'plain'] as MindMapNodeShape[]).map((shape) => (
+                    <ToolButton
+                      key={shape}
+                      active={(selectedNode.shape ?? 'rounded') === shape}
+                      title={shape === 'plain' ? 'Plain text' : shape === 'pill' ? 'Pill' : 'Box'}
+                      onClick={() => updateNode(selectedNode.id, { shape })}
+                    >
+                      <span
+                        className={clsx(
+                          'block h-3 w-4 border-[1.5px] border-current',
+                          shape === 'rounded' && 'rounded-[3px]',
+                          shape === 'pill' && 'rounded-full',
+                          shape === 'plain' && 'border-dashed'
+                        )}
+                      />
+                    </ToolButton>
+                  ))}
+                </>
+              )}
+              {isLabelled(selectedNode) && (
+                <>
+                  <Divider />
+                  {(['sm', 'md', 'lg', 'xl', 'xxl'] as MindMapFontSize[]).map((size) => (
+                    <ToolButton
+                      key={size}
+                      active={(selectedNode!.fontSize ?? 'md') === size}
+                      title={`Text size ${size.toUpperCase()}`}
+                      onClick={() => updateNode(selectedNode!.id, { fontSize: size })}
+                    >
+                      <span className="text-[10px] font-semibold uppercase">{size}</span>
+                    </ToolButton>
+                  ))}
+                  <Divider />
+                  {([
+                    ['left', AlignLeft],
+                    ['center', AlignCenter],
+                    ['right', AlignRight],
+                  ] as const).map(([align, Icon]) => (
+                    <ToolButton
+                      key={align}
+                      active={selectedNode!.align === align}
+                      title={`Align ${align}`}
+                      onClick={() => updateNode(selectedNode!.id, { align })}
+                    >
+                      <Icon size={15} />
+                    </ToolButton>
+                  ))}
+                </>
+              )}
+              {selectedNode?.type === 'shape' && (
+                <>
+                  <Divider />
+                  <ToolButton
+                    active={(selectedNode.fill ?? 'solid') === 'none'}
+                    title="Outline only — no fill, so a connector or the canvas behind it shows through"
+                    onClick={() => updateNode(selectedNode.id, { fill: (selectedNode.fill ?? 'solid') === 'none' ? 'solid' : 'none' })}
+                  >
+                    <Square size={15} />
+                  </ToolButton>
+                  <Divider />
+                  <LabelPositionPicker
+                    value={selectedNode.labelPosition ?? 'center'}
+                    onChange={(labelPosition) => updateNode(selectedNode.id, { labelPosition })}
                   />
-                </ToolButton>
-              ))}
-            </>
-          )}
-          {isLabelled(selectedNode) && (
-            <>
+                </>
+              )}
+              {selectedEdge && (
+                <>
+                  <Divider />
+                  <ToolButton active={!!selectedEdge.arrowStart} title="Arrowhead at start" onClick={() => toggleEdgeArrow(selectedEdge.id, 'start')}>
+                    <ArrowLeft size={16} />
+                  </ToolButton>
+                  <ToolButton active={!!selectedEdge.arrowEnd} title="Arrowhead at end" onClick={() => toggleEdgeArrow(selectedEdge.id, 'end')}>
+                    <ArrowRight size={16} />
+                  </ToolButton>
+                </>
+              )}
+              {selectedNode && (
+                <>
+                  {selectedNode.type !== 'emoji' && selectedNode.type !== 'link' && selectedNode.type !== 'ref' && <Divider />}
+                  {isCard(selectedNode) && (
+                    <ToolButton title="Open" onClick={() => void openNode(selectedNode)}>
+                      <ExternalLink size={15} />
+                    </ToolButton>
+                  )}
+                  {isCard(selectedNode) && selectedNode.fixedHeight && (
+                    <ToolButton title="Fit height to content" onClick={() => updateNode(selectedNode.id, { fixedHeight: false })}>
+                      <ChevronsUpDown size={15} />
+                    </ToolButton>
+                  )}
+                  <ToolButton title="Details, notes & link (D)" onClick={() => setDetailsId(selectedNode.id)}>
+                    <Info size={16} />
+                  </ToolButton>
+                  {selectedNode.type === 'drawing' && (
+                    <ToolButton title="Edit drawing (double-click)" onClick={() => reopenDrawing(selectedNode.id)}>
+                      <Pencil size={15} />
+                    </ToolButton>
+                  )}
+                  <ToolButton title="Add connected idea (Tab)" onClick={() => addChildNode(selectedNode.id)}>
+                    <Plus size={16} />
+                  </ToolButton>
+                  <ToolButton title="Duplicate (Ctrl+D)" onClick={() => duplicateNode(selectedNode.id)}>
+                    <Copy size={15} />
+                  </ToolButton>
+                  <ToolButton title="Bring to front" onClick={() => bringToFront(selectedNode.id)}>
+                    <ArrowUpToLine size={15} />
+                  </ToolButton>
+                  <ToolButton title="Send to back" onClick={() => sendToBack(selectedNode.id)}>
+                    <ArrowDownToLine size={15} />
+                  </ToolButton>
+                </>
+              )}
               <Divider />
-              {(['sm', 'md', 'lg', 'xl'] as MindMapFontSize[]).map((size) => (
-                <ToolButton
-                  key={size}
-                  active={(selectedNode!.fontSize ?? 'md') === size}
-                  title={`Text size ${size.toUpperCase()}`}
-                  onClick={() => updateNode(selectedNode!.id, { fontSize: size })}
-                >
-                  <span className="text-[11px] font-semibold uppercase">{size}</span>
-                </ToolButton>
-              ))}
-            </>
-          )}
-          {selectedEdge && (
-            <>
-              <Divider />
-              <ToolButton active={!!selectedEdge.arrow} title="Arrowhead" onClick={() => toggleEdgeArrow(selectedEdge.id)}>
-                <ArrowRight size={16} />
+              <ToolButton title="Delete (Del)" onClick={deleteSelection} danger>
+                <Trash2 size={15} />
               </ToolButton>
             </>
           )}
-          {selectedNode && (
-            <>
-              {selectedNode.type !== 'emoji' && selectedNode.type !== 'link' && selectedNode.type !== 'ref' && <Divider />}
-              {isCard(selectedNode) && (
-                <ToolButton title="Open" onClick={() => void openNode(selectedNode)}>
-                  <ExternalLink size={15} />
-                </ToolButton>
-              )}
-              {isCard(selectedNode) && selectedNode.fixedHeight && (
-                <ToolButton title="Fit height to content" onClick={() => updateNode(selectedNode.id, { fixedHeight: false })}>
-                  <ChevronsUpDown size={15} />
-                </ToolButton>
-              )}
-              <ToolButton title="Details, notes & link (D)" onClick={() => setDetailsId(selectedNode.id)}>
-                <Info size={16} />
-              </ToolButton>
-              {selectedNode.type === 'drawing' && (
-                <ToolButton title="Edit drawing (double-click)" onClick={() => reopenDrawing(selectedNode.id)}>
-                  <Pencil size={15} />
-                </ToolButton>
-              )}
-              <ToolButton title="Add connected idea (Tab)" onClick={() => addChildNode(selectedNode.id)}>
-                <Plus size={16} />
-              </ToolButton>
-              <ToolButton title="Duplicate (Ctrl+D)" onClick={() => duplicateNode(selectedNode.id)}>
-                <Copy size={15} />
-              </ToolButton>
-              <ToolButton title="Bring to front" onClick={() => bringToFront(selectedNode.id)}>
-                <ArrowUpToLine size={15} />
-              </ToolButton>
-            </>
-          )}
-          <Divider />
-          <ToolButton title="Delete (Del)" onClick={deleteSelection} danger>
-            <Trash2 size={15} />
-          </ToolButton>
         </div>
       )}
 
@@ -1776,6 +1958,66 @@ export function MindMapEditor({
   );
 }
 
+/** Horizontal text alignment for a text/shape label. An explicit `node.align` always wins;
+ * otherwise text nodes keep the original content-based heuristic (left for plain-style or
+ * Markdown-rich text, center otherwise) and shapes default to center, matching their only
+ * behavior before alignment was configurable. Returns both a flex `justify-*` class (for the
+ * shape-label badge, a flex container) and a `text-*` class (for the text itself, in every case). */
+function alignClasses(node: MindMapNode, text: string | undefined): { justify: string; text: string } {
+  if (node.align === 'left') return { justify: 'justify-start', text: 'text-left' };
+  if (node.align === 'right') return { justify: 'justify-end', text: 'text-right' };
+  if (node.align === 'center') return { justify: 'justify-center', text: 'text-center' };
+  if (node.type === 'shape') return { justify: 'justify-center', text: 'text-center' };
+  const plain = node.type === 'text' && (node.shape ?? 'rounded') === 'plain';
+  const left = plain || isRichText(text);
+  return left ? { justify: 'justify-start', text: 'text-left' } : { justify: 'justify-center', text: 'text-center' };
+}
+
+/** Where a shape's label badge sits when `labelPosition` isn't 'center' — a small box pinned to
+ * that edge/corner of the node's own bounding box (not SHAPE_LABEL_INSET's "usable interior",
+ * which is only used for the center case), independent of the shape's own outline. */
+const LABEL_POSITIONS: Record<Exclude<MindMapLabelPosition, 'center'>, CSSProperties> = {
+  top: { top: 4, left: '50%', transform: 'translateX(-50%)' },
+  bottom: { bottom: 4, left: '50%', transform: 'translateX(-50%)' },
+  left: { left: 6, top: '50%', transform: 'translateY(-50%)' },
+  right: { right: 6, top: '50%', transform: 'translateY(-50%)' },
+  'top-left': { top: 4, left: 6 },
+  'top-right': { top: 4, right: 6 },
+  'bottom-left': { bottom: 4, left: 6 },
+  'bottom-right': { bottom: 4, right: 6 },
+};
+
+const LABEL_POSITION_GRID: (MindMapLabelPosition | null)[][] = [
+  ['top-left', 'top', 'top-right'],
+  ['left', 'center', 'right'],
+  ['bottom-left', 'bottom', 'bottom-right'],
+];
+
+function LabelPositionPicker({ value, onChange }: { value: MindMapLabelPosition; onChange: (p: MindMapLabelPosition) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-0.5 p-0.5" title="Label position on the shape">
+      {LABEL_POSITION_GRID.flat().map((pos, i) =>
+        pos ? (
+          <button
+            key={pos}
+            type="button"
+            title={pos === 'center' ? 'Center (default)' : pos.replace('-', ' ')}
+            onClick={() => onChange(pos)}
+            className={clsx(
+              'flex h-4 w-4 items-center justify-center rounded-sm border',
+              value === pos ? 'border-primary bg-primary/20' : 'border-border hover:border-muted'
+            )}
+          >
+            {pos === 'center' && <span className="h-1 w-1 rounded-full bg-current" />}
+          </button>
+        ) : (
+          <span key={i} />
+        )
+      )}
+    </div>
+  );
+}
+
 function MindMapNodeView({
   node,
   zoom,
@@ -1847,7 +2089,7 @@ function MindMapNodeView({
       rows={1}
       className={clsx(
         'block w-full resize-none overflow-hidden bg-transparent px-3 py-2 text-foreground outline-none placeholder:text-muted',
-        plain || isRichText(draft) ? 'text-left' : 'text-center'
+        alignClasses(node, draft).text
       )}
       style={{ ...textStyle, userSelect: 'text' }}
     />
@@ -1884,19 +2126,25 @@ function MindMapNodeView({
     );
   } else if (type === 'shape') {
     const inset = SHAPE_LABEL_INSET[node.shapeKind ?? 'rounded'];
+    const labelPos = node.labelPosition ?? 'center';
+    const { justify, text: textAlignClass } = alignClasses(node, editing ? draft : node.text);
+    const labelBoxStyle: CSSProperties =
+      labelPos === 'center'
+        ? { top: `${inset.top}%`, right: `${inset.right}%`, bottom: `${inset.bottom}%`, left: `${inset.left}%` }
+        : { ...LABEL_POSITIONS[labelPos], maxWidth: '46%' };
     body = (
       <>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
-          <ShapeBody kind={node.shapeKind} color={node.color} />
+          <ShapeBody kind={node.shapeKind} color={node.color} fill={node.fill} />
         </svg>
         <div
-          className="absolute flex items-center justify-center overflow-hidden"
-          style={{ top: `${inset.top}%`, right: `${inset.right}%`, bottom: `${inset.bottom}%`, left: `${inset.left}%` }}
+          className={clsx('absolute flex items-center overflow-hidden', labelPos === 'center' ? justify : 'justify-center')}
+          style={labelBoxStyle}
         >
           {editing ? (
             labelEditor
           ) : (
-            <div className="w-full whitespace-pre-wrap break-words px-1 text-center text-foreground" style={textStyle}>
+            <div className={clsx('w-full whitespace-pre-wrap break-words px-1 text-foreground', textAlignClass)} style={textStyle}>
               {node.text ? renderMindMapMarkdown(node.text) : null}
             </div>
           )}
@@ -1910,7 +2158,7 @@ function MindMapNodeView({
       <div
         className={clsx(
           'w-full whitespace-pre-wrap break-words px-3 py-2 text-foreground',
-          plain || isRichText(node.text) ? 'text-left' : 'text-center',
+          alignClasses(node, node.text).text,
           !node.text && 'italic text-muted'
         )}
         style={{ ...textStyle, color: plainTextColor }}

@@ -204,21 +204,29 @@ export function MindMapDetailsDialog({
           <div>
             <p className="mb-1.5 text-xs font-medium text-muted">Connected to</p>
             <div className="flex flex-wrap gap-1.5">
-              {connected.map(({ edge, other, outgoing }) => (
-                <button
-                  key={edge.id}
-                  type="button"
-                  onClick={() => {
-                    save();
-                    onJumpTo(other.id);
-                  }}
-                  className="max-w-[14rem] truncate rounded-full border border-border bg-background px-2.5 py-1 text-xs hover:border-primary hover:text-primary"
-                  title="Show on the canvas"
-                >
-                  {edge.arrow ? (outgoing ? '→ ' : '← ') : ''}
-                  {summarize(other)}
-                </button>
-              ))}
+              {connected.map(({ edge, other, outgoing }) => {
+                // `outgoing`: this node is edge.from, `other` is edge.to. arrowEnd sits at `to`,
+                // arrowStart at `from` — map both onto "points toward other" / "points toward this
+                // node" regardless of which side of the edge we're looking from.
+                const towardOther = outgoing ? edge.arrowEnd : edge.arrowStart;
+                const towardThis = outgoing ? edge.arrowStart : edge.arrowEnd;
+                const glyph = towardOther && towardThis ? '↔ ' : towardOther ? '→ ' : towardThis ? '← ' : '';
+                return (
+                  <button
+                    key={edge.id}
+                    type="button"
+                    onClick={() => {
+                      save();
+                      onJumpTo(other.id);
+                    }}
+                    className="max-w-[14rem] truncate rounded-full border border-border bg-background px-2.5 py-1 text-xs hover:border-primary hover:text-primary"
+                    title="Show on the canvas"
+                  >
+                    {glyph}
+                    {summarize(other)}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -328,7 +336,7 @@ function LargePreview({ node, label, shapeKind }: { node: MindMapNode; label: st
     return (
       <div className="relative" style={{ width: w, height: h }}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
-          <ShapeBody kind={shapeKind} color={node.color} />
+          <ShapeBody kind={shapeKind} color={node.color} fill={node.fill} />
         </svg>
         <div
           className="absolute inset-0 flex items-center justify-center whitespace-pre-wrap break-words p-[12%] text-center text-foreground"
