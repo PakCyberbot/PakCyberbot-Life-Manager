@@ -1312,10 +1312,11 @@ export function MindMapEditor({
   };
 
   // Wheel: plain scroll pans (vertically, or horizontally too for a trackpad's real two-finger
-  // horizontal swipe), Shift+scroll pans horizontally, Ctrl+scroll zooms (also how trackpad pinch
-  // arrives — Chromium synthesizes pinch as ctrl+wheel, which is why zoom stays on Ctrl rather
-  // than plain scroll). A native non-passive listener, since React's onWheel is passive and
-  // preventDefault() there can't stop Electron's own ctrl+wheel page zoom from kicking in too.
+  // horizontal swipe), Shift+scroll pans horizontally, Ctrl+scroll zooms at normal speed (also how
+  // trackpad pinch arrives — Chromium synthesizes pinch as ctrl+wheel, which is why zoom stays on
+  // Ctrl rather than plain scroll), Alt+scroll zooms at a slower, finer step for precise framing.
+  // A native non-passive listener, since React's onWheel is passive and preventDefault() there
+  // can't stop Electron's own ctrl+wheel page zoom from kicking in too.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1323,8 +1324,13 @@ export function MindMapEditor({
       if ((e.target as Element).closest('[data-ui]')) return;
       e.preventDefault();
       const scale = e.deltaMode === 1 ? 16 : 1;
-      if (e.ctrlKey) {
-        zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * scale * 0.01));
+      if (e.ctrlKey || e.altKey) {
+        // Alt is the fine-grained version — a mouse wheel notch is deltaY ±100 in one shot (unlike
+        // a trackpad pinch's many small deltas, which the original 0.01 coefficient was tuned
+        // for), so Ctrl zoomed ~2.7x per single notch before this was lowered; Alt steps even
+        // smaller for small, precise adjustments.
+        const sensitivity = e.altKey ? 0.0006 : 0.0025;
+        zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * scale * sensitivity));
         return;
       }
       const vp = viewportRef.current;
