@@ -995,7 +995,7 @@ export function MindMapEditor({
       return;
     }
 
-    if (e.button === 1 || tool === 'pan' || spaceHeld.current) {
+    if (e.button === 1 || e.button === 2 || tool === 'pan' || spaceHeld.current) {
       startPan();
       return;
     }
@@ -1311,21 +1311,34 @@ export function MindMapEditor({
     }
   };
 
-  // Wheel zoom (and trackpad pinch, which arrives as ctrl+wheel) — a native non-passive listener,
-  // since React's onWheel is passive and preventDefault() there can't stop Electron's own
-  // ctrl+wheel page zoom from kicking in at the same time.
+  // Wheel: plain scroll pans (vertically, or horizontally too for a trackpad's real two-finger
+  // horizontal swipe), Shift+scroll pans horizontally, Ctrl+scroll zooms (also how trackpad pinch
+  // arrives — Chromium synthesizes pinch as ctrl+wheel, which is why zoom stays on Ctrl rather
+  // than plain scroll). A native non-passive listener, since React's onWheel is passive and
+  // preventDefault() there can't stop Electron's own ctrl+wheel page zoom from kicking in too.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as Element).closest('[data-ui]')) return;
       e.preventDefault();
-      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      zoomAt(e.clientX, e.clientY, Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015)));
+      const scale = e.deltaMode === 1 ? 16 : 1;
+      if (e.ctrlKey) {
+        zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * scale * 0.01));
+        return;
+      }
+      const vp = viewportRef.current;
+      if (e.shiftKey) {
+        // Most mice report the scroll amount via deltaY even with Shift held (it's just a
+        // modifier on the same vertical wheel) — a trackpad's real horizontal delta wins if present.
+        setViewport({ ...vp, x: vp.x - (e.deltaX || e.deltaY) * scale });
+      } else {
+        setViewport({ ...vp, x: vp.x - e.deltaX * scale, y: vp.y - e.deltaY * scale });
+      }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomAt]);
+  }, [zoomAt, setViewport]);
 
   // --- keyboard, paste, drop -------------------------------------------------------------------
 
@@ -1479,6 +1492,7 @@ export function MindMapEditor({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
       onPaste={onPaste}
