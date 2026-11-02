@@ -17,6 +17,7 @@ import {
   HeartPulse,
   LayoutGrid,
   Library,
+  Network,
   Newspaper,
   Plus,
   Quote as QuoteIcon,
@@ -48,6 +49,9 @@ import { Switch } from '../components/ui/Switch';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
 import { renderQuoteMarkdown } from '../lib/quoteMarkdown';
+// The repo root's version — bumped in lockstep with both apps on every release (see CLAUDE.md's
+// "Cutting a release"), so the footer can never go stale the way a hardcoded string did.
+import rootPackage from '../../../../package.json';
 import clsx from 'clsx';
 
 export function SettingsScreen() {
@@ -245,7 +249,7 @@ export function SettingsScreen() {
         </CardContent>
       </Card>
 
-      <p className="text-center text-xs text-muted">PakCyberbot Life Manager · v0.1.0 (desktop, local-first)</p>
+      <p className="text-center text-xs text-muted">PakCyberbot Life Manager · v{rootPackage.version} (desktop, local-first)</p>
     </div>
   );
 }
@@ -881,6 +885,7 @@ const SECTION_META: Record<ToggleableSectionId, { label: string; icon: typeof Ta
   jobs: { label: 'Jobs', icon: Briefcase },
   fileManager: { label: 'File Manager', icon: FolderTree },
   health: { label: 'Health', icon: HeartPulse },
+  mindMaps: { label: 'Mind Maps', icon: Network },
 };
 
 function SectionsCard() {

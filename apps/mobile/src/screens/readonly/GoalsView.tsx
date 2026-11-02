@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useGoalsStore, useMilestonesStore, useTasksStore, useBooksStore, useVideosStore } from '@life-manager/core';
+import { useGoalsStore, useMilestonesStore, useTasksStore, useBooksStore, useVideosStore, useUiFocusStore } from '@life-manager/core';
 import { formatDate, type Goal, type Milestone, type Task, type TaskLinkType, type TaskPriority } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle, Badge, ProgressBar, EmptyState, Button, Dialog, Field, Input, Select, Textarea } from '@life-manager/ui';
 import { ListTodo, Pencil, Plus, Target, Trash2 } from 'lucide-react';
@@ -48,6 +48,15 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goals]);
+
+  // A Mind Map reference card can ask Goals to open one goal's detail directly.
+  const { goalFocus, clearGoalFocus } = useUiFocusStore();
+  useEffect(() => {
+    if (!goalFocus || !loaded) return;
+    const goal = goals.find((g) => g.id === goalFocus);
+    if (goal) setSelectedGoal(goal);
+    clearGoalFocus();
+  }, [goalFocus, loaded, goals, clearGoalFocus]);
 
   const quickTasks = useMemo(() => tasks.filter((t) => !t.linkedGoalId), [tasks]);
 
