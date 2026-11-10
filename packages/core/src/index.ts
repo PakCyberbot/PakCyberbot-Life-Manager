@@ -3,6 +3,7 @@ export * from './stores/useGoalsStore';
 export * from './stores/useMilestonesStore';
 export * from './stores/useTasksStore';
 export * from './stores/useCalendarStore';
+export * from './stores/useBirthdaysStore';
 export * from './stores/useMoneyStore';
 export * from './stores/useSettingsStore';
 export * from './stores/useBooksStore';

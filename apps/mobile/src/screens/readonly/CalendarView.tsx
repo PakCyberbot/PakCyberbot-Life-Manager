@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useCalendarStore } from '@life-manager/core';
-import { formatDate, isPastEvent, relativeDayLabel, type CalendarEvent } from '@life-manager/shared';
+import { useBirthdaysStore, useCalendarStore } from '@life-manager/core';
+import { ageAtOccurrence, formatDate, isPastEvent, nextBirthdayOccurrence, relativeDayLabel, type CalendarEvent } from '@life-manager/shared';
 import { Card, EmptyState } from '@life-manager/ui';
-import { CalendarCheck2, CalendarClock, Trash2 } from 'lucide-react';
+import { Cake, CalendarCheck2, CalendarClock, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { SectionHeader } from '../../components/SectionHeader';
 import type { MobileScreenId } from '../../navigation';
@@ -20,13 +20,22 @@ type Tab = 'upcoming' | 'archived';
 
 export function CalendarView({ onNavigate }: { onNavigate: (s: MobileScreenId) => void }) {
   const { events, fetchEvents, removeEvent, loaded } = useCalendarStore();
+  const { birthdays, fetchBirthdays, loaded: birthdaysLoaded } = useBirthdaysStore();
   const [tab, setTab] = useState<Tab>('upcoming');
 
   useEffect(() => {
     if (!loaded) fetchEvents();
-  }, [loaded, fetchEvents]);
+    if (!birthdaysLoaded) fetchBirthdays();
+  }, [loaded, fetchEvents, birthdaysLoaded, fetchBirthdays]);
 
   const now = new Date();
+
+  // Add/edit is desktop-only (see CalendarScreen.tsx) — this is a plain, soonest-first read, same
+  // "view-only" treatment the rest of mobile's Calendar already gets.
+  const upcomingBirthdays = useMemo(
+    () => [...birthdays].sort((a, b) => nextBirthdayOccurrence(a, now).getTime() - nextBirthdayOccurrence(b, now).getTime()),
+    [birthdays] // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   // Same Upcoming/Archived split as desktop, same `isPastEvent` from packages/shared — "archived"
   // is computed live from startAt/endAt vs now, never a stored flag (see that helper's own doc
@@ -46,6 +55,30 @@ export function CalendarView({ onNavigate }: { onNavigate: (s: MobileScreenId) =
   return (
     <div>
       <SectionHeader title="Calendar" subtitle="Add/edit from desktop — archived events can be cleared here" onBack={() => onNavigate('more')} />
+
+      {upcomingBirthdays.length > 0 && (
+        <div className="mb-3 space-y-1.5">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+            <Cake size={13} className="text-accentLibrary" /> Birthdays
+          </p>
+          {upcomingBirthdays.slice(0, 3).map((b) => {
+            const occurrence = nextBirthdayOccurrence(b, now);
+            const age = ageAtOccurrence(b, occurrence);
+            return (
+              <Card key={b.id} className="flex items-center gap-3 p-3">
+                <span className="text-lg">🎂</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{b.name}</p>
+                  <p className="text-xs text-muted">
+                    {relativeDayLabel(occurrence.toISOString(), now)}
+                    {age !== null && ` · turns ${age}`}
+                  </p>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       <div className="mb-3 inline-flex w-full items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
         {([

@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CalendarCheck2, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useCalendarStore, useUiFocusStore } from '@life-manager/core';
-import { toLocalDateKey, isSameMonth, isPastEvent, relativeDayLabel, type CalendarEvent } from '@life-manager/shared';
+import { Cake, CalendarClock, CalendarCheck2, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useBirthdaysStore, useCalendarStore, useUiFocusStore } from '@life-manager/core';
+import {
+  ageAtOccurrence,
+  isPastEvent,
+  isSameMonth,
+  nextBirthdayOccurrence,
+  relativeDayLabel,
+  toLocalDateKey,
+  type Birthday,
+  type CalendarEvent,
+} from '@life-manager/shared';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Dialog } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Field, Input } from '../components/ui/FormControls';
+import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import clsx from 'clsx';
 
 const EVENT_COLORS: { value: string; className: string }[] = [
@@ -30,14 +39,18 @@ type Tab = 'upcoming' | 'archived';
 
 export function CalendarScreen() {
   const { events, fetchEvents, addEvent, updateEvent, removeEvent, loaded } = useCalendarStore();
+  const { birthdays, fetchBirthdays, addBirthday, updateBirthday, removeBirthday, loaded: birthdaysLoaded } = useBirthdaysStore();
   const [cursor, setCursor] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [tab, setTab] = useState<Tab>('upcoming');
+  const [birthdayDialogOpen, setBirthdayDialogOpen] = useState(false);
+  const [editingBirthday, setEditingBirthday] = useState<Birthday | null>(null);
 
   useEffect(() => {
     if (!loaded) fetchEvents();
-  }, [loaded, fetchEvents]);
+    if (!birthdaysLoaded) fetchBirthdays();
+  }, [loaded, fetchEvents, birthdaysLoaded, fetchBirthdays]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -51,6 +64,25 @@ export function CalendarScreen() {
     }
     return map;
   }, [events]);
+
+  // Keyed by "month-day" (not a full date) so the same birthday matches every year the grid
+  // renders it — distinct from eventsByDay above, which is keyed by one specific calendar date.
+  const birthdaysByMonthDay = useMemo(() => {
+    const map = new Map<string, Birthday[]>();
+    for (const b of birthdays) {
+      const key = `${b.month}-${b.day}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(b);
+    }
+    return map;
+  }, [birthdays]);
+
+  const upcomingBirthdays = useMemo(() => {
+    const now = new Date();
+    return [...birthdays].sort(
+      (a, b) => nextBirthdayOccurrence(a, now).getTime() - nextBirthdayOccurrence(b, now).getTime()
+    );
+  }, [birthdays]);
 
   const monthLabel = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const eventsThisMonth = useMemo(() => events.filter((e) => isSameMonth(e.startAt, cursor)).length, [events, cursor]);
@@ -149,6 +181,7 @@ export function CalendarScreen() {
           {cells.map(({ date, inMonth }, i) => {
             const key = toLocalDateKey(date);
             const dayEvents = eventsByDay.get(key) ?? [];
+            const dayBirthdays = birthdaysByMonthDay.get(`${date.getMonth() + 1}-${date.getDate()}`) ?? [];
             const isToday = key === today;
             const isWeekend = date.getDay() === 0 || date.getDay() === 6;
             return (
@@ -162,22 +195,32 @@ export function CalendarScreen() {
                   (i + 1) % 7 === 0 && 'border-r-0'
                 )}
               >
-                <span
-                  className={clsx(
-                    'flex h-6 w-6 items-center justify-center rounded-full text-xs transition-colors',
-                    isToday && 'bg-primary font-semibold text-white ring-2 ring-primary/40 ring-offset-1 ring-offset-surface'
-                  )}
-                >
-                  {date.getDate()}
-                </span>
+                <div className="flex w-full items-center justify-between">
+                  <span
+                    className={clsx(
+                      'flex h-6 w-6 items-center justify-center rounded-full text-xs transition-colors',
+                      isToday && 'bg-primary font-semibold text-white ring-2 ring-primary/40 ring-offset-1 ring-offset-surface'
+                    )}
+                  >
+                    {date.getDate()}
+                  </span>
+                  {dayBirthdays.length > 0 && <Cake size={13} className="shrink-0 text-accentLibrary" />}
+                </div>
                 <div className="flex w-full flex-1 flex-col gap-1 overflow-hidden">
-                  {dayEvents.slice(0, 3).map((e) => (
+                  {dayBirthdays.slice(0, 1).map((b) => (
+                    <div key={b.id} className="flex items-center gap-1 truncate text-[11px] text-accentLibrary">
+                      <span className="truncate">🎂 {b.name}</span>
+                    </div>
+                  ))}
+                  {dayEvents.slice(0, dayBirthdays.length > 0 ? 2 : 3).map((e) => (
                     <div key={e.id} className="flex items-center gap-1 truncate text-[11px]">
                       <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', colorClass(e.color))} />
                       <span className="truncate">{e.title}</span>
                     </div>
                   ))}
-                  {dayEvents.length > 3 && <span className="text-[11px] text-muted">+{dayEvents.length - 3} more</span>}
+                  {dayEvents.length > (dayBirthdays.length > 0 ? 2 : 3) && (
+                    <span className="text-[11px] text-muted">+{dayEvents.length - (dayBirthdays.length > 0 ? 2 : 3)} more</span>
+                  )}
                 </div>
               </button>
             );
@@ -224,6 +267,75 @@ export function CalendarScreen() {
           </div>
         )}
       </div>
+
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Cake size={16} className="text-accentLibrary" />
+            <h2 className="text-sm font-semibold">Birthdays</h2>
+            <span className="text-xs text-muted">— a name + date that comes back every year, not a one-off event</span>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setEditingBirthday(null);
+              setBirthdayDialogOpen(true);
+            }}
+          >
+            <Plus size={14} /> Add birthday
+          </Button>
+        </div>
+        {upcomingBirthdays.length === 0 ? (
+          <p className="text-sm text-muted">No birthdays added yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {upcomingBirthdays.map((b) => {
+              const occurrence = nextBirthdayOccurrence(b, now);
+              const age = ageAtOccurrence(b, occurrence);
+              return (
+                <Card key={b.id} className="flex items-start gap-3 border-l-4 border-l-accentLibrary p-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{b.name}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {relativeDayLabel(occurrence.toISOString(), now)}
+                      {age !== null && ` · turns ${age}`}
+                    </p>
+                    {b.notes && <p className="mt-1 text-xs text-muted">{b.notes}</p>}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        setEditingBirthday(b);
+                        setBirthdayDialogOpen(true);
+                      }}
+                      className="text-muted hover:text-foreground"
+                      title="Edit"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button onClick={() => removeBirthday(b.id)} className="text-muted hover:text-red-500" title="Delete">
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {birthdayDialogOpen && (
+        <BirthdayDialog
+          birthday={editingBirthday}
+          onClose={() => {
+            setBirthdayDialogOpen(false);
+            setEditingBirthday(null);
+          }}
+          onAdd={addBirthday}
+          onUpdate={updateBirthday}
+        />
+      )}
 
       {selectedDate && (
         <DayDialog
@@ -402,6 +514,96 @@ function DayDialog({
               </Button>
             </div>
           </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function BirthdayDialog({
+  birthday,
+  onClose,
+  onAdd,
+  onUpdate,
+}: {
+  birthday: Birthday | null;
+  onClose: () => void;
+  onAdd: (input: { name: string; month: number; day: number; year?: number | null; notes?: string | null }) => Promise<Birthday>;
+  onUpdate: (id: string, patch: Partial<Birthday>) => Promise<void>;
+}) {
+  const [name, setName] = useState(birthday?.name ?? '');
+  const [month, setMonth] = useState(birthday?.month ?? new Date().getMonth() + 1);
+  const [day, setDay] = useState(birthday?.day ?? new Date().getDate());
+  const [year, setYear] = useState(birthday?.year ? String(birthday.year) : '');
+  const [notes, setNotes] = useState(birthday?.notes ?? '');
+
+  const daysInMonth = new Date(2024, month, 0).getDate(); // 2024: a leap year, so Feb 29 is always offerable
+  useEffect(() => {
+    if (day > daysInMonth) setDay(daysInMonth);
+  }, [daysInMonth, day]);
+
+  const submit = async () => {
+    if (!name.trim()) return;
+    const parsedYear = year.trim() ? Number(year.trim()) : null;
+    if (birthday) {
+      await onUpdate(birthday.id, { name: name.trim(), month, day, year: parsedYear, notes: notes.trim() || null });
+    } else {
+      await onAdd({ name: name.trim(), month, day, year: parsedYear, notes: notes.trim() || null });
+    }
+    onClose();
+  };
+
+  return (
+    <Dialog open onClose={onClose} title={birthday ? 'Edit birthday' : 'Add birthday'}>
+      <div className="space-y-4">
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Who's birthday is this?" autoFocus />
+        </Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Month" className="col-span-2">
+            <Select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+              {MONTH_NAMES.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Day">
+            <Select value={day} onChange={(e) => setDay(Number(e.target.value))}>
+              {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <Field label="Birth year (optional — shows their age)">
+          <Input
+            type="number"
+            value={year}
+            onChange={(e) => setYear(e.target.value)}
+            placeholder="e.g. 1990"
+            min={1900}
+            max={new Date().getFullYear()}
+          />
+        </Field>
+        <Field label="Notes (optional)">
+          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Gift ideas, how you know them, etc." />
+        </Field>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={!name.trim()}>
+            {birthday ? 'Save changes' : 'Add birthday'}
+          </Button>
         </div>
       </div>
     </Dialog>

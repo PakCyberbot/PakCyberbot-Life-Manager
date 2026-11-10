@@ -70,6 +70,21 @@ export const SCHEMA_STATEMENTS: string[] = [
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
   )`,
+  // Calendar — birthdays are a distinct, month/day-recurring concept, not a one-off dated event:
+  // no `year` column tying a row to a single occurrence, so the same row shows up on the same day
+  // every year the calendar renders. `year` here means birth year (optional, for showing an age),
+  // never the year it recurs on.
+  `CREATE TABLE IF NOT EXISTS birthdays (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    month INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    year INTEGER,
+    notes TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
   `CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

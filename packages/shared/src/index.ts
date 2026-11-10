@@ -110,6 +110,33 @@ export function relativeDayLabel(iso: string, now: Date): string {
   return formatDate(iso);
 }
 
+/** A person's birthday — deliberately *not* a CalendarEvent: a dated event is one occurrence,
+ * while a birthday recurs on the same month/day every year with no end, so there's no single
+ * startAt to store. `year` here is the birth year (optional, only for showing an age) — never the
+ * year it next falls on, since it falls on every year. */
+export interface Birthday extends BaseRow {
+  name: string;
+  month: number; // 1-12
+  day: number; // 1-31
+  year?: number | null;
+  notes?: string | null;
+}
+
+/** This birthday's next real calendar date from `from` — today if it falls today, otherwise the
+ * next upcoming one, rolling into next year once this year's has already passed. Comparison is by
+ * local calendar day only (never time-of-day), same discipline as toLocalDateKey/isPastEvent. */
+export function nextBirthdayOccurrence(b: Pick<Birthday, 'month' | 'day'>, from: Date): Date {
+  const todayStart = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  let next = new Date(from.getFullYear(), b.month - 1, b.day);
+  if (next < todayStart) next = new Date(from.getFullYear() + 1, b.month - 1, b.day);
+  return next;
+}
+
+/** The age this birthday turns on `occurrence` — null if no birth year was given. */
+export function ageAtOccurrence(b: Pick<Birthday, 'year'>, occurrence: Date): number | null {
+  return b.year ? occurrence.getFullYear() - b.year : null;
+}
+
 // ---------------------------------------------------------------------------
 // Money — a personal savings total + a wishlist, not full bookkeeping.
 // (Account/Transaction/Budget below are the original accounts/transactions/
