@@ -102,6 +102,80 @@ export async function fetchNewsForCategory(
   return { items };
 }
 
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Mobile port of desktop's summarizeBlogDigest (apps/desktop/electron/ai/news.ts) — same
+ * approach (fetch the blog's homepage, strip to plain text, ask the AI for whatever looks
+ * genuinely recent), simpler only in that mobile has no CLI-provider fallback concept to thread
+ * through, just a single optional {provider, apiKey}. See the desktop version's own comment for
+ * why `url` is always the blog's own base URL (never an AI-guessed per-post link) and why
+ * `publishedAt` is set to "now" rather than left null. */
+export async function summarizeBlogDigest(
+  url: string,
+  blogName: string,
+  ai: { provider: AiProviderId; apiKey: string } | null
+): Promise<{ items: NewsItemResult[] }> {
+  if (!ai) return { items: [] };
+
+  let html: string;
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' } });
+    if (!res.ok) return { items: [] };
+    html = await res.text();
+  } catch {
+    return { items: [] };
+  }
+
+  // 24000 chars, not 8000 — see desktop's summarizeBlogDigest for the real bug this fixes: a
+  // modern blog's nav/mega-menu alone can eat 8000+ characters before the real post list starts.
+  const text = htmlToPlainText(html).slice(0, 24000);
+  if (!text) return { items: [] };
+
+  const today = new Date().toISOString().slice(0, 10);
+  const prompt =
+    `Today's date is ${today}. Here is the raw text content of the homepage of a blog/website called "${blogName}" (${url}):\n\n${text}\n\n` +
+    'Identify up to 4 genuinely recent posts or updates — ones that look like they were published roughly within the last 2 weeks, ' +
+    'based on any dates visible in this text. Ignore navigation/evergreen/old content, and ignore anything whose date you cannot ' +
+    'reasonably judge as recent. If nothing on this page looks recent, return an empty array — do not guess.\n\n' +
+    'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters"}]. ' +
+    'No markdown fences, no other text.';
+
+  const rawText = await callAI(ai.provider, ai.apiKey, prompt);
+  if (!rawText) return { items: [] };
+
+  const match = rawText.match(/\[[\s\S]*\]/);
+  if (!match) return { items: [] };
+
+  try {
+    const parsed = JSON.parse(match[0]) as { title?: string; summary?: string }[];
+    const fetchedAt = new Date().toISOString();
+    return {
+      items: parsed
+        .filter((p): p is { title: string; summary?: string } => !!p.title)
+        .map((p) => ({ title: p.title, summary: p.summary ?? null, url, source: blogName, publishedAt: fetchedAt })),
+    };
+  } catch {
+    return { items: [] };
+  }
+}
+
 /** Maps a category to (Google News RSS search query, AI relevance framing) — same switch as
  * desktop's main.ts (kept there only inline, so copied here rather than shared, since it's a few
  * lines and desktop's own copy is Node-context-free too). 'blog' categories never reach this — the

@@ -39,7 +39,7 @@ import type { MobileDataStore } from '@life-manager/db/src/capacitorDriver';
 import type { NewsCategory, NewsItem } from '@life-manager/shared';
 import { createMobileDriveSync } from '../drive/mobileDriveSync';
 import { LocalFileOpener } from '../native/localFileOpener';
-import { buildNewsQuery, fetchNewsForCategory } from '../news/mobileNewsFetch';
+import { buildNewsQuery, fetchNewsForCategory, summarizeBlogDigest } from '../news/mobileNewsFetch';
 import type { AiProviderId } from '../news/mobileAiProviders';
 
 const NOT_AVAILABLE = 'Not available on mobile in this version.';
@@ -426,8 +426,10 @@ function buildNews(store: MobileDataStore): NewsApi {
       const category = await store.get<NewsCategory>('newsCategories', categoryId);
       if (!category) return { ok: false, error: 'Category not found.' };
 
-      // 'blog' categories are a live site preview, not an RSS/AI digest — same branch as desktop's
-      // news:fetch handler, reusing the already-ported fetchWebPreview above.
+      // 'blog' categories are primarily a live site preview, not an RSS/AI digest — same branch as
+      // desktop's news:fetch handler, reusing the already-ported fetchWebPreview above. Alongside
+      // that (only when an API-key AI provider is actually configured — no CLI-provider concept
+      // on mobile), also runs the AI blog digest (summarizeBlogDigest), same as desktop.
       if (category.type === 'blog') {
         if (!category.url) return { ok: false, error: 'Set a URL for this blog/website in Settings first.' };
         const preview = await fetchWebPreview(category.url);
@@ -436,7 +438,33 @@ function buildNews(store: MobileDataStore): NewsApi {
         const patch: Record<string, unknown> = { previewImage: preview.image, previewFavicon: preview.favicon, lastFetchedAt: now, updatedAt: now };
         if (preview.title && category.name === category.url) patch.name = preview.title;
         await store.update('newsCategories', categoryId, patch);
-        return { ok: true, items: [], category: await store.get('newsCategories', categoryId) };
+
+        const provider = ((await store.getSetting('aiProvider')) as AiProviderId | null) ?? 'gemini';
+        const apiKey = await store.getSetting(`${provider}ApiKey`);
+        if (apiKey) {
+          const blogName = typeof patch.name === 'string' ? patch.name : category.name;
+          const digest = await summarizeBlogDigest(category.url, blogName, { provider, apiKey });
+          const existing = await store.list<NewsItem>('newsItems', { categoryId });
+          await Promise.all(existing.map((item) => store.hardRemove('newsItems', item.id)));
+          await Promise.all(
+            digest.items.map((item) =>
+              store.create('newsItems', {
+                id: crypto.randomUUID(),
+                categoryId,
+                title: item.title,
+                summary: item.summary,
+                url: item.url,
+                source: item.source,
+                publishedAt: item.publishedAt,
+                createdAt: now,
+                updatedAt: now,
+                deletedAt: null,
+              })
+            )
+          );
+        }
+
+        return { ok: true, items: await store.list('newsItems', { categoryId }), category: await store.get('newsCategories', categoryId) };
       }
 
       const built = buildNewsQuery(category);

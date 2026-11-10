@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElectronDataStore, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
 import { createDriveSync } from './driveSync';
-import { fetchNewsForCategory, fetchNewsForRssCategory } from './ai/news';
+import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
 import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
 import { fetchJobsForSearch } from './ai/jobs';
@@ -616,8 +616,12 @@ app.whenReady().then(async () => {
     const category = store!.get<NewsCategoryRow>('newsCategories', categoryId);
     if (!category) return { ok: false, error: 'Category not found.' };
 
-    // 'blog' categories are a live site preview, not an RSS/AI digest — fetch
-    // og:title/og:image/favicon straight from the site itself and stop there.
+    // 'blog' categories are primarily a live site preview, not an RSS/AI digest — fetch
+    // og:title/og:image/favicon straight from the site itself. Alongside that (only when an AI
+    // provider is actually configured), also run the AI blog digest: read the page's own content
+    // and pull out whatever looks like a genuinely recent update, stored as real newsItems rows
+    // exactly like every other category type — see summarizeBlogDigest's own comment for why this
+    // degrades to simply doing nothing (not an error) whenever there's nothing recent to show.
     if (category.type === 'blog') {
       if (!category.url) return { ok: false, error: 'Set a URL for this blog/website in Settings first.' };
       const preview = await fetchWebPreview(category.url);
@@ -632,7 +636,25 @@ app.whenReady().then(async () => {
       // Only overwrite the name if the user never set a real one (still the placeholder URL).
       if (preview.title && category.name === category.url) patch.name = preview.title;
       store!.update('newsCategories', categoryId, patch);
-      return { ok: true, items: [], category: store!.get('newsCategories', categoryId) };
+
+      const ai = resolveAiConfig();
+      if (ai) {
+        const digest = await summarizeBlogDigest(category.url, patch.name ? String(patch.name) : category.name, ai);
+        syncAiStatusFromLastCall(ai.provider);
+        store!.replaceNewsItems(
+          categoryId,
+          digest.items.map((item) => ({
+            id: crypto.randomUUID(),
+            title: item.title,
+            summary: item.summary,
+            url: item.url,
+            source: item.source,
+            publishedAt: item.publishedAt,
+          }))
+        );
+      }
+
+      return { ok: true, items: store!.list('newsItems', { categoryId }), category: store!.get('newsCategories', categoryId) };
     }
 
     // 'rss' categories read a user-supplied feed URL directly instead of a Google News search —

@@ -64,19 +64,20 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
   // Cached items only — the Dashboard never triggers a live fetch itself (News & Updates' own
   // Refresh/Refresh all does that); this just surfaces whatever's already been fetched there.
   useEffect(() => {
-    for (const c of newsCategories) if (c.type !== 'blog') fetchCachedItems(c.id);
+    for (const c of newsCategories) fetchCachedItems(c.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newsCategories.length]);
 
   // One curated "important news" cross-section: each category's own AI ranking already puts its
   // most relevant item first, so taking just that one per category and sorting the results by
   // recency gives a quick spread across everything you follow, rather than one category
-  // dominating the box. Capped at 5 so it stays a glance, not another full feed.
+  // dominating the box. Capped at 5 so it stays a glance, not another full feed. Blog categories
+  // are included here too — their "items" are the AI blog digest (summarizeBlogDigest, main.ts),
+  // which reads the blog's own page content and surfaces whatever looks like a recent update,
+  // not an RSS feed — same shape (title/summary/url/source) either way, so this box doesn't need
+  // to know the difference.
   const importantNews = useMemo(() => {
-    const topPerCategory = newsCategories
-      .filter((c) => c.type !== 'blog')
-      .map((c) => itemsByCategory[c.id]?.[0])
-      .filter((item): item is NonNullable<typeof item> => !!item);
+    const topPerCategory = newsCategories.map((c) => itemsByCategory[c.id]?.[0]).filter((item): item is NonNullable<typeof item> => !!item);
     return [...topPerCategory]
       .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
       .slice(0, 5);
@@ -253,6 +254,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{item.title}</p>
                   {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                  {item.source && <p className="mt-0.5 truncate text-[11px] text-muted">{item.source}</p>}
                 </div>
                 <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted group-hover:text-foreground" />
               </button>

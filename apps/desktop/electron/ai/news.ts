@@ -116,7 +116,7 @@ async function rankWithAI(
   return map;
 }
 
-type AiConfig = {
+export type AiConfig = {
   provider: AiProviderId;
   apiKey: string;
   model?: string;
@@ -161,4 +161,101 @@ export async function fetchNewsForRssCategory(feedUrl: string, framing: string, 
   const raw = await fetchCustomRssFeed(feedUrl);
   if (raw.length === 0) return { items: [], error: 'Could not read any items from this feed — check the URL is a real RSS/Atom feed.' };
   return rankAndFormat(raw, framing, ai);
+}
+
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+/** Strips a page down to plain text for feeding to the AI — same "hand-rolled regex over a real
+ * HTML parser" discipline as every other HTML scraping in this app (fetchWebPreview's og:tag
+ * extraction, this file's own RSS/Atom parsing). `<script>`/`<style>` blocks are dropped whole
+ * (their text isn't real page content and would just waste prompt space), then every remaining
+ * tag is stripped, a handful of common entities decoded, and whitespace collapsed. */
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The "blog AI digest" — fetches a blog/website's homepage, strips it to plain text, and asks
+ * the AI to pull out whichever posts look genuinely recent (best-effort "last ~2 weeks": there's
+ * no real structured-date extraction here, just whatever date cues are visible in the page's own
+ * text — a blog whose homepage doesn't show dates at all will come back empty rather than guess).
+ * Returns `{ items: [] }` rather than an error whenever there's nothing to show (no AI configured,
+ * fetch failed, nothing recent-looking found) — same "degrade gracefully, never break the feature
+ * over an optional AI step" discipline as every other AI call in this app; the blog's own live
+ * preview (fetchWebPreview, in main.ts) keeps working regardless of whether this succeeds.
+ *
+ * Every item's `url` is the blog's own base URL, **never** an AI-guessed link to the specific
+ * post — this app never asks an AI to produce a URL (see this file's own header), and a
+ * freeform blog homepage gives no reliable way to resolve "which exact link on this page goes
+ * with this item" without a real per-site scraper. The honest trade-off: "read more" always lands
+ * somewhere real (the blog itself), just not deep-linked to the specific post. */
+export async function summarizeBlogDigest(url: string, blogName: string, ai: AiConfig): Promise<{ items: NewsItemResult[] }> {
+  if (!ai) return { items: [] };
+
+  let html: string;
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' } });
+    if (!res.ok) return { items: [] };
+    html = await res.text();
+  } catch {
+    return { items: [] };
+  }
+
+  // Real bug found live: an 8000-char cap looked generous but silently cut off every real blog
+  // tested (github.blog, confirmed by inspecting the raw extracted text directly) — a modern
+  // site's mega-menu/nav chrome alone can eat 8000+ characters before the actual post list (with
+  // real dates) ever starts, so the AI was reliably being handed nothing but navigation and
+  // correctly reporting "nothing looks recent." 24000 chars comfortably covers that plus the real
+  // content on every blog tested, while staying a small, cheap prompt for any provider.
+  const text = htmlToPlainText(html).slice(0, 24000);
+  if (!text) return { items: [] };
+
+  const today = new Date().toISOString().slice(0, 10);
+  const prompt =
+    `Today's date is ${today}. Here is the raw text content of the homepage of a blog/website called "${blogName}" (${url}):\n\n${text}\n\n` +
+    'Identify up to 4 genuinely recent posts or updates — ones that look like they were published roughly within the last 2 weeks, ' +
+    'based on any dates visible in this text. Ignore navigation/evergreen/old content, and ignore anything whose date you cannot ' +
+    'reasonably judge as recent. If nothing on this page looks recent, return an empty array — do not guess.\n\n' +
+    'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters"}]. ' +
+    'No markdown fences, no other text.';
+
+  const rawText = await callAIWithFallback(
+    ai.provider,
+    ai.apiKey,
+    ai.fallback?.provider ?? null,
+    ai.fallback?.apiKey ?? '',
+    prompt,
+    ai.model,
+    ai.fallback?.model
+  );
+  if (!rawText) return { items: [] };
+
+  const match = rawText.match(/\[[\s\S]*\]/);
+  if (!match) return { items: [] };
+
+  const parsed = parseLenientJson<{ title?: string; summary?: string }[]>(match[0]);
+  if (!parsed) return { items: [] };
+
+  // `publishedAt` is set to right now, deliberately, not the post's real (unknown) date — these
+  // items already passed the prompt's own "does this look recent" filter, and every list that
+  // sorts by `publishedAt` (the Dashboard's Important News box) would otherwise sink every blog
+  // item to the bottom behind a `null` date, defeating the point of surfacing them at all.
+  const fetchedAt = new Date().toISOString();
+  return {
+    items: parsed
+      .filter((p): p is { title: string; summary?: string } => !!p.title)
+      .map((p) => ({ title: p.title, summary: p.summary ?? null, url, source: blogName, publishedAt: fetchedAt })),
+  };
 }
