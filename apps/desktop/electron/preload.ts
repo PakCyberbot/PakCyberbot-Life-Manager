@@ -77,6 +77,7 @@ const api: LifeManagerApi = {
   ai: {
     getStatus: () => ipcRenderer.invoke('ai:getStatus'),
     checkStatus: () => ipcRenderer.invoke('ai:checkStatus'),
+    listOpenCodeModels: () => ipcRenderer.invoke('ai:listOpenCodeModels'),
     onStatusChanged: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, status: Parameters<typeof callback>[0]) => callback(status);
       ipcRenderer.on('ai:statusChanged', listener);

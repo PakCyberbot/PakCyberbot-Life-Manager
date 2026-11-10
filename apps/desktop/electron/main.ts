@@ -11,7 +11,7 @@ import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
 import { fetchJobsForSearch } from './ai/jobs';
 import { generateFoodInfo } from './ai/food';
-import { getLastAiError, isCliProvider, type AiProviderId } from './ai/providers';
+import { getLastAiError, isCliProvider, listOpenCodeModels, type AiProviderId } from './ai/providers';
 import { checkAiHealth, type AiHealthResult } from './ai/health';
 
 // Without this, Electron derives the app name from package.json's "main"
@@ -57,21 +57,33 @@ function setAiStatus(provider: AiProviderId, result: AiHealthResult) {
  * authenticates via that CLI's own local sign-in, never a key this app holds — so the usual
  * `if (!apiKey) return null` guard the three API providers need would otherwise wrongly treat a
  * properly-set-up CLI provider as unconfigured. Returns null only when nothing usable is set up at
- * all (an API provider with no key, and no CLI provider selected). */
-function resolveAiConfig(): { provider: AiProviderId; apiKey: string; fallback: { provider: AiProviderId; apiKey: string } | null } | null {
+ * all (an API provider with no key, and no CLI provider selected).
+ *
+ * Also attaches `model` (from the `aiOpencodeModel` setting) whenever the provider in question is
+ * `opencode-cli` — the only CLI provider with a real "list the models I can use" command to build
+ * a Settings picker from (see `listOpenCodeModels` in providers.ts); `claude-cli`/`codex-cli` have
+ * no such command, so `model` stays undefined for them and they just use their own CLI default. */
+function resolveAiConfig(): {
+  provider: AiProviderId;
+  apiKey: string;
+  model?: string;
+  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null;
+} | null {
   const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
   const apiKey = store!.getSetting(`${provider}ApiKey`) ?? '';
   if (!isCliProvider(provider) && !apiKey) return null;
+  const model = provider === 'opencode-cli' ? store!.getSetting('aiOpencodeModel') || undefined : undefined;
 
   const fallbackProvider = (store!.getSetting('aiFallbackProvider') as AiProviderId | '' | null) || null;
-  let fallback: { provider: AiProviderId; apiKey: string } | null = null;
+  let fallback: { provider: AiProviderId; apiKey: string; model?: string } | null = null;
   if (fallbackProvider && fallbackProvider !== provider) {
     const fallbackApiKey = store!.getSetting(`${fallbackProvider}ApiKey`) ?? '';
     if (isCliProvider(fallbackProvider) || fallbackApiKey) {
-      fallback = { provider: fallbackProvider, apiKey: fallbackApiKey };
+      const fallbackModel = fallbackProvider === 'opencode-cli' ? store!.getSetting('aiOpencodeModel') || undefined : undefined;
+      fallback = { provider: fallbackProvider, apiKey: fallbackApiKey, model: fallbackModel };
     }
   }
-  return { provider, apiKey, fallback };
+  return { provider, apiKey, model, fallback };
 }
 
 /** Call right after any real AI feature request completes, to passively keep the status fresh without a separate check call. */
@@ -676,9 +688,9 @@ app.whenReady().then(async () => {
   ipcMain.handle('entertainment:generateVerdict', async (_e, input: { title: string; type: string }) => {
     const aiConfig = resolveAiConfig();
     if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
-    const { provider, apiKey, fallback } = aiConfig;
+    const { provider, apiKey, model, fallback } = aiConfig;
     const customPrompt = store!.getSetting('entertainmentPrompt');
-    const verdict = await generateEntertainmentVerdict(provider, apiKey, input.title, input.type, customPrompt, fallback);
+    const verdict = await generateEntertainmentVerdict(provider, apiKey, input.title, input.type, customPrompt, fallback, model);
     syncAiStatusFromLastCall(provider);
     if (!verdict) return { ok: false, error: 'Could not get a verdict — check your API key/quota and try again.' };
     return { ok: true, verdict, provider };
@@ -687,13 +699,14 @@ app.whenReady().then(async () => {
   ipcMain.handle('earningWays:suggest', async () => {
     const aiConfig = resolveAiConfig();
     if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
-    const { provider, apiKey, fallback } = aiConfig;
+    const { provider, apiKey, model, fallback } = aiConfig;
     const activeGoals = store!.list<{ title: string; status: string }>('goals', { status: 'active' });
     const suggestions = await suggestEarningWays(
       provider,
       apiKey,
       activeGoals.map((g) => g.title),
-      fallback
+      fallback,
+      model
     );
     syncAiStatusFromLastCall(provider);
     if (!suggestions) return { ok: false, error: 'Could not get suggestions — check your API key/quota and try again.' };
@@ -703,8 +716,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('earningWays:generateGuide', async (_e, input: { title: string; category: string }) => {
     const aiConfig = resolveAiConfig();
     if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
-    const { provider, apiKey, fallback } = aiConfig;
-    const guide = await generateEarningWayGuide(provider, apiKey, input.title, input.category, fallback);
+    const { provider, apiKey, model, fallback } = aiConfig;
+    const guide = await generateEarningWayGuide(provider, apiKey, input.title, input.category, fallback, model);
     syncAiStatusFromLastCall(provider);
     if (!guide) return { ok: false, error: 'Could not generate a guide — check your API key/quota and try again.' };
     return { ok: true, guide, provider };
@@ -742,8 +755,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('food:generateInfo', async (_e, input: { name: string; quantity: string }) => {
     const aiConfig = resolveAiConfig();
     if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
-    const { provider, apiKey, fallback } = aiConfig;
-    const info = await generateFoodInfo(provider, apiKey, input.name, input.quantity, fallback);
+    const { provider, apiKey, model, fallback } = aiConfig;
+    const info = await generateFoodInfo(provider, apiKey, input.name, input.quantity, fallback, model);
     syncAiStatusFromLastCall(provider);
     if (!info) return { ok: false, error: 'Could not get nutrition info — check your API key/quota and try again.' };
     return { ok: true, info, provider };
@@ -757,10 +770,15 @@ app.whenReady().then(async () => {
       setAiStatus(provider, { ok: false, rateLimited: false, error: 'No API key configured for this provider.' });
       return lastAiStatus;
     }
-    const result = await checkAiHealth(provider, apiKey);
+    const model = provider === 'opencode-cli' ? store!.getSetting('aiOpencodeModel') || undefined : undefined;
+    const result = await checkAiHealth(provider, apiKey, model);
     setAiStatus(provider, result);
     return lastAiStatus;
   });
+  // Live list of models this machine's opencode install/account can actually use right now, for
+  // Settings' model picker — see providers.ts's listOpenCodeModels for why this is fetched rather
+  // than hardcoded.
+  ipcMain.handle('ai:listOpenCodeModels', () => listOpenCodeModels());
 
   ipcMain.handle('drive:status', () => driveSync.status());
   ipcMain.handle('drive:connect', () => driveSync.connect());

@@ -585,6 +585,9 @@ function AiProvidersCard() {
   const [activeProvider, setActiveProvider] = useState<AiProviderId>('gemini');
   const [fallbackProvider, setFallbackProviderState] = useState<AiProviderId | 'none'>('none');
   const [keys, setKeys] = useState<Record<string, string>>({ gemini: '', openai: '', anthropic: '' });
+  const [opencodeModel, setOpencodeModelState] = useState('');
+  const [opencodeModels, setOpencodeModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const { status: aiStatus, checking, load: loadAiStatus, checkNow, subscribe: subscribeAiStatus } = useAiStatusStore();
 
@@ -595,16 +598,34 @@ function AiProvidersCard() {
       getApi().settings.get('geminiApiKey'),
       getApi().settings.get('openaiApiKey'),
       getApi().settings.get('anthropicApiKey'),
-    ]).then(([provider, fallback, gemini, openai, anthropic]) => {
+      getApi().settings.get('aiOpencodeModel'),
+    ]).then(([provider, fallback, gemini, openai, anthropic, opencodeModelSetting]) => {
       setActiveProvider((provider as AiProviderId) || 'gemini');
       setFallbackProviderState((fallback as AiProviderId) || 'none');
       setKeys({ gemini: gemini ?? '', openai: openai ?? '', anthropic: anthropic ?? '' });
+      setOpencodeModelState(opencodeModelSetting ?? '');
       setLoaded(true);
     });
     loadAiStatus();
     subscribeAiStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // opencode is the only CLI provider with a real "list the models I can use" command to build a
+  // picker from (see providers.ts's listOpenCodeModels) — fetched live, on demand, only once
+  // opencode is actually picked as the active or fallback provider, rather than on every Settings
+  // open, since it's a real CLI call (confirmed live: ~1-2s), not a cheap local lookup.
+  const needsOpencodeModels = activeProvider === 'opencode-cli' || fallbackProvider === 'opencode-cli';
+  const refreshOpencodeModels = async () => {
+    setLoadingModels(true);
+    const models = await getApi().ai.listOpenCodeModels();
+    setOpencodeModels(models);
+    setLoadingModels(false);
+  };
+  useEffect(() => {
+    if (loaded && needsOpencodeModels && opencodeModels.length === 0 && !loadingModels) refreshOpencodeModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, needsOpencodeModels]);
 
   const selectProvider = async (id: AiProviderId) => {
     setActiveProvider(id);
@@ -619,6 +640,11 @@ function AiProvidersCard() {
   const saveKey = async (id: AiProviderId, value: string) => {
     setKeys((k) => ({ ...k, [id]: value }));
     await getApi().settings.set(`${id}ApiKey`, value.trim());
+  };
+
+  const selectOpencodeModel = async (model: string) => {
+    setOpencodeModelState(model);
+    await getApi().settings.set('aiOpencodeModel', model);
   };
 
   if (!loaded) return null;
@@ -734,6 +760,38 @@ function AiProvidersCard() {
             </div>
           ))}
         </div>
+
+        {needsOpencodeModels && (
+          <div className="space-y-2 rounded-lg bg-background p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-foreground">opencode model</p>
+              <Button variant="ghost" size="sm" onClick={refreshOpencodeModels} disabled={loadingModels}>
+                <RefreshCw size={12} className={loadingModels ? 'animate-spin' : undefined} /> {loadingModels ? 'Fetching…' : 'Refresh list'}
+              </Button>
+            </div>
+            <p className="text-xs text-muted">
+              Fetched live from <code className="rounded bg-surface px-1 py-0.5">opencode models</code> — the real
+              list this machine's opencode account can actually use right now, not a hardcoded guess.
+            </p>
+            {loadingModels && opencodeModels.length === 0 ? (
+              <p className="text-xs text-muted">Fetching the model list…</p>
+            ) : opencodeModels.length === 0 ? (
+              <p className="text-xs text-muted">
+                Could not fetch a model list — make sure <code className="rounded bg-surface px-1 py-0.5">opencode</code> is
+                installed and signed in, then Refresh.
+              </p>
+            ) : (
+              <Select value={opencodeModel} onChange={(e) => selectOpencodeModel(e.target.value)}>
+                <option value="">Default (let opencode choose)</option>
+                {opencodeModels.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

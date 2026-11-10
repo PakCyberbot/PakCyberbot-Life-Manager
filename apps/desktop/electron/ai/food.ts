@@ -2,7 +2,7 @@
 // async-enrichment pattern as Entertainment's verdict (row appears
 // immediately, fields populate a moment later).
 
-import { callAIWithFallback, type AiProviderId } from './providers';
+import { callAIWithFallback, parseLenientJson, type AiProviderId } from './providers';
 
 export interface FoodInfoResult {
   benefits: string;
@@ -28,23 +28,28 @@ export async function generateFoodInfo(
   apiKey: string,
   name: string,
   quantity: string,
-  fallback: { provider: AiProviderId; apiKey: string } | null = null
+  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null = null,
+  model?: string
 ): Promise<FoodInfoResult | null> {
-  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', buildPrompt(name, quantity));
+  const rawText = await callAIWithFallback(
+    provider,
+    apiKey,
+    fallback?.provider ?? null,
+    fallback?.apiKey ?? '',
+    buildPrompt(name, quantity),
+    model,
+    fallback?.model
+  );
   if (!rawText) return null;
 
   const match = rawText.match(/\{[\s\S]*\}/);
   if (!match) return null;
 
-  try {
-    const parsed = JSON.parse(match[0]) as Partial<FoodInfoResult>;
-    if (!parsed.benefits) return null;
-    return {
-      benefits: parsed.benefits,
-      caloriesEstimate: parsed.caloriesEstimate ?? 'Unknown',
-      considerations: parsed.considerations ?? 'None notable',
-    };
-  } catch {
-    return null;
-  }
+  const parsed = parseLenientJson<Partial<FoodInfoResult>>(match[0]);
+  if (!parsed?.benefits) return null;
+  return {
+    benefits: parsed.benefits,
+    caloriesEstimate: parsed.caloriesEstimate ?? 'Unknown',
+    considerations: parsed.considerations ?? 'None notable',
+  };
 }

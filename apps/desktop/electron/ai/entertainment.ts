@@ -3,7 +3,7 @@
 // that file (not a generic model opinion), when it can be found; degrades to
 // a generic framing otherwise rather than failing outright.
 
-import { callAIWithFallback, type AiProviderId } from './providers';
+import { callAIWithFallback, parseLenientJson, type AiProviderId } from './providers';
 import { extractFrameworkSection, readFrameworkFile } from './framework';
 
 export interface EntertainmentVerdictResult {
@@ -54,33 +54,32 @@ export async function generateEntertainmentVerdict(
   title: string,
   type: string,
   customPrompt: string | null,
-  fallback: { provider: AiProviderId; apiKey: string } | null = null
+  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null = null,
+  model?: string
 ): Promise<EntertainmentVerdictResult | null> {
   const rawText = await callAIWithFallback(
     provider,
     apiKey,
     fallback?.provider ?? null,
     fallback?.apiKey ?? '',
-    buildPrompt(title, type, customPrompt)
+    buildPrompt(title, type, customPrompt),
+    model,
+    fallback?.model
   );
   if (!rawText) return null;
 
   const match = rawText.match(/\{[\s\S]*\}/);
   if (!match) return null;
 
-  try {
-    const parsed = JSON.parse(match[0]) as Partial<EntertainmentVerdictResult>;
-    if (!parsed.verdict || !parsed.reasoning) return null;
-    return {
-      verdict: parsed.verdict,
-      reasoning: parsed.reasoning,
-      skillsImproved: parsed.skillsImproved ?? 'Unknown',
-      benefits: parsed.benefits ?? '',
-      timeCostEstimate: parsed.timeCostEstimate ?? 'Unknown',
-      addictiveness: parsed.addictiveness ?? 'medium',
-      mentalEffects: parsed.mentalEffects ?? '',
-    };
-  } catch {
-    return null;
-  }
+  const parsed = parseLenientJson<Partial<EntertainmentVerdictResult>>(match[0]);
+  if (!parsed?.verdict || !parsed.reasoning) return null;
+  return {
+    verdict: parsed.verdict,
+    reasoning: parsed.reasoning,
+    skillsImproved: parsed.skillsImproved ?? 'Unknown',
+    benefits: parsed.benefits ?? '',
+    timeCostEstimate: parsed.timeCostEstimate ?? 'Unknown',
+    addictiveness: parsed.addictiveness ?? 'medium',
+    mentalEffects: parsed.mentalEffects ?? '',
+  };
 }

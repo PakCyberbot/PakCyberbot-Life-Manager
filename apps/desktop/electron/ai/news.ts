@@ -9,7 +9,7 @@
 // whole feature at $0 and guarantees every link is real, since it never
 // passes through the AI at all.
 
-import { callAIWithFallback, type AiProviderId } from './providers';
+import { callAIWithFallback, parseLenientJson, type AiProviderId } from './providers';
 
 export interface RawNewsItem {
   title: string;
@@ -90,7 +90,8 @@ async function rankWithAI(
   apiKey: string,
   items: RawNewsItem[],
   framing: string,
-  fallback: { provider: AiProviderId; apiKey: string } | null
+  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null,
+  model?: string
 ): Promise<Map<number, string>> {
   const listText = items.map((it, i) => `${i + 1}. ${it.title} (${it.source ?? 'unknown source'})`).join('\n');
   const prompt =
@@ -100,25 +101,27 @@ async function rankWithAI(
     '[{"index": 1, "summary": "one sentence on why this matters"}], using the index numbers from the list above. ' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt, model, fallback?.model);
   if (!rawText) return new Map();
 
   const match = rawText.match(/\[[\s\S]*\]/);
   if (!match) return new Map();
 
-  try {
-    const parsed = JSON.parse(match[0]) as { index: number; summary: string }[];
-    const map = new Map<number, string>();
-    for (const p of parsed) {
-      if (typeof p.index === 'number' && typeof p.summary === 'string') map.set(p.index, p.summary);
-    }
-    return map;
-  } catch {
-    return new Map();
+  const parsed = parseLenientJson<{ index: number; summary: string }[]>(match[0]);
+  if (!parsed) return new Map();
+  const map = new Map<number, string>();
+  for (const p of parsed) {
+    if (typeof p.index === 'number' && typeof p.summary === 'string') map.set(p.index, p.summary);
   }
+  return map;
 }
 
-type AiConfig = { provider: AiProviderId; apiKey: string; fallback?: { provider: AiProviderId; apiKey: string } | null } | null;
+type AiConfig = {
+  provider: AiProviderId;
+  apiKey: string;
+  model?: string;
+  fallback?: { provider: AiProviderId; apiKey: string; model?: string } | null;
+} | null;
 
 /** Shared by both the Google-News-query digest and the custom-RSS-feed digest below — once you
  * already have real items in hand, ranking/summarizing them with AI (or falling back to raw feed
@@ -133,7 +136,7 @@ async function rankAndFormat(raw: RawNewsItem[], framing: string, ai: AiConfig):
     return { items: raw.slice(0, 8).map((r) => ({ ...r, summary: null })) };
   }
 
-  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing, ai.fallback ?? null);
+  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing, ai.fallback ?? null, ai.model);
   if (ranked.size === 0) {
     // AI call failed, returned nothing usable, or the key is bad — fall back
     // to raw feed order rather than showing nothing.

@@ -3,7 +3,7 @@
 // for a URL (resources are requested as names/platforms, not links, to avoid
 // the hallucinated-link problem found while building News & Updates).
 
-import { callAIWithFallback, type AiProviderId } from './providers';
+import { callAIWithFallback, parseLenientJson, type AiProviderId } from './providers';
 import { extractFrameworkSection, readFrameworkFile } from './framework';
 
 export interface EarningWaySuggestion {
@@ -35,7 +35,8 @@ export async function suggestEarningWays(
   provider: AiProviderId,
   apiKey: string,
   activeGoalTitles: string[],
-  fallback: { provider: AiProviderId; apiKey: string } | null = null
+  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null = null,
+  model?: string
 ): Promise<EarningWaySuggestion[] | null> {
   const frameworkContext = readFrameworkEarningContext();
   let context = '';
@@ -49,18 +50,15 @@ export async function suggestEarningWays(
     '"rationale": "one sentence on why this could fit them"}\n' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt, model, fallback?.model);
   if (!rawText) return null;
 
   const match = rawText.match(/\[[\s\S]*\]/);
   if (!match) return null;
 
-  try {
-    const parsed = JSON.parse(match[0]) as EarningWaySuggestion[];
-    return parsed.filter((s) => s.title && s.category);
-  } catch {
-    return null;
-  }
+  const parsed = parseLenientJson<EarningWaySuggestion[]>(match[0]);
+  if (!parsed) return null;
+  return parsed.filter((s) => s.title && s.category);
 }
 
 export async function generateEarningWayGuide(
@@ -68,7 +66,8 @@ export async function generateEarningWayGuide(
   apiKey: string,
   title: string,
   category: string,
-  fallback: { provider: AiProviderId; apiKey: string } | null = null
+  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null = null,
+  model?: string
 ): Promise<EarningWayGuide | null> {
   const prompt =
     `Write a complete, honest, beginner-to-practical guide for earning money via: "${title}" (category: ${category}).\n\n` +
@@ -85,26 +84,22 @@ export async function generateEarningWayGuide(
     '}\n' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt, model, fallback?.model);
   if (!rawText) return null;
 
   const match = rawText.match(/\{[\s\S]*\}/);
   if (!match) return null;
 
-  try {
-    const parsed = JSON.parse(match[0]) as Partial<EarningWayGuide>;
-    if (!parsed.overview) return null;
-    return {
-      overview: parsed.overview,
-      gettingStartedSteps: parsed.gettingStartedSteps ?? '',
-      skillsNeeded: parsed.skillsNeeded ?? '',
-      toolsPlatforms: parsed.toolsPlatforms ?? '',
-      timelineExpectation: parsed.timelineExpectation ?? '',
-      incomePotential: parsed.incomePotential ?? '',
-      commonPitfalls: parsed.commonPitfalls ?? '',
-      resources: parsed.resources ?? '',
-    };
-  } catch {
-    return null;
-  }
+  const parsed = parseLenientJson<Partial<EarningWayGuide>>(match[0]);
+  if (!parsed?.overview) return null;
+  return {
+    overview: parsed.overview,
+    gettingStartedSteps: parsed.gettingStartedSteps ?? '',
+    skillsNeeded: parsed.skillsNeeded ?? '',
+    toolsPlatforms: parsed.toolsPlatforms ?? '',
+    timelineExpectation: parsed.timelineExpectation ?? '',
+    incomePotential: parsed.incomePotential ?? '',
+    commonPitfalls: parsed.commonPitfalls ?? '',
+    resources: parsed.resources ?? '',
+  };
 }

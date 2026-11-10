@@ -294,6 +294,12 @@ export interface AiApi {
   checkStatus(): Promise<AiStatus | null>;
   /** Fires whenever the cached status changes (explicit check, or ambiently after any AI feature call). Returns an unsubscribe function. */
   onStatusChanged(callback: (status: AiStatus | null) => void): () => void;
+  /** Live list of models this machine's opencode CLI install/account can actually use right now
+   * (`opencode models`), for Settings' model picker — fetched fresh rather than hardcoded, since
+   * available models depend on the user's own opencode account and change over time. Empty array
+   * on any failure (opencode not installed, not signed in, etc.), never throws. Desktop-only —
+   * mobile has no shell access to run a CLI at all. */
+  listOpenCodeModels(): Promise<string[]>;
 }
 
 export interface LifeManagerApi {

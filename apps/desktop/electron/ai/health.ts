@@ -20,8 +20,8 @@ export interface AiHealthResult {
   error?: string;
 }
 
-export async function checkAiHealth(provider: AiProviderId, apiKey: string): Promise<AiHealthResult> {
-  const result = await callAI(provider, apiKey, 'Reply with only the single word: OK');
+export async function checkAiHealth(provider: AiProviderId, apiKey: string, model?: string): Promise<AiHealthResult> {
+  const result = await callAI(provider, apiKey, 'Reply with only the single word: OK', model);
   if (result) return { ok: true, rateLimited: false };
 
   const err = getLastAiError();

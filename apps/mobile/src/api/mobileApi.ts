@@ -487,6 +487,7 @@ const ai: AiApi = {
   getStatus: async () => null,
   checkStatus: async () => null,
   onStatusChanged: () => () => {},
+  listOpenCodeModels: async () => [],
 };
 
 export function buildMobileApi(store: MobileDataStore): LifeManagerApi {

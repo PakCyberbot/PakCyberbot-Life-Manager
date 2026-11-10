@@ -156,37 +156,121 @@ function recordCliFailure(provider: AiProviderId, message: string): void {
  * particular (confirmed; the other two weren't individually confirmed to hang, but ending an
  * unused stdin is free) treats a still-open, silent stdin as "more input may be coming" and waits
  * on it forever rather than proceeding with just the prompt argument — reproduced as a genuine
- * 120s hang before finding this fix, not a timeout tuning issue. */
-async function callClaudeCli(prompt: string): Promise<string | null> {
-  const { execFile } = await import('node:child_process');
+ * 120s hang before finding this fix, not a timeout tuning issue.
+ *
+ * All three go through `runCli` (below), built on `cross-spawn` rather than raw `execFile`. Real
+ * bug found live: a bare `execFile('opencode', ...)` failed with `spawn opencode ENOENT` even
+ * though `opencode` resolves fine from a real shell — `claude`/`codex` happened to still work
+ * without this because this machine also has a real `claude.exe`/`codex.exe` on PATH (Windows'
+ * CreateProcess implicitly tries appending `.exe`, nothing else), but `opencode` is npm-only here,
+ * installed as `opencode.cmd` with no `.exe` counterpart, and CreateProcess never tries
+ * `.cmd`/`.bat` extensions on its own. The first fix tried was `shell: true`, which does resolve
+ * `.cmd` shims — but Node itself flags that as unsafe (a deprecation warning: shell:true
+ * concatenates args into the command line unescaped, not a real argv array), and this app's
+ * prompts can contain user-typed text (a custom News category's own "what's relevant" prompt, the
+ * Entertainment prompt override) that would then need its own shell-metacharacter escaping to stay
+ * safe — exactly the kind of hand-rolled escaping that's easy to get subtly wrong. `cross-spawn`
+ * (what npm itself uses internally) solves this properly: it resolves Windows .cmd/.bat shims and
+ * passes arguments as a real argv array, with no shell parsing of their contents at all.
+ *
+ * `runCli` also strips `PWD`/`OLDPWD` from the spawned child's environment. Real bug found live,
+ * separate from the .cmd resolution one above: `opencode` trusts a `PWD` env var over the real
+ * Windows working directory if one is present, and this app's own dev environment (this machine's
+ * shell tooling has a Git-Bash/MSYS heritage) can leave a stale, POSIX-style `PWD` (e.g.
+ * `/c/Users/.../PakCyberbot's LIFE Manager/apps/desktop`) sitting in `process.env`, inherited by
+ * Electron's main process and then by anything it spawns. opencode tried to `cd` to that exact
+ * string and failed outright — first suspected to be about the apostrophe in this repo's own
+ * folder name (a real, separate class of Windows path gotcha this repo already has other
+ * instances of), but confirmed by elimination it's specifically the stale `PWD`: the identical
+ * command, run from a shell with no `PWD` set at all, uses the real OS working directory with no
+ * issue, apostrophe or not. `claude`/`codex` don't read `PWD`, so this is a no-op for them, but
+ * it's cheap enough to apply to every CLI spawn rather than just opencode's.
+ *
+ * `stdin`, when given, is written to the child and the pipe then closed — otherwise the pipe is
+ * just closed immediately with nothing written (the default; see the stdin-hang comment above for
+ * why closing it at all matters). This exists specifically for `callOpenCodeCli`: a real, much
+ * subtler bug than the `.cmd`-resolution one above, found only once real multi-line prompts (every
+ * actual prompt in this app — a list of headlines, formatting instructions, always several lines)
+ * were tested against opencode specifically. Passing the prompt as a normal trailing argv element
+ * — which works fine for `claude`/`codex`, both real `.exe`s with no shell involved — silently
+ * **truncates it at the first newline** for opencode, because `opencode.cmd` has no `.exe`
+ * counterpart (see above) and `cross-spawn` therefore routes the whole invocation through
+ * `cmd.exe /d /s /c "..."`, which builds one command-line string; a literal newline inside an
+ * argument breaks cmd.exe's own line-based parsing before opencode's own argv handling ever sees
+ * it. The failure mode was maximally confusing: `callOpenCodeCli` ran, returned real text, even
+ * valid JSON sometimes — just the model's own confused reply to "Here are recent news headlines:"
+ * with nothing after the colon, which looked exactly like a model-quality/free-tier-limitation
+ * problem (and was treated as exactly that for a while) rather than a transport bug. Confirmed by
+ * reproducing the exact failure with a short script matching this function's own spawn call
+ * (`cwd`/`env` included) and then confirming the fix: give `opencode run` no positional message
+ * argument at all, and feed the whole prompt over stdin instead — a path that was already right
+ * there (this function already pipes stdin, just closing it unused) and sidesteps cmd.exe's
+ * command-line construction entirely, since stdin isn't part of the command line. `claude`/`codex`
+ * don't need this (no `.cmd` involved, so no command-line reconstruction to break), so they keep
+ * passing the prompt as a normal argument.
+ *
+ * Returns the raw spawn outcome, deliberately undecided about what counts as "failed" — that
+ * varies per CLI (see callOpenCodeCli's own comment: a non-zero exit there still carries a useful
+ * diagnostic on stdout that a generic "non-zero exit = failure" shortcut would have discarded
+ * before the caller ever got to look at it, a real bug this shape was written to avoid repeating).
+ * Only a genuine spawn-level problem (the executable not found, a timeout kill, output over the
+ * buffer cap) is surfaced as `spawnError` — everything else (exit code, signal, stdout, stderr) is
+ * handed back raw for each caller to interpret in its own CLI's terms. */
+async function runCli(
+  command: string,
+  args: string[],
+  cwd?: string,
+  stdin?: string
+): Promise<{ spawnError: string | null; code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+  const { default: spawn } = await import('cross-spawn');
+  const maxBuffer = 10 * 1024 * 1024;
+  const env = { ...process.env };
+  delete env.PWD;
+  delete env.OLDPWD;
   return new Promise((resolve) => {
-    const child = execFile(
-      'claude',
-      ['-p', '--restricted', '--output-format', 'json', prompt],
-      { timeout: CLI_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        if (err) {
-          recordCliFailure('claude-cli', stderr || err.message);
-          resolve(null);
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout) as { result?: string; is_error?: boolean };
-          if (parsed.is_error || typeof parsed.result !== 'string') {
-            recordCliFailure('claude-cli', 'claude CLI reported an error result');
-            resolve(null);
-            return;
-          }
-          lastError = null;
-          resolve(parsed.result);
-        } catch {
-          recordCliFailure('claude-cli', 'Could not parse claude CLI output as JSON');
-          resolve(null);
-        }
-      }
-    );
+    const child = spawn(command, args, { timeout: CLI_TIMEOUT_MS, cwd, env });
+    let stdout = '';
+    let stderr = '';
+    let overflowed = false;
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (overflowed) return;
+      stdout += chunk.toString('utf-8');
+      if (stdout.length > maxBuffer) overflowed = true;
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (overflowed) return;
+      stderr += chunk.toString('utf-8');
+      if (stderr.length > maxBuffer) overflowed = true;
+    });
+    child.on('error', (err) => resolve({ spawnError: err.message, code: null, signal: null, stdout, stderr }));
+    child.on('close', (code, signal) => {
+      if (overflowed) resolve({ spawnError: 'CLI output exceeded the buffer limit', code, signal, stdout, stderr });
+      else if (signal) resolve({ spawnError: `CLI was killed by signal ${signal} (likely timed out)`, code, signal, stdout, stderr });
+      else resolve({ spawnError: null, code, signal, stdout, stderr });
+    });
+    if (stdin) child.stdin?.write(stdin);
     child.stdin?.end();
   });
+}
+
+async function callClaudeCli(prompt: string): Promise<string | null> {
+  const { spawnError, code, stdout, stderr } = await runCli('claude', ['-p', '--restricted', '--output-format', 'json', prompt]);
+  if (spawnError || code !== 0) {
+    recordCliFailure('claude-cli', stderr || spawnError || `claude CLI exited with code ${code}`);
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(stdout) as { result?: string; is_error?: boolean };
+    if (parsed.is_error || typeof parsed.result !== 'string') {
+      recordCliFailure('claude-cli', 'claude CLI reported an error result');
+      return null;
+    }
+    lastError = null;
+    return parsed.result;
+  } catch {
+    recordCliFailure('claude-cli', 'Could not parse claude CLI output as JSON');
+    return null;
+  }
 }
 
 /** `codex exec` in a read-only sandbox, pointed at a scratch directory so it never touches this
@@ -195,101 +279,166 @@ async function callClaudeCli(prompt: string): Promise<string | null> {
  * scraping it out of the interactive transcript. --skip-git-repo-check since the scratch dir is
  * never a git repo. Confirmed live against a real installed `codex` CLI. */
 async function callCodexCli(prompt: string): Promise<string | null> {
-  const { execFile } = await import('node:child_process');
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'life-manager-codex-'));
   const outFile = path.join(scratchDir, 'output.txt');
-  return new Promise((resolve) => {
-    const child = execFile(
-      'codex',
-      ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', scratchDir, '-o', outFile, prompt],
-      { timeout: CLI_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
-      (err, _stdout, stderr) => {
-        try {
-          if (err) {
-            recordCliFailure('codex-cli', stderr || err.message);
-            resolve(null);
-            return;
-          }
-          if (!fs.existsSync(outFile)) {
-            recordCliFailure('codex-cli', 'codex CLI produced no output file');
-            resolve(null);
-            return;
-          }
-          const text = fs.readFileSync(outFile, 'utf-8').trim();
-          lastError = null;
-          resolve(text || null);
-        } finally {
-          fs.rmSync(scratchDir, { recursive: true, force: true });
-        }
-      }
-    );
-    child.stdin?.end();
-  });
+  try {
+    const { spawnError, code, stderr } = await runCli('codex', [
+      'exec',
+      '--sandbox',
+      'read-only',
+      '--skip-git-repo-check',
+      '-C',
+      scratchDir,
+      '-o',
+      outFile,
+      prompt,
+    ]);
+    if (spawnError || code !== 0) {
+      recordCliFailure('codex-cli', stderr || spawnError || `codex CLI exited with code ${code}`);
+      return null;
+    }
+    if (!fs.existsSync(outFile)) {
+      recordCliFailure('codex-cli', 'codex CLI produced no output file');
+      return null;
+    }
+    const text = fs.readFileSync(outFile, 'utf-8').trim();
+    lastError = null;
+    return text || null;
+  } finally {
+    fs.rmSync(scratchDir, { recursive: true, force: true });
+  }
 }
 
 /** `opencode run --format json` streams one JSON event per line (JSONL) rather than a single
- * result object — confirmed live that the CLI itself runs and emits this shape, but a real
- * successful run's own event shape could *not* be confirmed live during development (this
- * machine's opencode account had already hit its own free-tier usage limit, a 429-style
+ * result object. Spawned with `cwd` pointed at the OS temp dir rather than this app's own working
+ * directory, as extra insurance alongside `runCli`'s own `PWD`/`OLDPWD` stripping (see that
+ * function's comment for the real root cause this was chasing — a stale env var, not the
+ * directory's own apostrophe, which turned out to be a red herring).
+ *
+ * `model`, when set (from Settings' model picker, fetched live via `listOpenCodeModels` below),
+ * is passed as `--model <model>` — opencode's account on this machine defaulted to a model whose
+ * free-tier quota exhausts fast, so picking a different one from the real list is a genuine,
+ * useful lever, not a cosmetic option.
+ *
+ * Confirmed live that the CLI itself runs and emits this shape, but a real successful run's own
+ * event shape could *not* be confirmed live during development (this machine's opencode account
+ * had already hit its own free-tier usage limit, a 429-style
  * `provider.free-limit` error, independent of this app's own three API providers entirely).
  * Implemented from opencode's documented event stream instead: scans every line for any `text`
  * field on a message/part-type event and concatenates them, which degrades harmlessly (an empty
  * result, not a crash) if a future opencode version's event shape differs from this. Treat this
  * path as the least battle-tested of the three CLI providers until it's actually exercised with a
- * working opencode account. */
-async function callOpenCodeCli(prompt: string): Promise<string | null> {
-  const { execFile } = await import('node:child_process');
-  return new Promise((resolve) => {
-    const child = execFile(
-      'opencode',
-      ['run', '--format', 'json', prompt],
-      { timeout: CLI_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        if (err) {
-          recordCliFailure('opencode-cli', stderr || err.message);
-          resolve(null);
-          return;
-        }
-        const texts: string[] = [];
-        let sawError = false;
-        for (const line of stdout.split('\n')) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          try {
-            const event = JSON.parse(trimmed) as { type?: string; error?: { message?: string }; part?: { type?: string; text?: string }; text?: string };
-            if (event.type === 'error') {
-              sawError = true;
-              recordCliFailure('opencode-cli', event.error?.message ?? 'opencode CLI reported an error event');
-              continue;
-            }
-            const text = event.part?.text ?? event.text;
-            if (event.part?.type === 'text' && typeof text === 'string') texts.push(text);
-          } catch {
-            // Not every line is JSON we recognize — ignore and keep scanning, rather than
-            // failing the whole call over one unparsed line.
-          }
-        }
-        if (texts.length > 0) {
-          lastError = null;
-          resolve(texts.join(''));
-          return;
-        }
-        if (!sawError) recordCliFailure('opencode-cli', 'No text content found in opencode CLI output');
-        resolve(null);
+ * working opencode account.
+ *
+ * Deliberately does NOT bail out on a non-zero exit code before scanning stdout — a real bug
+ * found live: opencode can exit 1 while still writing a genuinely useful `{"type":"error",...}`
+ * JSONL event to stdout (e.g. a free-tier usage-limit error) explaining exactly what went wrong,
+ * and bailing early on the exit code alone threw that diagnostic away, surfacing nothing but the
+ * useless "CLI exited with code 1". Only a true spawn-level failure (the executable missing,
+ * killed by a timeout) skips straight to failure with no stdout to look at. */
+async function callOpenCodeCli(prompt: string, model?: string): Promise<string | null> {
+  const os = await import('node:os');
+  const args = ['run', '--format', 'json'];
+  if (model) args.push('--model', model);
+  // No positional message argument here, deliberately — see runCli's own comment on `stdin` for
+  // why: passing the prompt as a trailing argv element truncates it at its first newline once
+  // cross-spawn routes the call through cmd.exe for opencode's .cmd shim. Feeding it over stdin
+  // instead sidesteps that entirely.
+  const { spawnError, stdout } = await runCli('opencode', args, os.tmpdir(), prompt);
+  if (spawnError) {
+    recordCliFailure('opencode-cli', spawnError);
+    return null;
+  }
+  const texts: string[] = [];
+  let sawError = false;
+  for (const line of stdout.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const event = JSON.parse(trimmed) as { type?: string; error?: { message?: string }; part?: { type?: string; text?: string }; text?: string };
+      if (event.type === 'error') {
+        sawError = true;
+        recordCliFailure('opencode-cli', event.error?.message ?? 'opencode CLI reported an error event');
+        continue;
       }
-    );
-    child.stdin?.end();
+      const text = event.part?.text ?? event.text;
+      if (event.part?.type === 'text' && typeof text === 'string') texts.push(text);
+    } catch {
+      // Not every line is JSON we recognize — ignore and keep scanning, rather than
+      // failing the whole call over one unparsed line.
+    }
+  }
+  if (texts.length > 0) {
+    lastError = null;
+    return texts.join('');
+  }
+  if (!sawError) recordCliFailure('opencode-cli', 'No text content found in opencode CLI output');
+  return null;
+}
+
+/** `opencode models` prints one `provider/model` id per line of plain text (confirmed live — not
+ * JSON, unlike `opencode run`'s own `--format json`) — the live list of models this opencode
+ * installation/account can actually use right now. Fetched fresh for Settings' model picker
+ * rather than hardcoded, since what's available depends on the user's own opencode account and
+ * will change over time. Returns an empty array (never throws) on any failure — the picker just
+ * shows nothing to choose from rather than breaking Settings. */
+export async function listOpenCodeModels(): Promise<string[]> {
+  const os = await import('node:os');
+  const { spawnError, code, stdout } = await runCli('opencode', ['models'], os.tmpdir());
+  if (spawnError || code !== 0) return [];
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** Every AI feature here asks the model for "ONLY a JSON object/array" and then does
+ * `JSON.parse(text.match(/\{...\}|\[...\]/)[0])` — fine for the three API providers' models, but a
+ * real bug found live against a specific opencode free-tier model (`opencode/big-pickle`): it
+ * reliably answered with valid *JavaScript object-literal* syntax instead of strict JSON —
+ * `[{index: 1, summary: "..."}]`, unquoted keys — which `JSON.parse` rejects outright. Every
+ * caller's own try/catch swallowed that as a generic parse failure and silently fell back to
+ * unranked/unsummarized raw results, with nothing in the UI or logs pointing at *why* — confirmed
+ * live: News kept coming back with every summary null, traced only by replaying the exact same
+ * prompt directly against the CLI and reading its raw output.
+ *
+ * `parseLenientJson` tries a real `JSON.parse` first (the overwhelmingly common case, and the
+ * fast path) and only falls back to repairing unquoted object keys — `([{,]\s*)(identifier)\s*:` →
+ * add quotes — if that fails, since the repair itself is unnecessary work otherwise. The repair
+ * regex is string-literal-aware (alternates against a full `"...".match` first) specifically so it
+ * never rewrites something that merely *looks* like a bare key sitting inside an already-quoted
+ * string value (e.g. a summary sentence that happens to contain "Note, foo: bar") — confirmed with
+ * a standalone test against exactly that shape before wiring this in. Returns null (never throws)
+ * if even the repaired text won't parse, so every caller's existing "fall back to raw/unranked"
+ * behavior on a null result is unchanged — this only *reduces* how often that fallback fires. */
+export function parseLenientJson<T>(text: string): T | null {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // fall through to the repair attempt below
+  }
+  const repaired = text.replace(/"(?:[^"\\]|\\.)*"|([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, (whole, pre: string | undefined, key: string | undefined) => {
+    if (pre === undefined) return whole; // matched a string literal — leave its contents untouched
+    return `${pre}${JSON.stringify(key)}:`;
   });
+  try {
+    return JSON.parse(repaired) as T;
+  } catch {
+    return null;
+  }
 }
 
 /** Returns the model's raw text reply, or null on any failure (bad key, rate limit, network, a CLI
  * provider not installed/signed in, etc.) — callers should degrade gracefully, never throw the
  * user out of a flow over an optional AI feature. `apiKey` is ignored for CLI providers (they use
- * their own CLI's own local sign-in, never a key this app holds). */
-export async function callAI(provider: AiProviderId, apiKey: string, prompt: string): Promise<string | null> {
+ * their own CLI's own local sign-in, never a key this app holds). `model`, when given, is only
+ * meaningful for `opencode-cli` today — `claude`/`codex` don't expose an equivalent "list the
+ * models I can actually use" command to build a picker from, so Settings only offers one for
+ * opencode; it's accepted here (rather than opencode-specific) so the shape stays uniform. */
+export async function callAI(provider: AiProviderId, apiKey: string, prompt: string, model?: string): Promise<string | null> {
   try {
     switch (provider) {
       case 'gemini':
@@ -303,7 +452,7 @@ export async function callAI(provider: AiProviderId, apiKey: string, prompt: str
       case 'codex-cli':
         return await callCodexCli(prompt);
       case 'opencode-cli':
-        return await callOpenCodeCli(prompt);
+        return await callOpenCodeCli(prompt, model);
       default:
         return null;
     }
@@ -330,10 +479,12 @@ export async function callAIWithFallback(
   primaryKey: string,
   fallbackProvider: AiProviderId | null,
   fallbackKey: string,
-  prompt: string
+  prompt: string,
+  primaryModel?: string,
+  fallbackModel?: string
 ): Promise<string | null> {
-  const primaryResult = await callAI(primaryProvider, primaryKey, prompt);
+  const primaryResult = await callAI(primaryProvider, primaryKey, prompt, primaryModel);
   if (primaryResult !== null) return primaryResult;
   if (!fallbackProvider || fallbackProvider === primaryProvider) return null;
-  return callAI(fallbackProvider, fallbackKey, prompt);
+  return callAI(fallbackProvider, fallbackKey, prompt, fallbackModel);
 }
