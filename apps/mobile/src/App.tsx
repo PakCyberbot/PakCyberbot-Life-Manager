@@ -45,7 +45,7 @@ export function App() {
   const [screen, setScreen] = useState<MobileScreenId>('dashboard');
   const screenRef = useRef(screen);
   const { loaded, load } = useSettingsStore();
-  const { slots, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
+  const { slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
   const { events, fetchEvents, loaded: calendarLoaded } = useCalendarStore();
   const [autoSyncFailedMessage, setAutoSyncFailedMessage] = useState<string | null>(null);
   // One-shot: capacitorDriver.ts leaves this behind when startup had to repair a damaged database.
@@ -127,7 +127,7 @@ export function App() {
     getApi()
       .settings.get(TIME_TABLE_NOTIFICATIONS_SETTING_KEY)
       .then((value) => {
-        if (value === 'on') void scheduleTimeTableNotifications(slots);
+        if (value === 'on') void scheduleTimeTableNotifications(slots.filter((s) => s.tableId === activeTableId));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, timeTableLoaded]);

@@ -18,7 +18,7 @@ const READ_LENGTH_LABEL: Record<WebLinkReadLength, string> = { short: 'Short rea
 // which assumes a wide multi-column grid and native file-picker dialogs).
 export function MobileLibraryScreen() {
   const [tab, setTab] = useState<Tab>('books');
-  const { books, fetchBooks, loaded: booksLoaded, removeBook, updateBook } = useBooksStore();
+  const { books, fetchBooks, loaded: booksLoaded, removeBook, resolveLocalPath, downloadFromDrive } = useBooksStore();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const { videos, fetchVideos, loaded: videosLoaded } = useVideosStore();
   const { webLinks, fetchWebLinks, loaded: webLinksLoaded } = useWebLinksStore();
@@ -53,10 +53,11 @@ export function MobileLibraryScreen() {
     (async () => {
       const checks = await Promise.all(
         books
-          .filter((b) => !!b.filePath)
+          .map((b) => ({ id: b.id, path: resolveLocalPath(b) }))
+          .filter((b): b is { id: string; path: string } => !!b.path)
           .map(async (b) => {
             try {
-              await Filesystem.stat({ path: b.filePath! });
+              await Filesystem.stat({ path: b.path });
               return null;
             } catch {
               return b.id;
@@ -69,6 +70,7 @@ export function MobileLibraryScreen() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [books]);
 
   useEffect(() => {
@@ -98,8 +100,13 @@ export function MobileLibraryScreen() {
   );
 
   const openBookTapped = (book: Book) => {
+    const localPath = resolveLocalPath(book);
+    if (!localPath) return;
     setOpenError(null);
-    setReadingBook(book);
+    // MobilePdfReaderScreen reads book.filePath directly — hand it the *resolved* path (which may
+    // come from this device's own bookLocalFiles entry, not the book's legacy filePath/hostname
+    // pair) rather than changing that component's own contract.
+    setReadingBook({ ...book, filePath: localPath });
   };
 
   const downloadBookTapped = async (book: Book) => {
@@ -107,12 +114,8 @@ export function MobileLibraryScreen() {
     setOpenError(null);
     setDownloadingId(book.id);
     try {
-      const result = await getApi().drive.downloadBookFile?.(book.driveFileId, book.id);
-      if (!result?.ok || !result.filePath) {
-        setOpenError(result?.error ?? 'Could not download this book.');
-        return;
-      }
-      await updateBook(book.id, { filePath: result.filePath, hostname: await getApi().system.hostname() });
+      const result = await downloadFromDrive(book);
+      if (!result.ok) setOpenError(result.error ?? 'Could not download this book.');
     } finally {
       setDownloadingId(null);
     }
@@ -181,11 +184,11 @@ export function MobileLibraryScreen() {
           {openError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-500">{openError}</p>}
           <BooksList
             books={visibleBooks}
-            hostname={hostname}
             highlightId={highlightId}
             editMode={editMode}
             downloadingId={downloadingId}
             missingFileIds={missingFileIds}
+            resolveLocalPath={resolveLocalPath}
             onOpen={openBookTapped}
             onDownload={downloadBookTapped}
             onRemove={removeBook}
@@ -238,21 +241,21 @@ export function MobileLibraryScreen() {
 
 function BooksList({
   books,
-  hostname,
   highlightId,
   editMode,
   downloadingId,
   missingFileIds,
+  resolveLocalPath,
   onOpen,
   onDownload,
   onRemove,
 }: {
   books: Book[];
-  hostname: string | null;
   highlightId: string | null;
   editMode: boolean;
   downloadingId: string | null;
   missingFileIds: Set<string>;
+  resolveLocalPath: (book: Book) => string | null;
   onOpen: (book: Book) => void;
   onDownload: (book: Book) => void;
   onRemove: (id: string) => void;
@@ -269,9 +272,10 @@ function BooksList({
   return (
     <div className="grid grid-cols-2 gap-3">
       {books.map((b) => {
-        const onOtherHost = b.hostname && hostname && b.hostname !== hostname;
-        const fileMissing = !!b.filePath && missingFileIds.has(b.id);
-        const openable = !!b.filePath && !onOtherHost && !fileMissing;
+        const localPath = resolveLocalPath(b);
+        const fileMissing = !!localPath && missingFileIds.has(b.id);
+        const openable = !!localPath && !fileMissing;
+        const onOtherHost = !openable && !!b.hostname;
         return (
           <Card
             key={b.id}

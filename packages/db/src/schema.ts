@@ -168,6 +168,19 @@ export const SCHEMA_STATEMENTS: string[] = [
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
   )`,
+  // Library — per-device local copies of a book's PDF. A book's own filePath/hostname columns
+  // record only where it was *originally* added; this table additionally records every other
+  // device that's since downloaded its own copy via Drive (mobile downloading desktop's synced
+  // book, or vice versa), so one device's download can never clobber another device's ability to
+  // open its own local copy — see structure.md's Library section for the bug this fixes.
+  `CREATE TABLE IF NOT EXISTS bookLocalFiles (
+    id TEXT PRIMARY KEY,
+    bookId TEXT NOT NULL,
+    hostname TEXT NOT NULL,
+    filePath TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  )`,
   // Library — videos/playlists tracked by URL (YouTube etc.), with a
   // locally-cached thumbnail so nothing needs a live network call to render.
   `CREATE TABLE IF NOT EXISTS videos (
@@ -350,13 +363,24 @@ export const SCHEMA_STATEMENTS: string[] = [
     deletedAt TEXT
   )`,
   // Time Table — a recurring *weekly* routine, distinct from Calendar's
-  // date-specific events. One daySchedules row per day-of-week (0=Sun..6=Sat,
-  // always exactly 7, seeded once and only ever updated, never added/removed)
-  // holds that day's wake/sleep time; timeSlots hold what to do within it,
-  // also keyed by dayOfWeek so they repeat every week rather than being tied
-  // to one date.
+  // date-specific events. Multiple named tables (Normal routine, Holiday, Leave, ...) can exist
+  // side by side — 'default' is the one every install starts with (its id is a literal constant,
+  // not a generated one, so the ALTER TABLE migration below can backfill every pre-existing
+  // daySchedules/timeSlots row to it with a plain column DEFAULT, no separate backfill code
+  // needed). One daySchedules row per (tableId, dayOfWeek) — 0=Sun..6=Sat, always exactly 7 per
+  // table, seeded once per table and only ever updated, never added/removed individually — holds
+  // that day's wake/sleep time; timeSlots hold what to do within it, also keyed by (tableId,
+  // dayOfWeek) so they repeat every week rather than being tied to one date.
+  `CREATE TABLE IF NOT EXISTS timeTables (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
   `CREATE TABLE IF NOT EXISTS daySchedules (
     id TEXT PRIMARY KEY,
+    tableId TEXT NOT NULL DEFAULT 'default',
     dayOfWeek INTEGER NOT NULL,
     wakeTime TEXT NOT NULL DEFAULT '07:00',
     sleepTime TEXT NOT NULL DEFAULT '23:00',
@@ -366,6 +390,7 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE TABLE IF NOT EXISTS timeSlots (
     id TEXT PRIMARY KEY,
+    tableId TEXT NOT NULL DEFAULT 'default',
     dayOfWeek INTEGER NOT NULL,
     startTime TEXT NOT NULL,
     endTime TEXT NOT NULL,

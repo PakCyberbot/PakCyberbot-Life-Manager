@@ -47,6 +47,7 @@ const api: LifeManagerApi = {
     push: () => ipcRenderer.invoke('drive:push'),
     pull: () => ipcRenderer.invoke('drive:pull'),
     uploadBookFile: (base64, filename) => ipcRenderer.invoke('drive:uploadBookFile', base64, filename),
+    downloadBookFile: (driveFileId, bookId) => ipcRenderer.invoke('drive:downloadBookFile', driveFileId, bookId),
     onAutoSyncFailed: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, message: string) => callback(message);
       ipcRenderer.on('drive:autoSyncFailed', listener);

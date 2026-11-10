@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Cloud, CloudOff, ExternalLink, FileWarning, FileX, FolderOpen, Globe, Play, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, Cloud, CloudOff, Download, ExternalLink, FileWarning, FileX, FolderOpen, Globe, Play, Plus, Trash2 } from 'lucide-react';
 import { getApi, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
 import {
   formatDate,
@@ -53,7 +53,6 @@ export function LibraryScreen() {
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
   const [webLinkDialogOpen, setWebLinkDialogOpen] = useState(false);
-  const [hostname, setHostname] = useState<string | null>(null);
   const [hostFilter, setHostFilter] = useState<string>('all');
   const [readLengthFilter, setReadLengthFilter] = useState<'all' | WebLinkReadLength>('all');
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -63,7 +62,6 @@ export function LibraryScreen() {
     if (!booksLoaded) fetchBooks();
     if (!videosLoaded) fetchVideos();
     if (!webLinksLoaded) fetchWebLinks();
-    getApi().system.hostname().then(setHostname);
     useBooksStore.getState().subscribeToBookmarkUpdates();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -163,7 +161,7 @@ export function LibraryScreen() {
       )}
 
       {tab === 'books' ? (
-        <BooksGrid books={filteredBooks} hostname={hostname} highlightId={highlightId} onEmptyAdd={() => setBookDialogOpen(true)} />
+        <BooksGrid books={filteredBooks} highlightId={highlightId} onEmptyAdd={() => setBookDialogOpen(true)} />
       ) : tab === 'videos' ? (
         <VideosGrid videos={videos} highlightId={highlightId} onEmptyAdd={() => setVideoDialogOpen(true)} />
       ) : (
@@ -183,18 +181,28 @@ export function LibraryScreen() {
 
 function BooksGrid({
   books,
-  hostname,
   highlightId,
   onEmptyAdd,
 }: {
   books: Book[];
-  hostname: string | null;
   highlightId: string | null;
   onEmptyAdd: () => void;
 }) {
-  const { removeBook, setBookmark, updateBook, openBook, openBookExternally } = useBooksStore();
+  const { removeBook, setBookmark, updateBook, openBook, openBookExternally, downloadFromDrive, resolveLocalPath } = useBooksStore();
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const downloadBookTapped = async (book: Book) => {
+    setOpenError(null);
+    setDownloadingId(book.id);
+    try {
+      const result = await downloadFromDrive(book);
+      if (!result.ok) setOpenError(result.error ?? 'Could not download this book.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   // Turning this on reads the PDF's bytes and uploads them to a Books/ subfolder in Drive (the
   // same folder database sync uses), so mobile can later download its own copy — see
@@ -202,7 +210,8 @@ function BooksGrid({
   // (driveFileId stays set); it never deletes the Drive copy, same "no surprise data loss"
   // reasoning as every other sync toggle in this app.
   const toggleSyncToMobile = async (book: Book) => {
-    if (!book.filePath) return;
+    const localPath = resolveLocalPath(book);
+    if (!localPath) return;
     if (book.syncedToDrive) {
       await updateBook(book.id, { syncedToDrive: 0 });
       return;
@@ -210,7 +219,7 @@ function BooksGrid({
     setSyncingId(book.id);
     setOpenError(null);
     try {
-      const base64 = await getApi().system.readFileAsBase64(book.filePath);
+      const base64 = await getApi().system.readFileAsBase64(localPath);
       if (!base64) {
         setOpenError('Could not read this book’s file to sync it.');
         return;
@@ -257,7 +266,13 @@ function BooksGrid({
       )}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {books.map((b) => {
-          const onOtherMachine = b.hostname && hostname && b.hostname !== hostname;
+          const openPath = resolveLocalPath(b);
+          const openable = !!openPath;
+          // A book with no local copy *here* but a Drive-synced one elsewhere is one Download tap
+          // away, not permanently stuck "on {other hostname}" — this is the actual fix for books
+          // downloaded on mobile becoming unopenable on desktop (mobile's download used to
+          // overwrite the single shared filePath/hostname pair; each device now tracks its own).
+          const downloadable = !openable && !!b.driveFileId;
           return (
             <Card
               key={b.id}
@@ -269,29 +284,39 @@ function BooksGrid({
             >
               <button
                 onClick={async () => {
+                  if (downloadable) {
+                    await downloadBookTapped(b);
+                    return;
+                  }
                   setOpenError(null);
                   const result = await openBook(b);
                   if (!result.ok) setOpenError(result.error ?? 'Could not open this book.');
                 }}
-                className="relative aspect-[3/4] w-full overflow-hidden bg-background"
-                title={b.filePath ? 'Open in-app — bookmark tracked automatically' : 'No file linked'}
+                disabled={!openable && !downloadable}
+                className="relative aspect-[3/4] w-full overflow-hidden bg-background disabled:cursor-default"
+                title={openable ? 'Open in-app — bookmark tracked automatically' : downloadable ? 'Download from Drive to open here' : 'No file linked'}
               >
                 {b.coverImage ? (
                   <img src={b.coverImage} alt="" className="h-full w-full object-cover" />
                 ) : (
                   <BookCoverFallback title={b.title} />
                 )}
-                {!b.filePath ? (
+                {downloadable ? (
                   <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-black/70 px-2 py-1 text-[10px] text-white">
-                    <FileX size={11} /> No file linked
+                    {downloadingId === b.id ? <Download size={11} className="animate-pulse" /> : <Download size={11} />}
+                    {downloadingId === b.id ? 'Downloading…' : 'Download from Drive'}
                   </div>
-                ) : (
-                  onOtherMachine && (
+                ) : !openable ? (
+                  b.hostname ? (
                     <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-black/70 px-2 py-1 text-[10px] text-white">
                       <FileWarning size={11} /> on {b.hostname}
                     </div>
+                  ) : (
+                    <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-black/70 px-2 py-1 text-[10px] text-white">
+                      <FileX size={11} /> No file linked
+                    </div>
                   )
-                )}
+                ) : null}
               </button>
               <div className="flex flex-1 flex-col gap-1.5 p-3">
                 <p className="line-clamp-2 text-sm font-medium leading-snug">{b.title}</p>
@@ -305,7 +330,7 @@ function BooksGrid({
                     </Badge>
                   )}
                 </div>
-                {b.filePath && (
+                {openable && (
                   <div className="mt-auto flex items-center gap-1.5 pt-1">
                     <span className="text-[11px] text-muted">Page</span>
                     <input
@@ -318,7 +343,7 @@ function BooksGrid({
                   </div>
                 )}
                 <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
-                  {b.filePath && (
+                  {openable && (
                     <button
                       onClick={async () => {
                         setOpenError(null);
@@ -331,7 +356,7 @@ function BooksGrid({
                       <ExternalLink size={13} />
                     </button>
                   )}
-                  {b.filePath && (
+                  {openable && (
                     <button
                       onClick={() => toggleSyncToMobile(b)}
                       disabled={syncingId === b.id}

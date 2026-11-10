@@ -192,6 +192,31 @@ export interface Book extends BaseRow {
   driveFileId?: string | null;
 }
 
+/** One device's own local copy of a book's PDF, beyond the book's own filePath/hostname (which
+ * only ever records where it was *originally* added) — see resolveBookLocalPath below. */
+export interface BookLocalFile extends BaseRow {
+  bookId: string;
+  hostname: string;
+  filePath: string;
+}
+
+/** Which local file path (if any) a book can actually be opened from on `hostname` — checks this
+ * device's own entry in bookLocalFiles first, falling back to the book's legacy filePath/hostname
+ * pair (covers books added before per-device tracking existed, or never downloaded elsewhere).
+ * Returns null if nothing is local here; the caller should offer a Drive download instead when
+ * book.driveFileId is set, rather than just showing "on {other hostname}" forever. */
+export function resolveBookLocalPath(
+  book: Pick<Book, 'id' | 'filePath' | 'hostname'>,
+  hostname: string | null,
+  localFiles: BookLocalFile[]
+): string | null {
+  if (!hostname) return null;
+  const perDevice = localFiles.find((f) => f.bookId === book.id && f.hostname === hostname);
+  if (perDevice) return perDevice.filePath;
+  if (book.filePath && book.hostname === hostname) return book.filePath;
+  return null;
+}
+
 export interface Quote extends BaseRow {
   text: string;
   author?: string | null;
@@ -425,7 +450,16 @@ export function toLocalDateKey(d: Date): string {
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
+/** A named weekly routine — 'default' (Normal routine) always exists; the user can add more
+ * (Holiday, Leave, Resting, ...) and switch between them. See structure.md's Time Table section. */
+export interface TimeTable extends BaseRow {
+  name: string;
+}
+
+export const DEFAULT_TIME_TABLE_ID = 'default';
+
 export interface DaySchedule extends BaseRow {
+  tableId: string;
   /** 0 = Sunday .. 6 = Saturday. */
   dayOfWeek: number;
   wakeTime: string; // 'HH:MM'
@@ -433,6 +467,7 @@ export interface DaySchedule extends BaseRow {
 }
 
 export interface TimeSlot extends BaseRow {
+  tableId: string;
   dayOfWeek: number;
   startTime: string; // 'HH:MM'
   endTime: string; // 'HH:MM'

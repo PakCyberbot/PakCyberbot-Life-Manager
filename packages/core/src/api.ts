@@ -150,10 +150,13 @@ export interface DriveApi {
    * a Books/ subfolder inside the main Drive folder, returning the Drive file id to store on the
    * book row. Undefined on mobile (nothing there ever uploads a book, only downloads one). */
   uploadBookFile?(base64: string, filename: string): Promise<DriveSyncResult & { fileId?: string }>;
-  /** Mobile only: downloads a synced book's PDF bytes (by its Drive file id) into this device's
-   * own app-private storage, returning the local file path Library then treats like any other
-   * locally-added book. Undefined on desktop (books are already local there). */
-  downloadBookFile?(driveFileId: string, bookId: string): Promise<DriveSyncResult & { filePath?: string }>;
+  /** Downloads a synced book's PDF bytes (by its Drive file id) into this device's own local
+   * storage, returning the path to record as this device's bookLocalFiles entry (see
+   * resolveBookLocalPath in packages/shared). Implemented on both platforms — a book can need
+   * downloading on *either* one: mobile downloading a book first added on desktop, or vice versa,
+   * or any device that's lost its own local copy (reinstall, moved profile) but still has the
+   * Drive file id. */
+  downloadBookFile(driveFileId: string, bookId: string): Promise<DriveSyncResult & { filePath?: string }>;
 }
 
 export interface BackupResult {

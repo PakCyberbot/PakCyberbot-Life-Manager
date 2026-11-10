@@ -72,14 +72,26 @@ function seedDefaultNewsCategories(db: Database) {
   }
 }
 
-// Exactly 7 rows, one per day-of-week (0=Sun..6=Sat) — seeded once and only
-// ever updated from the UI afterward, never added to or removed from.
-function seedDefaultDaySchedules(db: Database) {
+const DEFAULT_TIME_TABLE_ID = 'default';
+
+function seedDefaultTimeTable(db: Database) {
+  const now = new Date().toISOString();
+  db.run('INSERT INTO timeTables (id, name, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, NULL)', [
+    DEFAULT_TIME_TABLE_ID,
+    'Normal routine',
+    now,
+    now,
+  ]);
+}
+
+// Exactly 7 rows per table (0=Sun..6=Sat) — seeded once per table and only
+// ever updated from the UI afterward, never added to or removed from individually.
+function seedDefaultDaySchedules(db: Database, tableId: string) {
   const now = new Date().toISOString();
   for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
     db.run(
-      'INSERT INTO daySchedules (id, dayOfWeek, wakeTime, sleepTime, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, NULL)',
-      [crypto.randomUUID(), dayOfWeek, '07:00', '23:00', now, now]
+      'INSERT INTO daySchedules (id, tableId, dayOfWeek, wakeTime, sleepTime, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
+      [crypto.randomUUID(), tableId, dayOfWeek, '07:00', '23:00', now, now]
     );
   }
 }
@@ -165,6 +177,11 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
   // column's DEFAULT to pre-existing rows on ALTER TABLE ADD COLUMN) — no separate migration
   // needed for "every web link added before this shipped is a Short Read".
   ensureColumn('webLinks', 'readLength', "TEXT NOT NULL DEFAULT 'short'");
+  // Same DEFAULT-backfill trick: every daySchedules/timeSlots row that existed before multiple
+  // named time tables shipped automatically becomes part of the 'default' one, with zero rows to
+  // migrate by hand — see seedDefaultTimeTable below for why 'default' specifically.
+  ensureColumn('daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
+  ensureColumn('timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -188,7 +205,13 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
 
   if (tableIsEmpty('quotes')) seedDefaultQuotes(db);
   if (tableIsEmpty('newsCategories')) seedDefaultNewsCategories(db);
-  if (tableIsEmpty('daySchedules')) seedDefaultDaySchedules(db);
+  // timeTables is a brand-new table, so it's empty both for a genuinely fresh install *and* for
+  // an existing install upgrading into this feature — in the latter case ensureColumn above has
+  // already backfilled every pre-existing daySchedules/timeSlots row to tableId 'default', so this
+  // seed just gives that id a real name to display; daySchedules' own emptiness check still
+  // correctly skips seeding 7 new rows for an install that already has them.
+  if (tableIsEmpty('timeTables')) seedDefaultTimeTable(db);
+  if (tableIsEmpty('daySchedules')) seedDefaultDaySchedules(db, DEFAULT_TIME_TABLE_ID);
 
   // Write the file immediately on first launch so it exists on disk right
   // away (useful for backups/discoverability), rather than only appearing

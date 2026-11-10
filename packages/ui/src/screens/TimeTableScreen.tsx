@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Clock, Copy, LayoutList, Pencil, Plus, Sunrise, Sunset, Trash2, Watch } from 'lucide-react';
+import { Check, Clock, Copy, LayoutList, Pencil, Plus, Repeat2, Sunrise, Sunset, Trash2, Watch } from 'lucide-react';
 import { useSettingsStore, useTimeTableStore } from '@life-manager/core';
-import { DAY_NAMES, formatMinutes, minutesBetween, type TimeSlot } from '@life-manager/shared';
+import { DAY_NAMES, DEFAULT_TIME_TABLE_ID, formatMinutes, minutesBetween, type TimeSlot, type TimeTable } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
@@ -27,26 +27,44 @@ function colorClass(color: string) {
 type View = 'list' | 'clock';
 
 export function TimeTableScreen() {
-  const { schedules, slots, fetchAll, updateSchedule, applyScheduleToDays, addSlot, updateSlot, removeSlot, cloneSlotToDays, loaded } =
-    useTimeTableStore();
+  const {
+    tables,
+    activeTableId,
+    schedules,
+    slots,
+    fetchAll,
+    setActiveTable,
+    createTable,
+    renameTable,
+    removeTable,
+    updateSchedule,
+    applyScheduleToDays,
+    addSlot,
+    updateSlot,
+    removeSlot,
+    cloneSlotToDays,
+    loaded,
+  } = useTimeTableStore();
   const { clockStyle, clockTimeFormat, loaded: settingsLoaded, load: loadSettings } = useSettingsStore();
   const [dayOfWeek, setDayOfWeek] = useState(() => new Date().getDay());
-  const [view, setView] = useState<View>('list');
+  const [view, setView] = useState<View>('clock');
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
   const [slotDialogOpen, setSlotDialogOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<TimeSlot | null>(null);
   const [cloningSlot, setCloningSlot] = useState<TimeSlot | null>(null);
+  const [tablesDialogOpen, setTablesDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!loaded) fetchAll();
     if (!settingsLoaded) loadSettings();
   }, [loaded, fetchAll, settingsLoaded, loadSettings]);
 
-  const schedule = schedules.find((s) => s.dayOfWeek === dayOfWeek);
+  const schedule = schedules.find((s) => s.dayOfWeek === dayOfWeek && s.tableId === activeTableId);
   const daySlots = useMemo(
-    () => slots.filter((s) => s.dayOfWeek === dayOfWeek).sort((a, b) => a.startTime.localeCompare(b.startTime)),
-    [slots, dayOfWeek]
+    () => slots.filter((s) => s.dayOfWeek === dayOfWeek && s.tableId === activeTableId).sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [slots, dayOfWeek, activeTableId]
   );
+  const activeTable = tables.find((t) => t.id === activeTableId);
 
   const awakeMinutes = schedule ? minutesBetween(schedule.wakeTime, schedule.sleepTime) : 0;
   const scheduledMinutes = daySlots.reduce((sum, s) => sum + minutesBetween(s.startTime, s.endTime), 0);
@@ -54,9 +72,14 @@ export function TimeTableScreen() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Time Table</h1>
-        <p className="mt-1 text-sm text-muted">Your recurring weekly routine — repeats every week, unlike Calendar's dated events.</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Time Table</h1>
+          <p className="mt-1 text-sm text-muted">Your recurring weekly routine — repeats every week, unlike Calendar's dated events.</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setTablesDialogOpen(true)}>
+          <Repeat2 size={14} /> {activeTable?.name ?? 'Normal routine'}
+        </Button>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -230,7 +253,130 @@ export function TimeTableScreen() {
           onClone={(days) => cloneSlotToDays(cloningSlot.id, days)}
         />
       )}
+      <TimeTablesDialog
+        open={tablesDialogOpen}
+        onClose={() => setTablesDialogOpen(false)}
+        tables={tables}
+        activeTableId={activeTableId}
+        onSelect={setActiveTable}
+        onCreate={createTable}
+        onRename={renameTable}
+        onRemove={removeTable}
+      />
     </div>
+  );
+}
+
+function TimeTablesDialog({
+  open,
+  onClose,
+  tables,
+  activeTableId,
+  onSelect,
+  onCreate,
+  onRename,
+  onRemove,
+}: {
+  open: boolean;
+  onClose: () => void;
+  tables: TimeTable[];
+  activeTableId: string;
+  onSelect: (id: string) => void;
+  onCreate: (name: string) => Promise<TimeTable>;
+  onRename: (id: string, name: string) => Promise<void>;
+  onRemove: (id: string) => Promise<void>;
+}) {
+  const [newName, setNewName] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  const startCreate = async () => {
+    const name = newName.trim();
+    if (!name) return;
+    const table = await onCreate(name);
+    setNewName('');
+    onSelect(table.id);
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Time tables">
+      <div className="space-y-3">
+        <p className="text-xs text-muted">
+          Keep a separate routine for Normal, Holiday, Leave, Resting — whatever you need — and switch between them any time.
+        </p>
+        <div className="space-y-1.5">
+          {tables.map((t) => (
+            <div
+              key={t.id}
+              className={clsx(
+                'flex items-center gap-2 rounded-lg px-3 py-2',
+                t.id === activeTableId ? 'bg-primary/10' : 'bg-background'
+              )}
+            >
+              {renamingId === t.id ? (
+                <>
+                  <Input
+                    autoFocus
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && renameValue.trim()) {
+                        onRename(t.id, renameValue.trim());
+                        setRenamingId(null);
+                      }
+                    }}
+                    className="h-8 flex-1 text-sm"
+                  />
+                  <button
+                    onClick={() => {
+                      if (renameValue.trim()) onRename(t.id, renameValue.trim());
+                      setRenamingId(null);
+                    }}
+                    className="shrink-0 text-muted hover:text-foreground"
+                  >
+                    <Check size={14} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => onSelect(t.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                    {t.id === activeTableId && <Check size={14} className="shrink-0 text-primary" />}
+                    <span className={clsx('truncate text-sm', t.id === activeTableId ? 'font-medium' : 'text-muted')}>{t.name}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setRenamingId(t.id);
+                      setRenameValue(t.name);
+                    }}
+                    title="Rename"
+                    className="shrink-0 text-muted hover:text-foreground"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  {t.id !== DEFAULT_TIME_TABLE_ID && (
+                    <button onClick={() => onRemove(t.id)} title="Delete" className="shrink-0 text-muted hover:text-red-500">
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 pt-1">
+          <Input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && startCreate()}
+            placeholder="e.g. Holiday, Leave, Resting…"
+            className="h-9 flex-1 text-sm"
+          />
+          <Button size="sm" onClick={startCreate} disabled={!newName.trim()}>
+            <Plus size={14} /> Add
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

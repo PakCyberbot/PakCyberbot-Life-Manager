@@ -213,6 +213,9 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
   await ensureColumn('books', 'driveFileId', 'TEXT');
   // DEFAULT 'short' backfills every existing row automatically — see electronDriver.ts's own note.
   await ensureColumn('webLinks', 'readLength', "TEXT NOT NULL DEFAULT 'short'");
+  // Same DEFAULT-backfill trick for multiple named time tables — see electronDriver.ts's own note.
+  await ensureColumn('daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
+  await ensureColumn('timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
 
   async function tableIsEmpty(table: string): Promise<boolean> {
     const result = await db.query(`SELECT COUNT(*) as count FROM ${table}`);
@@ -239,12 +242,25 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
       );
     }
   }
+  // timeTables is brand new, so it's empty on an upgrading install too — ensureColumn above has
+  // already backfilled every pre-existing daySchedules/timeSlots row to tableId 'default', so this
+  // just gives that id a real name; daySchedules' own emptiness check still correctly skips
+  // reseeding for an install that already has its 7 rows.
+  if (await tableIsEmpty('timeTables')) {
+    const now = new Date().toISOString();
+    await db.run('INSERT INTO timeTables (id, name, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, NULL)', [
+      'default',
+      'Normal routine',
+      now,
+      now,
+    ]);
+  }
   if (await tableIsEmpty('daySchedules')) {
     const now = new Date().toISOString();
     for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
       await db.run(
-        'INSERT INTO daySchedules (id, dayOfWeek, wakeTime, sleepTime, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, NULL)',
-        [uuid(), dayOfWeek, '07:00', '23:00', now, now]
+        'INSERT INTO daySchedules (id, tableId, dayOfWeek, wakeTime, sleepTime, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
+        [uuid(), 'default', dayOfWeek, '07:00', '23:00', now, now]
       );
     }
   }

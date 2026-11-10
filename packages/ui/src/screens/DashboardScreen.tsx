@@ -42,7 +42,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     loaded: settingsLoaded,
     load: loadSettings,
   } = useSettingsStore();
-  const { schedules, slots, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
+  const { schedules, slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   useEffect(() => {
@@ -87,13 +87,16 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
   const totalSavings = useMemo(() => computeTotalSavings(savingsEntries), [savingsEntries]);
 
   const todayDayOfWeek = today.getDay();
-  const todaySchedule = useMemo(() => schedules.find((s) => s.dayOfWeek === todayDayOfWeek), [schedules, todayDayOfWeek]);
+  const todaySchedule = useMemo(
+    () => schedules.find((s) => s.dayOfWeek === todayDayOfWeek && s.tableId === activeTableId),
+    [schedules, todayDayOfWeek, activeTableId]
+  );
   const todaySlots = useMemo(
     () =>
       slots
-        .filter((s) => s.dayOfWeek === todayDayOfWeek)
+        .filter((s) => s.dayOfWeek === todayDayOfWeek && s.tableId === activeTableId)
         .sort((a, b) => a.startTime.localeCompare(b.startTime)),
-    [slots, todayDayOfWeek]
+    [slots, todayDayOfWeek, activeTableId]
   );
 
   return (

@@ -1,13 +1,23 @@
 import { create } from 'zustand';
-import { newId, nowIso, type DaySchedule, type TimeSlot } from '@life-manager/shared';
+import { DEFAULT_TIME_TABLE_ID, newId, nowIso, type DaySchedule, type TimeSlot, type TimeTable } from '@life-manager/shared';
 import { getApi } from '../api';
 
+const ACTIVE_TABLE_SETTING_KEY = 'activeTimeTableId';
+
 interface TimeTableState {
-  schedules: DaySchedule[]; // always exactly 7 once loaded, one per day-of-week
-  slots: TimeSlot[]; // all days at once — cheap at this scale, avoids a fetch per day switch
+  tables: TimeTable[]; // every named time table (Normal routine, Holiday, ...)
+  activeTableId: string; // which one the UI is currently showing/editing
+  schedules: DaySchedule[]; // every table's schedules at once — cheap at this scale, avoids a fetch per table switch
+  slots: TimeSlot[]; // every table's slots at once, same reasoning
   loaded: boolean;
 
   fetchAll: () => Promise<void>;
+  setActiveTable: (id: string) => Promise<void>;
+  createTable: (name: string) => Promise<TimeTable>;
+  renameTable: (id: string, name: string) => Promise<void>;
+  /** The 'default' table can never be removed — there must always be at least one. Falls back to
+   * it if the removed table was the active one. */
+  removeTable: (id: string) => Promise<void>;
   updateSchedule: (dayOfWeek: number, patch: { wakeTime?: string; sleepTime?: string }) => Promise<void>;
   /** Copies wakeTime/sleepTime onto every day in `days` at once — the "apply to selected days" bulk action. */
   applyScheduleToDays: (days: number[], wakeTime: string, sleepTime: string) => Promise<void>;
@@ -18,26 +28,89 @@ interface TimeTableState {
   cloneSlotToDays: (slotId: string, days: number[]) => Promise<void>;
 }
 
+async function seedTableSchedules(tableId: string): Promise<DaySchedule[]> {
+  const now = nowIso();
+  const rows: DaySchedule[] = [];
+  for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
+    rows.push({
+      id: newId(),
+      tableId,
+      dayOfWeek,
+      wakeTime: '07:00',
+      sleepTime: '23:00',
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    });
+  }
+  await Promise.all(rows.map((row) => getApi().db.create('daySchedules', row)));
+  return rows;
+}
+
 export const useTimeTableStore = create<TimeTableState>((set, get) => ({
+  tables: [],
+  activeTableId: DEFAULT_TIME_TABLE_ID,
   schedules: [],
   slots: [],
   loaded: false,
 
   async fetchAll() {
-    const [schedules, slots] = await Promise.all([
+    const [tables, schedules, slots, activeTableIdRaw] = await Promise.all([
+      getApi().db.list<TimeTable>('timeTables'),
       getApi().db.list<DaySchedule>('daySchedules'),
       getApi().db.list<TimeSlot>('timeSlots'),
+      getApi().settings.get(ACTIVE_TABLE_SETTING_KEY),
     ]);
-    set({ schedules, slots, loaded: true });
+    const activeTableId = activeTableIdRaw && tables.some((t) => t.id === activeTableIdRaw) ? activeTableIdRaw : DEFAULT_TIME_TABLE_ID;
+    set({ tables, schedules, slots, activeTableId, loaded: true });
+  },
+
+  async setActiveTable(id) {
+    await getApi().settings.set(ACTIVE_TABLE_SETTING_KEY, id);
+    set({ activeTableId: id });
+  },
+
+  async createTable(name) {
+    const now = nowIso();
+    const table: TimeTable = { id: newId(), name, createdAt: now, updatedAt: now, deletedAt: null };
+    await getApi().db.create('timeTables', table);
+    const schedules = await seedTableSchedules(table.id);
+    set({ tables: [...get().tables, table], schedules: [...get().schedules, ...schedules] });
+    return table;
+  },
+
+  async renameTable(id, name) {
+    const updatedAt = nowIso();
+    await getApi().db.update('timeTables', id, { name, updatedAt });
+    set({ tables: get().tables.map((t) => (t.id === id ? { ...t, name, updatedAt } : t)) });
+  },
+
+  async removeTable(id) {
+    if (id === DEFAULT_TIME_TABLE_ID) return;
+    const schedulesToRemove = get().schedules.filter((s) => s.tableId === id);
+    const slotsToRemove = get().slots.filter((s) => s.tableId === id);
+    await Promise.all([
+      ...schedulesToRemove.map((s) => getApi().db.remove('daySchedules', s.id)),
+      ...slotsToRemove.map((s) => getApi().db.remove('timeSlots', s.id)),
+      getApi().db.remove('timeTables', id),
+    ]);
+    const wasActive = get().activeTableId === id;
+    set({
+      tables: get().tables.filter((t) => t.id !== id),
+      schedules: get().schedules.filter((s) => s.tableId !== id),
+      slots: get().slots.filter((s) => s.tableId !== id),
+    });
+    if (wasActive) await get().setActiveTable(DEFAULT_TIME_TABLE_ID);
   },
 
   async updateSchedule(dayOfWeek, patch) {
-    const target = get().schedules.find((s) => s.dayOfWeek === dayOfWeek);
+    const activeTableId = get().activeTableId;
+    const target = get().schedules.find((s) => s.dayOfWeek === dayOfWeek && s.tableId === activeTableId);
     if (!target) return;
     const updatedAt = nowIso();
     await getApi().db.update('daySchedules', target.id, { ...patch, updatedAt });
     set({
-      schedules: get().schedules.map((s) => (s.dayOfWeek === dayOfWeek ? { ...s, ...patch, updatedAt } : s)),
+      schedules: get().schedules.map((s) => (s.id === target.id ? { ...s, ...patch, updatedAt } : s)),
     });
   },
 
@@ -48,6 +121,7 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
   async addSlot(dayOfWeek, startTime, endTime, label, notes, color) {
     const slot: TimeSlot = {
       id: newId(),
+      tableId: get().activeTableId,
       dayOfWeek,
       startTime,
       endTime,

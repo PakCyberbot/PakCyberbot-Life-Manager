@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, ThemeToggle, Switch, Button, Badge, Field, Input, Select } from '@life-manager/ui';
 import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
 import type { ClockStyle, ClockTimeFormat, DriveStatus } from '@life-manager/core';
@@ -253,7 +253,8 @@ function DriveSyncCard() {
 }
 
 function TimeTableNotificationsCard() {
-  const { slots, fetchAll, loaded } = useTimeTableStore();
+  const { slots, activeTableId, fetchAll, loaded } = useTimeTableStore();
+  const activeSlots = useMemo(() => slots.filter((s) => s.tableId === activeTableId), [slots, activeTableId]);
   const [enabled, setEnabled] = useState(false);
   const [settingLoaded, setSettingLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -274,7 +275,7 @@ function TimeTableNotificationsCard() {
     setBusy(true);
     setError(null);
     if (next) {
-      const granted = await scheduleTimeTableNotifications(slots);
+      const granted = await scheduleTimeTableNotifications(activeSlots);
       if (!granted) {
         setError('Notification permission was denied — enable it for this app in Android Settings, then try again.');
         setBusy(false);
@@ -302,7 +303,7 @@ function TimeTableNotificationsCard() {
           Get a notification right when a Time Table slot starts, every week it repeats — same schedule as the Clock
           view on your Dashboard.
         </p>
-        {slots.length === 0 && (
+        {activeSlots.length === 0 && (
           <p className="text-xs text-muted">No Time Table slots on this device yet — nothing to schedule until some sync over.</p>
         )}
         {error && <p className="text-xs text-red-500">{error}</p>}

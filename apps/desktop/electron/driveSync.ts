@@ -410,6 +410,35 @@ export function createDriveSync(store: ElectronDataStore) {
     }
   }
 
+  /** The desktop-side mirror of mobile's own downloadBookFile — fetches a synced book's PDF bytes
+   * by Drive file id into this machine's own local storage, for the case this device never had
+   * (or no longer has) a local copy of its own: e.g. a book added on another desktop, or one whose
+   * per-device bookLocalFiles entry here was lost (reinstall, moved profile). Writes into a Books/
+   * folder under userData — a real, stable path this device controls — rather than touching
+   * anything inside apps/desktop itself. */
+  async function downloadBookFile(driveFileId: string, bookId: string): Promise<DriveSyncResult & { filePath?: string }> {
+    const accessToken = await getAccessToken();
+    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
+
+    try {
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) {
+        const errBody = await res.text();
+        return { ok: false, error: `Drive download failed (${res.status}): ${errBody.slice(0, 200)}` };
+      }
+      const bytes = Buffer.from(await res.arrayBuffer());
+      const booksDir = path.join(app.getPath('userData'), 'Books');
+      fs.mkdirSync(booksDir, { recursive: true });
+      const filePath = path.join(booksDir, `${bookId}.pdf`);
+      fs.writeFileSync(filePath, bytes);
+      return { ok: true, filePath };
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  }
+
   async function pull(dbFilePath: string): Promise<DriveSyncResult> {
     const accessToken = await getAccessToken();
     if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
@@ -474,5 +503,5 @@ export function createDriveSync(store: ElectronDataStore) {
     }
   }
 
-  return { connect, disconnect, push, pull, pullIfNewer, uploadBookFile, status };
+  return { connect, disconnect, push, pull, pullIfNewer, uploadBookFile, downloadBookFile, status };
 }
