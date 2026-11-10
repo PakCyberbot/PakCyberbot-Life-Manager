@@ -10,8 +10,9 @@ import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
 import clsx from 'clsx';
 
 export function NewsScreen() {
-  const { categories, itemsByCategory, loadingByCategory, errorByCategory, loaded, fetchCategories, fetchCachedItems, refreshCategory } =
+  const { categories, itemsByCategory, loadingByCategory, errorByCategory, loaded, fetchCategories, fetchCachedItems, refreshCategory, refreshAll } =
     useNewsStore();
+  const anyRefreshing = Object.values(loadingByCategory).some(Boolean);
   const [categoriesDialogOpen, setCategoriesDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -34,9 +35,16 @@ export function NewsScreen() {
           <h1 className="text-2xl font-semibold tracking-tight">News & Updates</h1>
           <p className="mt-1 text-sm text-muted">Real articles, ranked and summarized for what you care about.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setCategoriesDialogOpen(true)}>
-          <SettingsIcon size={14} /> Manage categories
-        </Button>
+        <div className="flex items-center gap-2">
+          {categories.length > 0 && (
+            <Button variant="outline" size="sm" onClick={refreshAll} disabled={anyRefreshing}>
+              <RefreshCw size={14} className={anyRefreshing ? 'animate-spin' : undefined} /> {anyRefreshing ? 'Refreshing…' : 'Refresh all'}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => setCategoriesDialogOpen(true)}>
+            <SettingsIcon size={14} /> Manage categories
+          </Button>
+        </div>
       </div>
 
       {categories.length === 0 ? (

@@ -6,12 +6,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElectronDataStore, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
 import { createDriveSync } from './driveSync';
-import { fetchNewsForCategory } from './ai/news';
+import { fetchNewsForCategory, fetchNewsForRssCategory } from './ai/news';
 import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
 import { fetchJobsForSearch } from './ai/jobs';
 import { generateFoodInfo } from './ai/food';
-import { getLastAiError, type AiProviderId } from './ai/providers';
+import { getLastAiError, isCliProvider, type AiProviderId } from './ai/providers';
 import { checkAiHealth, type AiHealthResult } from './ai/health';
 
 // Without this, Electron derives the app name from package.json's "main"
@@ -49,6 +49,29 @@ function broadcastAiStatus() {
 function setAiStatus(provider: AiProviderId, result: AiHealthResult) {
   lastAiStatus = { provider, ok: result.ok, rateLimited: result.rateLimited, error: result.error, checkedAt: new Date().toISOString() };
   broadcastAiStatus();
+}
+
+/** Reads the configured primary (+ optional fallback) AI provider/key pair from settings, shared
+ * by every AI feature handler below instead of each repeating the same `getSetting` calls. A CLI
+ * provider (claude-cli/codex-cli/opencode-cli) needs no API key to count as "configured" — it
+ * authenticates via that CLI's own local sign-in, never a key this app holds — so the usual
+ * `if (!apiKey) return null` guard the three API providers need would otherwise wrongly treat a
+ * properly-set-up CLI provider as unconfigured. Returns null only when nothing usable is set up at
+ * all (an API provider with no key, and no CLI provider selected). */
+function resolveAiConfig(): { provider: AiProviderId; apiKey: string; fallback: { provider: AiProviderId; apiKey: string } | null } | null {
+  const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
+  const apiKey = store!.getSetting(`${provider}ApiKey`) ?? '';
+  if (!isCliProvider(provider) && !apiKey) return null;
+
+  const fallbackProvider = (store!.getSetting('aiFallbackProvider') as AiProviderId | '' | null) || null;
+  let fallback: { provider: AiProviderId; apiKey: string } | null = null;
+  if (fallbackProvider && fallbackProvider !== provider) {
+    const fallbackApiKey = store!.getSetting(`${fallbackProvider}ApiKey`) ?? '';
+    if (isCliProvider(fallbackProvider) || fallbackApiKey) {
+      fallback = { provider: fallbackProvider, apiKey: fallbackApiKey };
+    }
+  }
+  return { provider, apiKey, fallback };
 }
 
 /** Call right after any real AI feature request completes, to passively keep the status fresh without a separate check call. */
@@ -600,13 +623,35 @@ app.whenReady().then(async () => {
       return { ok: true, items: [], category: store!.get('newsCategories', categoryId) };
     }
 
+    // 'rss' categories read a user-supplied feed URL directly instead of a Google News search —
+    // same AI ranking/formatting as every other digest type, just a different real item source.
+    if (category.type === 'rss') {
+      if (!category.url) return { ok: false, error: 'Set a feed URL for this RSS category in Settings first.' };
+      const ai = resolveAiConfig();
+      const result = await fetchNewsForRssCategory(category.url, category.prompt ?? category.name, ai);
+      if (ai) syncAiStatusFromLastCall(ai.provider);
+      if (result.error) return { ok: false, error: result.error };
+
+      const now = new Date().toISOString();
+      store!.replaceNewsItems(
+        categoryId,
+        result.items.map((item) => ({
+          id: crypto.randomUUID(),
+          title: item.title,
+          summary: item.summary,
+          url: item.url,
+          source: item.source,
+          publishedAt: item.publishedAt,
+        }))
+      );
+      store!.update('newsCategories', categoryId, { lastFetchedAt: now, updatedAt: now });
+      return { ok: true, items: store!.list('newsItems', { categoryId }), category: store!.get('newsCategories', categoryId) };
+    }
+
     const built = buildNewsQuery(category);
     if ('error' in built) return { ok: false, error: built.error };
 
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    const ai = apiKey ? { provider, apiKey } : null;
-
+    const ai = resolveAiConfig();
     const result = await fetchNewsForCategory(built.query, built.framing, ai);
     if (ai) syncAiStatusFromLastCall(ai.provider);
     if (result.error) return { ok: false, error: result.error };
@@ -629,25 +674,26 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('entertainment:generateVerdict', async (_e, input: { title: string; type: string }) => {
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    if (!apiKey) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
+    const aiConfig = resolveAiConfig();
+    if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
+    const { provider, apiKey, fallback } = aiConfig;
     const customPrompt = store!.getSetting('entertainmentPrompt');
-    const verdict = await generateEntertainmentVerdict(provider, apiKey, input.title, input.type, customPrompt);
+    const verdict = await generateEntertainmentVerdict(provider, apiKey, input.title, input.type, customPrompt, fallback);
     syncAiStatusFromLastCall(provider);
     if (!verdict) return { ok: false, error: 'Could not get a verdict — check your API key/quota and try again.' };
     return { ok: true, verdict, provider };
   });
 
   ipcMain.handle('earningWays:suggest', async () => {
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    if (!apiKey) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
+    const aiConfig = resolveAiConfig();
+    if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
+    const { provider, apiKey, fallback } = aiConfig;
     const activeGoals = store!.list<{ title: string; status: string }>('goals', { status: 'active' });
     const suggestions = await suggestEarningWays(
       provider,
       apiKey,
-      activeGoals.map((g) => g.title)
+      activeGoals.map((g) => g.title),
+      fallback
     );
     syncAiStatusFromLastCall(provider);
     if (!suggestions) return { ok: false, error: 'Could not get suggestions — check your API key/quota and try again.' };
@@ -655,10 +701,10 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('earningWays:generateGuide', async (_e, input: { title: string; category: string }) => {
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    if (!apiKey) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
-    const guide = await generateEarningWayGuide(provider, apiKey, input.title, input.category);
+    const aiConfig = resolveAiConfig();
+    if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
+    const { provider, apiKey, fallback } = aiConfig;
+    const guide = await generateEarningWayGuide(provider, apiKey, input.title, input.category, fallback);
     syncAiStatusFromLastCall(provider);
     if (!guide) return { ok: false, error: 'Could not generate a guide — check your API key/quota and try again.' };
     return { ok: true, guide, provider };
@@ -668,10 +714,7 @@ app.whenReady().then(async () => {
     const search = store!.get<{ id: string; keywords: string; prompt: string | null }>('jobSearches', searchId);
     if (!search) return { ok: false, error: 'Search not found.' };
 
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    const ai = apiKey ? { provider, apiKey } : null;
-
+    const ai = resolveAiConfig();
     const result = await fetchJobsForSearch(search.keywords, search.prompt ?? search.keywords, ai);
     if (ai) syncAiStatusFromLastCall(ai.provider);
     if (result.error) return { ok: false, error: result.error };
@@ -697,10 +740,10 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('food:generateInfo', async (_e, input: { name: string; quantity: string }) => {
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    if (!apiKey) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
-    const info = await generateFoodInfo(provider, apiKey, input.name, input.quantity);
+    const aiConfig = resolveAiConfig();
+    if (!aiConfig) return { ok: false, error: 'No AI provider configured — set one up in Settings.' };
+    const { provider, apiKey, fallback } = aiConfig;
+    const info = await generateFoodInfo(provider, apiKey, input.name, input.quantity, fallback);
     syncAiStatusFromLastCall(provider);
     if (!info) return { ok: false, error: 'Could not get nutrition info — check your API key/quota and try again.' };
     return { ok: true, info, provider };
@@ -709,8 +752,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('ai:getStatus', () => lastAiStatus);
   ipcMain.handle('ai:checkStatus', async () => {
     const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`);
-    if (!apiKey) {
+    const apiKey = store!.getSetting(`${provider}ApiKey`) ?? '';
+    if (!isCliProvider(provider) && !apiKey) {
       setAiStatus(provider, { ok: false, rateLimited: false, error: 'No API key configured for this provider.' });
       return lastAiStatus;
     }

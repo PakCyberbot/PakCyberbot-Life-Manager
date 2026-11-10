@@ -12,7 +12,7 @@
 // Same discipline as News & Entertainment: the AI only ranks/annotates real
 // listings fetched from these sources — it's never asked to produce a job or a URL.
 
-import { callAI, type AiProviderId } from './providers';
+import { callAIWithFallback, type AiProviderId } from './providers';
 
 export interface RawJob {
   title: string;
@@ -167,7 +167,8 @@ async function rankWithAI(
   provider: AiProviderId,
   apiKey: string,
   jobs: RawJob[],
-  framing: string
+  framing: string,
+  fallback: { provider: AiProviderId; apiKey: string } | null
 ): Promise<Map<number, string>> {
   const listText = jobs
     .map((j, i) => `${i + 1}. ${j.title} — ${j.company ?? 'unknown company'} (${j.location ?? 'unspecified location'})`)
@@ -179,7 +180,7 @@ async function rankWithAI(
     '[{"index": 1, "note": "one short sentence on why this fits"}], using the index numbers from the list above. ' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAI(provider, apiKey, prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
   if (!rawText) return new Map();
 
   const match = rawText.match(/\[[\s\S]*\]/);
@@ -200,7 +201,7 @@ async function rankWithAI(
 export async function fetchJobsForSearch(
   keywordsRaw: string,
   framing: string,
-  ai: { provider: AiProviderId; apiKey: string } | null
+  ai: { provider: AiProviderId; apiKey: string; fallback?: { provider: AiProviderId; apiKey: string } | null } | null
 ): Promise<{ jobs: JobResult[]; error?: string }> {
   const keywords = keywordsRaw
     .split(',')
@@ -230,7 +231,7 @@ export async function fetchJobsForSearch(
     return { jobs: raw.slice(0, 15).map((r) => ({ ...r, aiNote: null })) };
   }
 
-  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing);
+  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing, ai.fallback ?? null);
   if (ranked.size === 0) {
     return { jobs: raw.slice(0, 15).map((r) => ({ ...r, aiNote: null })) };
   }

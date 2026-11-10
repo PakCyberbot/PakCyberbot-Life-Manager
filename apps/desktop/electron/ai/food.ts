@@ -2,7 +2,7 @@
 // async-enrichment pattern as Entertainment's verdict (row appears
 // immediately, fields populate a moment later).
 
-import { callAI, type AiProviderId } from './providers';
+import { callAIWithFallback, type AiProviderId } from './providers';
 
 export interface FoodInfoResult {
   benefits: string;
@@ -27,9 +27,10 @@ export async function generateFoodInfo(
   provider: AiProviderId,
   apiKey: string,
   name: string,
-  quantity: string
+  quantity: string,
+  fallback: { provider: AiProviderId; apiKey: string } | null = null
 ): Promise<FoodInfoResult | null> {
-  const rawText = await callAI(provider, apiKey, buildPrompt(name, quantity));
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', buildPrompt(name, quantity));
   if (!rawText) return null;
 
   const match = rawText.match(/\{[\s\S]*\}/);

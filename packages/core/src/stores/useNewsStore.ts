@@ -14,11 +14,15 @@ interface NewsState {
   addCustomCategory: (name: string, prompt: string) => Promise<void>;
   /** Adds a 'blog' category (a live site preview, no RSS/AI digest) and immediately fetches its preview. */
   addBlogCategory: (url: string, name?: string) => Promise<void>;
+  /** Adds an 'rss' category — a real feed URL, AI-ranked the same way the built-in digest types are. */
+  addRssCategory: (url: string, name: string, prompt?: string | null) => Promise<void>;
   updateCategory: (id: string, patch: Partial<NewsCategory>) => Promise<void>;
   removeCategory: (id: string) => Promise<void>;
   /** Calls out to the RSS + AI pipeline in main and refreshes this category's items — for 'blog'
    * categories this instead re-fetches the site's preview image/title/favicon. */
   refreshCategory: (id: string) => Promise<void>;
+  /** Refreshes every category at once — the "refresh all" button on the News screen. */
+  refreshAll: () => Promise<void>;
 }
 
 export const useNewsStore = create<NewsState>((set, get) => ({
@@ -76,6 +80,26 @@ export const useNewsStore = create<NewsState>((set, get) => ({
     await get().refreshCategory(category.id);
   },
 
+  async addRssCategory(url, name, prompt) {
+    const category: NewsCategory = {
+      id: newId(),
+      type: 'rss',
+      name: name.trim() || url,
+      prompt: prompt?.trim() || null,
+      locationValue: null,
+      url,
+      previewImage: null,
+      previewFavicon: null,
+      lastFetchedAt: null,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      deletedAt: null,
+    };
+    await getApi().db.create('newsCategories', category);
+    set({ categories: [category, ...get().categories] });
+    await get().refreshCategory(category.id);
+  },
+
   async updateCategory(id, patch) {
     const updatedAt = nowIso();
     await getApi().db.update('newsCategories', id, { ...patch, updatedAt });
@@ -110,5 +134,12 @@ export const useNewsStore = create<NewsState>((set, get) => ({
       set({ errorByCategory: { ...get().errorByCategory, [id]: result.error ?? 'Could not fetch news.' } });
     }
     set({ loadingByCategory: { ...get().loadingByCategory, [id]: false } });
+  },
+
+  async refreshAll() {
+    // Each refreshCategory call already tracks its own loading/error state independently, so
+    // running them in parallel is safe — one slow/failing category never blocks the others, and
+    // the News screen's per-card spinners all light up and clear on their own natural schedule.
+    await Promise.all(get().categories.map((c) => get().refreshCategory(c.id)));
   },
 }));

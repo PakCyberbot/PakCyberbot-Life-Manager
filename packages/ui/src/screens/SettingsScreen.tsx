@@ -564,26 +564,40 @@ function BackupCard() {
 // AI providers
 // ---------------------------------------------------------------------------
 
-const PROVIDERS: { id: AiProviderId; label: string; keyLabel: string; keyPlaceholder: string; consoleUrl: string }[] = [
+const PROVIDERS: { id: AiProviderId; label: string; keyLabel?: string; keyPlaceholder?: string; consoleUrl?: string; cli?: boolean }[] = [
   { id: 'gemini', label: 'Google Gemini', keyLabel: 'Gemini API key', keyPlaceholder: 'AIza…', consoleUrl: 'https://aistudio.google.com/apikey' },
   { id: 'openai', label: 'OpenAI', keyLabel: 'OpenAI API key', keyPlaceholder: 'sk-…', consoleUrl: 'https://platform.openai.com/api-keys' },
   { id: 'anthropic', label: 'Anthropic (Claude)', keyLabel: 'Anthropic API key', keyPlaceholder: 'sk-ant-…', consoleUrl: 'https://console.anthropic.com/settings/keys' },
+  { id: 'claude-cli', label: 'Claude Code CLI (local)', cli: true },
+  { id: 'codex-cli', label: 'Codex CLI (local)', cli: true },
+  { id: 'opencode-cli', label: 'opencode CLI (local)', cli: true },
+];
+
+const AI_USAGE_LOCATIONS = [
+  'News & Updates — ranking and summarizing real articles',
+  'Entertainment — "worth it" verdicts',
+  'Earning Ways — idea suggestions and on-demand guides',
+  'Food & Nutrition — benefits/calories/considerations',
+  'Blogs digest on the Dashboard — summarizing your saved blogs',
 ];
 
 function AiProvidersCard() {
   const [activeProvider, setActiveProvider] = useState<AiProviderId>('gemini');
-  const [keys, setKeys] = useState<Record<AiProviderId, string>>({ gemini: '', openai: '', anthropic: '' });
+  const [fallbackProvider, setFallbackProviderState] = useState<AiProviderId | 'none'>('none');
+  const [keys, setKeys] = useState<Record<string, string>>({ gemini: '', openai: '', anthropic: '' });
   const [loaded, setLoaded] = useState(false);
   const { status: aiStatus, checking, load: loadAiStatus, checkNow, subscribe: subscribeAiStatus } = useAiStatusStore();
 
   useEffect(() => {
     Promise.all([
       getApi().settings.get('aiProvider'),
+      getApi().settings.get('aiFallbackProvider'),
       getApi().settings.get('geminiApiKey'),
       getApi().settings.get('openaiApiKey'),
       getApi().settings.get('anthropicApiKey'),
-    ]).then(([provider, gemini, openai, anthropic]) => {
+    ]).then(([provider, fallback, gemini, openai, anthropic]) => {
       setActiveProvider((provider as AiProviderId) || 'gemini');
+      setFallbackProviderState((fallback as AiProviderId) || 'none');
       setKeys({ gemini: gemini ?? '', openai: openai ?? '', anthropic: anthropic ?? '' });
       setLoaded(true);
     });
@@ -595,6 +609,11 @@ function AiProvidersCard() {
   const selectProvider = async (id: AiProviderId) => {
     setActiveProvider(id);
     await getApi().settings.set('aiProvider', id);
+  };
+
+  const selectFallback = async (id: AiProviderId | 'none') => {
+    setFallbackProviderState(id);
+    await getApi().settings.set('aiFallbackProvider', id === 'none' ? '' : id);
   };
 
   const saveKey = async (id: AiProviderId, value: string) => {
@@ -612,12 +631,21 @@ function AiProvidersCard() {
       <CardContent className="space-y-4">
         <p className="flex items-start gap-2 text-sm text-muted">
           <Sparkles size={16} className="mt-0.5 shrink-0" />
-          Powers News & Updates ranking/summaries now; entertainment "worth it" verdicts, earning-way guides, and
-          framework suggestions will use this too as they ship. Each provider works only via its own API key — that's
-          the only officially supported way for a third-party app to use any of them (a ChatGPT Plus or Claude
-          Pro/Max subscription can't be used here; those are intentionally not API-accessible outside OpenAI's/
-          Anthropic's own apps). Keys are stored encrypted at rest.
+          The API providers each work via their own API key — the only officially supported way for
+          a third-party app to use any of them (a ChatGPT Plus or Claude Pro/Max subscription can't
+          be used here). The three local CLI options instead shell out to that CLI tool already
+          installed and signed in on this machine — no key stored for those. Keys are encrypted at
+          rest.
         </p>
+
+        <div className="rounded-lg bg-background p-3 text-xs text-muted">
+          <p className="mb-1.5 font-medium text-foreground">Where AI is used in this app</p>
+          <ul className="list-inside list-disc space-y-0.5">
+            {AI_USAGE_LOCATIONS.map((loc) => (
+              <li key={loc}>{loc}</li>
+            ))}
+          </ul>
+        </div>
 
         <div
           className={clsx(
@@ -653,21 +681,37 @@ function AiProvidersCard() {
           </Button>
         </div>
 
-        <Field label="Active provider">
-          <Select value={activeProvider} onChange={(e) => selectProvider(e.target.value as AiProviderId)}>
-            {PROVIDERS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Active provider">
+            <Select value={activeProvider} onChange={(e) => selectProvider(e.target.value as AiProviderId)}>
+              {PROVIDERS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Fallback provider (optional)">
+            <Select value={fallbackProvider} onChange={(e) => selectFallback(e.target.value as AiProviderId | 'none')}>
+              <option value="none">None</option>
+              {PROVIDERS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <p className="text-xs text-muted">
+          If the active provider fails (bad key, usage limit reached), News & Updates and the
+          Blogs digest automatically retry once with the fallback provider before giving up.
+        </p>
 
         <div className="space-y-3">
-          {PROVIDERS.map((p) => (
+          {PROVIDERS.filter((p) => !p.cli).map((p) => (
             <div key={p.id} className="space-y-1.5 rounded-lg bg-background p-3">
               <div className="flex items-center justify-between">
-                <Field label={p.keyLabel} className="flex-1">
+                <Field label={p.keyLabel!} className="flex-1">
                   <Input
                     type="password"
                     value={keys[p.id]}
@@ -676,9 +720,17 @@ function AiProvidersCard() {
                   />
                 </Field>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => getApi().system.openExternal(p.consoleUrl)}>
+              <Button variant="ghost" size="sm" onClick={() => getApi().system.openExternal(p.consoleUrl!)}>
                 <ExternalLink size={12} /> Get a {p.label} key
               </Button>
+            </div>
+          ))}
+          {PROVIDERS.filter((p) => p.cli).map((p) => (
+            <div key={p.id} className="rounded-lg bg-background p-3 text-xs text-muted">
+              <span className="font-medium text-foreground">{p.label}</span> — uses the{' '}
+              <code className="rounded bg-surface px-1 py-0.5">{p.id.replace('-cli', '')}</code> command already
+              installed and signed in on this machine. No key needed here; sign in via that CLI's own{' '}
+              <code className="rounded bg-surface px-1 py-0.5">login</code> command outside this app.
             </div>
           ))}
         </div>

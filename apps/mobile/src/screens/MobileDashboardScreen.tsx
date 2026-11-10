@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutList, Quote as QuoteIcon, Shuffle, Watch } from 'lucide-react';
+import { ExternalLink, LayoutList, Newspaper, Quote as QuoteIcon, Shuffle, Watch } from 'lucide-react';
 import {
+  getApi,
   useCalendarStore,
   useGoalsStore,
   useMoneyStore,
+  useNewsStore,
   useQuotesStore,
   useSettingsStore,
   useTimeTableStore,
@@ -40,6 +42,8 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     load: loadSettings,
   } = useSettingsStore();
   const { schedules, slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
+  const { categories: newsCategories, itemsByCategory, fetchCategories: fetchNewsCategories, fetchCachedItems, loaded: newsLoaded } =
+    useNewsStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   useEffect(() => {
@@ -49,9 +53,26 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     if (!quotesLoaded) fetchQuotes();
     if (!settingsLoaded) loadSettings();
     if (!timeTableLoaded) fetchTimeTable();
+    if (!newsLoaded) fetchNewsCategories();
     setQuoteIndex(Math.floor(Math.random() * 1000));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    for (const c of newsCategories) if (c.type !== 'blog') fetchCachedItems(c.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newsCategories.length]);
+
+  // Same cross-category "top pick per category, sorted by recency" as desktop's Dashboard.
+  const importantNews = useMemo(() => {
+    const topPerCategory = newsCategories
+      .filter((c) => c.type !== 'blog')
+      .map((c) => itemsByCategory[c.id]?.[0])
+      .filter((item): item is NonNullable<typeof item> => !!item);
+    return [...topPerCategory]
+      .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
+      .slice(0, 4);
+  }, [newsCategories, itemsByCategory]);
 
   const currentQuote = useMemo(
     () => (quotes.length ? quotes[quoteIndex % quotes.length] : pickRandomQuote(quotes)),
@@ -169,6 +190,32 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
           )}
         </CardContent>
       </Card>
+
+      {importantNews.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Newspaper size={15} className="text-accentLibrary" />
+              Important News
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5">
+            {importantNews.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => getApi().system.openExternal(item.url)}
+                className="flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left active:opacity-70"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{item.title}</p>
+                  {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                </div>
+                <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted" />
+              </button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

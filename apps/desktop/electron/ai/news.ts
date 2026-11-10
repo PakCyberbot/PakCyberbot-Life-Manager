@@ -9,7 +9,7 @@
 // whole feature at $0 and guarantees every link is real, since it never
 // passes through the AI at all.
 
-import { callAI, type AiProviderId } from './providers';
+import { callAIWithFallback, type AiProviderId } from './providers';
 
 export interface RawNewsItem {
   title: string;
@@ -31,22 +31,32 @@ function decodeXmlEntities(s: string): string {
     .replace(/&#39;/g, "'");
 }
 
-async function fetchGoogleNewsRss(query: string, limit = 12): Promise<RawNewsItem[]> {
-  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  const xml = await res.text();
-
+/** Shared RSS/Atom item-block parser, used both for Google News's own feed and for any arbitrary
+ * feed URL the user adds (see fetchCustomRssFeed below) — plain regex over the XML, same
+ * hand-rolled-over-a-real-parser discipline as every other XML/HTML scraping in this app
+ * (fetchWebPreview's og:tag scraping, the RSS parsing this was always doing). `<item>` covers
+ * RSS 2.0 (Google News and the overwhelming majority of real-world feeds); `<entry>` covers Atom,
+ * whose link is an attribute (`<link href="...">`) rather than element text. */
+function parseFeedXml(xml: string, limit: number): RawNewsItem[] {
   const items: RawNewsItem[] = [];
-  const itemBlocks = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
-  for (const block of itemBlocks.slice(0, limit)) {
-    const title = block.match(/<title>([\s\S]*?)<\/title>/)?.[1];
-    const link = block.match(/<link>([\s\S]*?)<\/link>/)?.[1];
-    const pubDate = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] ?? null;
+  const rssBlocks = xml.match(/<item\b[\s\S]*?<\/item>/g);
+  const atomBlocks = !rssBlocks ? xml.match(/<entry\b[\s\S]*?<\/entry>/g) : null;
+  const blocks = rssBlocks ?? atomBlocks ?? [];
+  const isAtom = !rssBlocks && !!atomBlocks;
+
+  for (const block of blocks.slice(0, limit)) {
+    const title = block.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1];
+    let link: string | null = null;
+    if (isAtom) {
+      link = block.match(/<link[^>]*\bhref=["']([^"']+)["'][^>]*\/?>/)?.[1] ?? null;
+    } else {
+      link = block.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? null;
+    }
+    const pubDate = block.match(/<(?:pubDate|published|updated)>([\s\S]*?)<\/(?:pubDate|published|updated)>/)?.[1] ?? null;
     const source = block.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] ?? null;
     if (title && link) {
       items.push({
-        title: decodeXmlEntities(title).trim(),
+        title: decodeXmlEntities(title.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, '$1')).trim(),
         url: decodeXmlEntities(link).trim(),
         source: source ? decodeXmlEntities(source).trim() : null,
         publishedAt: pubDate,
@@ -56,11 +66,31 @@ async function fetchGoogleNewsRss(query: string, limit = 12): Promise<RawNewsIte
   return items;
 }
 
+async function fetchGoogleNewsRss(query: string, limit = 12): Promise<RawNewsItem[]> {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  return parseFeedXml(await res.text(), limit);
+}
+
+/** Any user-supplied RSS/Atom feed URL — same shape as a Google News digest (real items, AI-ranked
+ * by fetchNewsForCategoryFromItems below), just sourced directly from the feed instead of a search
+ * query. A realistic desktop-browser User-Agent is set since some feeds reject Node's default one,
+ * same reasoning as fetchWebPreview. */
+export async function fetchCustomRssFeed(feedUrl: string, limit = 20): Promise<RawNewsItem[]> {
+  const res = await fetch(feedUrl, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' },
+  });
+  if (!res.ok) return [];
+  return parseFeedXml(await res.text(), limit);
+}
+
 async function rankWithAI(
   provider: AiProviderId,
   apiKey: string,
   items: RawNewsItem[],
-  framing: string
+  framing: string,
+  fallback: { provider: AiProviderId; apiKey: string } | null
 ): Promise<Map<number, string>> {
   const listText = items.map((it, i) => `${i + 1}. ${it.title} (${it.source ?? 'unknown source'})`).join('\n');
   const prompt =
@@ -70,7 +100,7 @@ async function rankWithAI(
     '[{"index": 1, "summary": "one sentence on why this matters"}], using the index numbers from the list above. ' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAI(provider, apiKey, prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
   if (!rawText) return new Map();
 
   const match = rawText.match(/\[[\s\S]*\]/);
@@ -88,14 +118,14 @@ async function rankWithAI(
   }
 }
 
-export async function fetchNewsForCategory(
-  query: string,
-  framing: string,
-  ai: { provider: AiProviderId; apiKey: string } | null
-): Promise<{ items: NewsItemResult[]; error?: string }> {
-  const raw = await fetchGoogleNewsRss(query);
+type AiConfig = { provider: AiProviderId; apiKey: string; fallback?: { provider: AiProviderId; apiKey: string } | null } | null;
+
+/** Shared by both the Google-News-query digest and the custom-RSS-feed digest below — once you
+ * already have real items in hand, ranking/summarizing them with AI (or falling back to raw feed
+ * order without one) is identical either way. */
+async function rankAndFormat(raw: RawNewsItem[], framing: string, ai: AiConfig): Promise<{ items: NewsItemResult[]; error?: string }> {
   if (raw.length === 0) {
-    return { items: [], error: 'No results found — try a different name or location.' };
+    return { items: [], error: 'No results found.' };
   }
 
   if (!ai) {
@@ -103,10 +133,10 @@ export async function fetchNewsForCategory(
     return { items: raw.slice(0, 8).map((r) => ({ ...r, summary: null })) };
   }
 
-  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing);
+  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing, ai.fallback ?? null);
   if (ranked.size === 0) {
     // AI call failed, returned nothing usable, or the key is bad — fall back
-    // to raw RSS order rather than showing nothing.
+    // to raw feed order rather than showing nothing.
     return { items: raw.slice(0, 8).map((r) => ({ ...r, summary: null })) };
   }
 
@@ -116,4 +146,16 @@ export async function fetchNewsForCategory(
     if (raw1) items.push({ ...raw1, summary });
   }
   return { items };
+}
+
+export async function fetchNewsForCategory(query: string, framing: string, ai: AiConfig): Promise<{ items: NewsItemResult[]; error?: string }> {
+  const raw = await fetchGoogleNewsRss(query);
+  if (raw.length === 0) return { items: [], error: 'No results found — try a different name or location.' };
+  return rankAndFormat(raw, framing, ai);
+}
+
+export async function fetchNewsForRssCategory(feedUrl: string, framing: string, ai: AiConfig): Promise<{ items: NewsItemResult[]; error?: string }> {
+  const raw = await fetchCustomRssFeed(feedUrl);
+  if (raw.length === 0) return { items: [], error: 'Could not read any items from this feed — check the URL is a real RSS/Atom feed.' };
+  return rankAndFormat(raw, framing, ai);
 }

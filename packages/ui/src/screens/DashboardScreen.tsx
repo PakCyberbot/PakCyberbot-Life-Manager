@@ -1,9 +1,11 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CalendarDays, Clock, LayoutList, Quote as QuoteIcon, Shuffle, Target, Wallet, Watch } from 'lucide-react';
+import { CalendarClock, CalendarDays, Clock, ExternalLink, LayoutList, Newspaper, Quote as QuoteIcon, Shuffle, Target, Wallet, Watch } from 'lucide-react';
 import {
+  getApi,
   useCalendarStore,
   useGoalsStore,
   useMoneyStore,
+  useNewsStore,
   useQuotesStore,
   useSettingsStore,
   useTimeTableStore,
@@ -43,6 +45,8 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     load: loadSettings,
   } = useSettingsStore();
   const { schedules, slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
+  const { categories: newsCategories, itemsByCategory, fetchCategories: fetchNewsCategories, fetchCachedItems, loaded: newsLoaded } =
+    useNewsStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   useEffect(() => {
@@ -52,9 +56,31 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     if (!quotesLoaded) fetchQuotes();
     if (!settingsLoaded) loadSettings();
     if (!timeTableLoaded) fetchTimeTable();
+    if (!newsLoaded) fetchNewsCategories();
     setQuoteIndex(Math.floor(Math.random() * 1000));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Cached items only — the Dashboard never triggers a live fetch itself (News & Updates' own
+  // Refresh/Refresh all does that); this just surfaces whatever's already been fetched there.
+  useEffect(() => {
+    for (const c of newsCategories) if (c.type !== 'blog') fetchCachedItems(c.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newsCategories.length]);
+
+  // One curated "important news" cross-section: each category's own AI ranking already puts its
+  // most relevant item first, so taking just that one per category and sorting the results by
+  // recency gives a quick spread across everything you follow, rather than one category
+  // dominating the box. Capped at 5 so it stays a glance, not another full feed.
+  const importantNews = useMemo(() => {
+    const topPerCategory = newsCategories
+      .filter((c) => c.type !== 'blog')
+      .map((c) => itemsByCategory[c.id]?.[0])
+      .filter((item): item is NonNullable<typeof item> => !!item);
+    return [...topPerCategory]
+      .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
+      .slice(0, 5);
+  }, [newsCategories, itemsByCategory]);
 
   const currentQuote = useMemo(
     () => (quotes.length ? quotes[quoteIndex % quotes.length] : pickRandomQuote(quotes)),
@@ -205,6 +231,35 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
           </CardContent>
         </Card>
       </div>
+
+      {importantNews.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Newspaper size={15} className="text-accentLibrary" />
+              Important News
+            </CardTitle>
+            <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+              All News & Updates →
+            </button>
+          </CardHeader>
+          <CardContent className="space-y-1.5">
+            {importantNews.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => getApi().system.openExternal(item.url)}
+                className="group flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left transition-colors hover:bg-border/40"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{item.title}</p>
+                  {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                </div>
+                <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted group-hover:text-foreground" />
+              </button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

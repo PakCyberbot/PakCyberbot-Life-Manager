@@ -3,7 +3,7 @@
 // that file (not a generic model opinion), when it can be found; degrades to
 // a generic framing otherwise rather than failing outright.
 
-import { callAI, type AiProviderId } from './providers';
+import { callAIWithFallback, type AiProviderId } from './providers';
 import { extractFrameworkSection, readFrameworkFile } from './framework';
 
 export interface EntertainmentVerdictResult {
@@ -53,9 +53,16 @@ export async function generateEntertainmentVerdict(
   apiKey: string,
   title: string,
   type: string,
-  customPrompt: string | null
+  customPrompt: string | null,
+  fallback: { provider: AiProviderId; apiKey: string } | null = null
 ): Promise<EntertainmentVerdictResult | null> {
-  const rawText = await callAI(provider, apiKey, buildPrompt(title, type, customPrompt));
+  const rawText = await callAIWithFallback(
+    provider,
+    apiKey,
+    fallback?.provider ?? null,
+    fallback?.apiKey ?? '',
+    buildPrompt(title, type, customPrompt)
+  );
   if (!rawText) return null;
 
   const match = rawText.match(/\{[\s\S]*\}/);

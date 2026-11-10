@@ -276,9 +276,20 @@ export interface WebLink extends BaseRow {
 // News & Updates
 // ---------------------------------------------------------------------------
 
-/** 'blog' is a live-preview site (no RSS/AI digest) — see structure.md's News section. */
-export type NewsCategoryType = 'custom' | 'global-politics' | 'country' | 'city' | 'blog';
-export type AiProviderId = 'gemini' | 'openai' | 'anthropic';
+/** 'blog' is a live-preview site (no RSS/AI digest) — see structure.md's News section. 'rss' is a
+ * user-supplied feed URL fetched and AI-ranked the same way the other digest types are, just from
+ * a real feed instead of a Google News search — reuses the same `url` column 'blog' already has. */
+export type NewsCategoryType = 'custom' | 'global-politics' | 'country' | 'city' | 'blog' | 'rss';
+/** Kept in sync manually with the identical type in apps/desktop/electron/ai/providers.ts — this
+ * package can't import main-process-only code, so the UI's own copy has to be hand-maintained.
+ * The three *-cli ids are local CLI tools (claude/codex/opencode in non-interactive prompt mode)
+ * used as a *fallback* when the primary API-key provider fails — see aiFallbackProvider in
+ * useSettingsStore and structure.md's AI section. */
+export type AiProviderId = 'gemini' | 'openai' | 'anthropic' | 'claude-cli' | 'codex-cli' | 'opencode-cli';
+export const CLI_PROVIDER_IDS: AiProviderId[] = ['claude-cli', 'codex-cli', 'opencode-cli'];
+export function isCliProviderId(id: AiProviderId): boolean {
+  return (CLI_PROVIDER_IDS as string[]).includes(id);
+}
 
 export interface NewsCategory extends BaseRow {
   type: NewsCategoryType;
@@ -287,7 +298,7 @@ export interface NewsCategory extends BaseRow {
   prompt?: string | null;
   /** The country or city name — only meaningful for 'country'/'city'. */
   locationValue?: string | null;
-  /** The blog/site's address — only meaningful for 'blog'. */
+  /** The blog/site's address ('blog'), or the feed's own URL ('rss'). */
   url?: string | null;
   /** data: URI of the fetched og:image, or null if unavailable — only meaningful for 'blog'. */
   previewImage?: string | null;

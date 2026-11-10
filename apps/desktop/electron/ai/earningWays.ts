@@ -3,7 +3,7 @@
 // for a URL (resources are requested as names/platforms, not links, to avoid
 // the hallucinated-link problem found while building News & Updates).
 
-import { callAI, type AiProviderId } from './providers';
+import { callAIWithFallback, type AiProviderId } from './providers';
 import { extractFrameworkSection, readFrameworkFile } from './framework';
 
 export interface EarningWaySuggestion {
@@ -34,7 +34,8 @@ function readFrameworkEarningContext(): string | null {
 export async function suggestEarningWays(
   provider: AiProviderId,
   apiKey: string,
-  activeGoalTitles: string[]
+  activeGoalTitles: string[],
+  fallback: { provider: AiProviderId; apiKey: string } | null = null
 ): Promise<EarningWaySuggestion[] | null> {
   const frameworkContext = readFrameworkEarningContext();
   let context = '';
@@ -48,7 +49,7 @@ export async function suggestEarningWays(
     '"rationale": "one sentence on why this could fit them"}\n' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAI(provider, apiKey, prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
   if (!rawText) return null;
 
   const match = rawText.match(/\[[\s\S]*\]/);
@@ -66,7 +67,8 @@ export async function generateEarningWayGuide(
   provider: AiProviderId,
   apiKey: string,
   title: string,
-  category: string
+  category: string,
+  fallback: { provider: AiProviderId; apiKey: string } | null = null
 ): Promise<EarningWayGuide | null> {
   const prompt =
     `Write a complete, honest, beginner-to-practical guide for earning money via: "${title}" (category: ${category}).\n\n` +
@@ -83,7 +85,7 @@ export async function generateEarningWayGuide(
     '}\n' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAI(provider, apiKey, prompt);
+  const rawText = await callAIWithFallback(provider, apiKey, fallback?.provider ?? null, fallback?.apiKey ?? '', prompt);
   if (!rawText) return null;
 
   const match = rawText.match(/\{[\s\S]*\}/);
