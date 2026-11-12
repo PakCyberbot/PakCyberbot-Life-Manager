@@ -216,6 +216,9 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
   // Same DEFAULT-backfill trick for multiple named time tables — see electronDriver.ts's own note.
   await ensureColumn('daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
   await ensureColumn('timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
+  // Real bug found in review — see electronDriver.ts's own note: bookLocalFiles shipped with no
+  // deletedAt column, breaking every generic list()/create() call against it.
+  await ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
 
   async function tableIsEmpty(table: string): Promise<boolean> {
     const result = await db.query(`SELECT COUNT(*) as count FROM ${table}`);

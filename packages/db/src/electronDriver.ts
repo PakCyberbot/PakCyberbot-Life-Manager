@@ -182,6 +182,12 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
   // migrate by hand — see seedDefaultTimeTable below for why 'default' specifically.
   ensureColumn('daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
   ensureColumn('timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
+  // Real bug found in review: bookLocalFiles originally shipped with no deletedAt column at all,
+  // but DataStore's generic list()/create() unconditionally assume every table has one — every
+  // call against this table threw "no such column: deletedAt", silently breaking Library's whole
+  // Books tab (fetchBooks() rejects inside its own Promise.all, leaving `loading` stuck true
+  // forever). See schema.ts's own note on this table for the full story.
+  ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 

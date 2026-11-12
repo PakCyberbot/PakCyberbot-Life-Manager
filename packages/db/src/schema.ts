@@ -188,13 +188,21 @@ export const SCHEMA_STATEMENTS: string[] = [
   // device that's since downloaded its own copy via Drive (mobile downloading desktop's synced
   // book, or vice versa), so one device's download can never clobber another device's ability to
   // open its own local copy — see structure.md's Library section for the bug this fixes.
+  // deletedAt is never actually set (cleanup always goes through hardRemove, see useBooksStore's
+  // removeBook) but has to exist anyway: DataStore's generic list()/create() unconditionally
+  // assume every table has it (list() always filters `WHERE deletedAt IS NULL`; create() inserts
+  // whatever keys the row object carries, and BookLocalFile extends BaseRow). Omitting it isn't a
+  // style choice that can be skipped — it's a real "no such column: deletedAt" SQL error on every
+  // single list()/create() call against this table, confirmed live (this is exactly the bug that
+  // slipped through here before being caught and fixed).
   `CREATE TABLE IF NOT EXISTS bookLocalFiles (
     id TEXT PRIMARY KEY,
     bookId TEXT NOT NULL,
     hostname TEXT NOT NULL,
     filePath TEXT NOT NULL,
     createdAt TEXT NOT NULL,
-    updatedAt TEXT NOT NULL
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
   )`,
   // Library — videos/playlists tracked by URL (YouTube etc.), with a
   // locally-cached thumbnail so nothing needs a live network call to render.

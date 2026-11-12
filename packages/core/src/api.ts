@@ -4,6 +4,8 @@
 // and reusable once a mobile/web shell exists (they'd just implement the same shape
 // differently, e.g. calling into @capacitor-community/sqlite instead of IPC).
 
+import type { AiProviderId } from '@life-manager/shared';
+
 export interface DbApi {
   list<T>(table: string, where?: Record<string, unknown>): Promise<T[]>;
   get<T>(table: string, id: string): Promise<T | null>;
@@ -276,7 +278,14 @@ export interface FoodApi {
 }
 
 export interface AiStatus {
-  provider: 'gemini' | 'openai' | 'anthropic';
+  /** Any configured provider, API-key or CLI — a status check runs against whichever one is
+   * actually active, and that's just as often a CLI provider (claude-cli/codex-cli/opencode-cli)
+   * as an API-key one. Real bug found in review: this was typed as only the three API providers,
+   * even though main.ts's setAiStatus() legitimately passes a CLI provider id here too — harmless
+   * at runtime (every consumer just looks the id up by string, e.g. Settings' AiProvidersCard),
+   * but a real type-safety gap that could silently mislead a future switch/pattern-match over
+   * this field. */
+  provider: AiProviderId;
   ok: boolean;
   /** True specifically for a quota/rate-limit-shaped failure, vs. a bad key or network issue. */
   rateLimited: boolean;
