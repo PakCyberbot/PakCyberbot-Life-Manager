@@ -113,7 +113,15 @@ export interface ElectronDataStore extends DataStore {
   hardRemove(table: string, id: string): void;
   replaceNewsItems(
     categoryId: string,
-    items: Array<{ id: string; title: string; summary: string | null; url: string; source: string | null; publishedAt: string | null }>
+    items: Array<{
+      id: string;
+      title: string;
+      summary: string | null;
+      url: string;
+      source: string | null;
+      publishedAt: string | null;
+      category?: string | null;
+    }>
   ): void;
   replaceJobListings(
     searchId: string,
@@ -188,6 +196,9 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
   // Books tab (fetchBooks() rejects inside its own Promise.all, leaving `loading` stuck true
   // forever). See schema.ts's own note on this table for the full story.
   ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
+  // The blog AI digest's per-item topic label (see summarizeBlogDigest in ai/news.ts) — null for
+  // every other newsItems row (RSS/Google-News digest items aren't categorized).
+  ensureColumn('newsItems', 'category', 'TEXT');
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -314,8 +325,8 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
       const now = new Date().toISOString();
       for (const item of items) {
         db.run(
-          'INSERT INTO newsItems (id, categoryId, title, summary, url, source, publishedAt, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
-          [item.id, categoryId, item.title, item.summary, item.url, item.source, item.publishedAt, now, now]
+          'INSERT INTO newsItems (id, categoryId, title, summary, url, source, publishedAt, category, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+          [item.id, categoryId, item.title, item.summary, item.url, item.source, item.publishedAt, item.category ?? null, now, now]
         );
       }
       persist();

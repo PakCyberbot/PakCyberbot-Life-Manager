@@ -17,6 +17,8 @@ export interface RawNewsItem {
 
 export interface NewsItemResult extends RawNewsItem {
   summary: string | null;
+  /** Only ever set by summarizeBlogDigest — see its own comment. */
+  category?: string | null;
 }
 
 function decodeXmlEntities(s: string): string {
@@ -130,7 +132,8 @@ function htmlToPlainText(html: string): string {
 export async function summarizeBlogDigest(
   url: string,
   blogName: string,
-  ai: { provider: AiProviderId; apiKey: string } | null
+  ai: { provider: AiProviderId; apiKey: string } | null,
+  customPrompt?: string | null
 ): Promise<{ items: NewsItemResult[] }> {
   if (!ai) return { items: [] };
 
@@ -150,12 +153,15 @@ export async function summarizeBlogDigest(
 
   const today = new Date().toISOString().slice(0, 10);
   const prompt =
+    (customPrompt?.trim() ? `${customPrompt.trim()}\n\n` : '') +
     `Today's date is ${today}. Here is the raw text content of the homepage of a blog/website called "${blogName}" (${url}):\n\n${text}\n\n` +
-    'Identify up to 4 genuinely recent posts or updates — ones that look like they were published roughly within the last 2 weeks, ' +
+    'Identify up to 10 genuinely recent posts or updates — ones that look like they were published roughly within the last 2 weeks, ' +
     'based on any dates visible in this text. Ignore navigation/evergreen/old content, and ignore anything whose date you cannot ' +
-    'reasonably judge as recent. If nothing on this page looks recent, return an empty array — do not guess.\n\n' +
-    'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters"}]. ' +
-    'No markdown fences, no other text.';
+    'reasonably judge as recent. For each one, also give a short category label (2-3 words, e.g. "AI & ML", "Security", ' +
+    '"Engineering", "Product", "Company News") — use a category already visible on the page next to that post if there is one, ' +
+    'otherwise your own best short label for what it\'s about. If nothing on this page looks recent, return an empty array — do not guess.\n\n' +
+    'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters", ' +
+    '"category": "short topic label"}]. No markdown fences, no other text.';
 
   const rawText = await callAI(ai.provider, ai.apiKey, prompt);
   if (!rawText) return { items: [] };
@@ -164,12 +170,19 @@ export async function summarizeBlogDigest(
   if (!match) return { items: [] };
 
   try {
-    const parsed = JSON.parse(match[0]) as { title?: string; summary?: string }[];
+    const parsed = JSON.parse(match[0]) as { title?: string; summary?: string; category?: string }[];
     const fetchedAt = new Date().toISOString();
     return {
       items: parsed
-        .filter((p): p is { title: string; summary?: string } => !!p.title)
-        .map((p) => ({ title: p.title, summary: p.summary ?? null, url, source: blogName, publishedAt: fetchedAt })),
+        .filter((p): p is { title: string; summary?: string; category?: string } => !!p.title)
+        .map((p) => ({
+          title: p.title,
+          summary: p.summary ?? null,
+          url,
+          source: blogName,
+          publishedAt: fetchedAt,
+          category: p.category?.trim() || null,
+        })),
     };
   } catch {
     return { items: [] };

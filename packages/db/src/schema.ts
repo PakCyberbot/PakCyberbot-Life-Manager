@@ -276,6 +276,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     url TEXT NOT NULL,
     source TEXT,
     publishedAt TEXT,
+    category TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT

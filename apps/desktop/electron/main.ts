@@ -639,7 +639,8 @@ app.whenReady().then(async () => {
 
       const ai = resolveAiConfig();
       if (ai) {
-        const digest = await summarizeBlogDigest(category.url, patch.name ? String(patch.name) : category.name, ai);
+        const blogDigestPrompt = store!.getSetting('blogDigestPrompt');
+        const digest = await summarizeBlogDigest(category.url, patch.name ? String(patch.name) : category.name, ai, blogDigestPrompt);
         syncAiStatusFromLastCall(ai.provider);
         store!.replaceNewsItems(
           categoryId,
@@ -650,6 +651,7 @@ app.whenReady().then(async () => {
             url: item.url,
             source: item.source,
             publishedAt: item.publishedAt,
+            category: item.category,
           }))
         );
       }

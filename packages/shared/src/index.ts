@@ -314,6 +314,10 @@ export interface NewsItem extends BaseRow {
   url: string;
   source?: string | null;
   publishedAt?: string | null;
+  /** A short AI-assigned topic label ("AI & ML", "Security", "Engineering", ...) — only populated
+   * for items from the blog AI digest (summarizeBlogDigest), which groups its Dashboard section by
+   * this field; null for every other item type (RSS/Google-News digest items aren't categorized). */
+  category?: string | null;
 }
 
 // ---------------------------------------------------------------------------

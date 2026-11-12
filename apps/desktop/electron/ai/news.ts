@@ -20,6 +20,9 @@ export interface RawNewsItem {
 
 export interface NewsItemResult extends RawNewsItem {
   summary: string | null;
+  /** Only ever set by the blog AI digest (summarizeBlogDigest) — a short AI-assigned topic label
+   * used to group that section on the Dashboard. Every other source leaves this undefined. */
+  category?: string | null;
 }
 
 function decodeXmlEntities(s: string): string {
@@ -200,8 +203,26 @@ function htmlToPlainText(html: string): string {
  * post — this app never asks an AI to produce a URL (see this file's own header), and a
  * freeform blog homepage gives no reliable way to resolve "which exact link on this page goes
  * with this item" without a real per-site scraper. The honest trade-off: "read more" always lands
- * somewhere real (the blog itself), just not deep-linked to the specific post. */
-export async function summarizeBlogDigest(url: string, blogName: string, ai: AiConfig): Promise<{ items: NewsItemResult[] }> {
+ * somewhere real (the blog itself), just not deep-linked to the specific post.
+ *
+ * Each item also gets a short AI-assigned `category` ("AI & ML", "Security", "Engineering", ...) —
+ * real blogs (github.blog, confirmed live) already organize their own post lists this way, so
+ * asking the AI to name the category it sees is just surfacing structure that's already there,
+ * not inventing one. The Dashboard's "Blog Updates" section groups every blog's items by this
+ * field across *all* configured blogs at once (not just one per blog), which is the point of
+ * asking for up to 10 items per blog here instead of the earlier cap of 4 — one blog refresh is
+ * meant to genuinely cover "what's new across this blog," not just its single top post.
+ *
+ * `customPrompt`, when set (Settings' "Blog digest prompt" field), is prepended before the fixed
+ * instructions below — same pattern as Entertainment's own prompt override — letting the user
+ * steer what counts as worth surfacing (e.g. "only AI/security posts, skip product announcements")
+ * without touching code. */
+export async function summarizeBlogDigest(
+  url: string,
+  blogName: string,
+  ai: AiConfig,
+  customPrompt?: string | null
+): Promise<{ items: NewsItemResult[] }> {
   if (!ai) return { items: [] };
 
   let html: string;
@@ -224,12 +245,15 @@ export async function summarizeBlogDigest(url: string, blogName: string, ai: AiC
 
   const today = new Date().toISOString().slice(0, 10);
   const prompt =
+    (customPrompt?.trim() ? `${customPrompt.trim()}\n\n` : '') +
     `Today's date is ${today}. Here is the raw text content of the homepage of a blog/website called "${blogName}" (${url}):\n\n${text}\n\n` +
-    'Identify up to 4 genuinely recent posts or updates — ones that look like they were published roughly within the last 2 weeks, ' +
+    'Identify up to 10 genuinely recent posts or updates — ones that look like they were published roughly within the last 2 weeks, ' +
     'based on any dates visible in this text. Ignore navigation/evergreen/old content, and ignore anything whose date you cannot ' +
-    'reasonably judge as recent. If nothing on this page looks recent, return an empty array — do not guess.\n\n' +
-    'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters"}]. ' +
-    'No markdown fences, no other text.';
+    'reasonably judge as recent. For each one, also give a short category label (2-3 words, e.g. "AI & ML", "Security", ' +
+    '"Engineering", "Product", "Company News") — use a category already visible on the page next to that post if there is one, ' +
+    'otherwise your own best short label for what it\'s about. If nothing on this page looks recent, return an empty array — do not guess.\n\n' +
+    'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters", ' +
+    '"category": "short topic label"}]. No markdown fences, no other text.';
 
   const rawText = await callAIWithFallback(
     ai.provider,
@@ -245,7 +269,7 @@ export async function summarizeBlogDigest(url: string, blogName: string, ai: AiC
   const match = rawText.match(/\[[\s\S]*\]/);
   if (!match) return { items: [] };
 
-  const parsed = parseLenientJson<{ title?: string; summary?: string }[]>(match[0]);
+  const parsed = parseLenientJson<{ title?: string; summary?: string; category?: string }[]>(match[0]);
   if (!parsed) return { items: [] };
 
   // `publishedAt` is set to right now, deliberately, not the post's real (unknown) date — these
@@ -255,7 +279,14 @@ export async function summarizeBlogDigest(url: string, blogName: string, ai: AiC
   const fetchedAt = new Date().toISOString();
   return {
     items: parsed
-      .filter((p): p is { title: string; summary?: string } => !!p.title)
-      .map((p) => ({ title: p.title, summary: p.summary ?? null, url, source: blogName, publishedAt: fetchedAt })),
+      .filter((p): p is { title: string; summary?: string; category?: string } => !!p.title)
+      .map((p) => ({
+        title: p.title,
+        summary: p.summary ?? null,
+        url,
+        source: blogName,
+        publishedAt: fetchedAt,
+        category: p.category?.trim() || null,
+      })),
   };
 }

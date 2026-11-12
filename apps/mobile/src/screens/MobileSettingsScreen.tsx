@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, ThemeToggle, Switch, Button, Badge, Field, Input, Select } from '@life-manager/ui';
+import { Card, CardContent, CardHeader, CardTitle, ThemeToggle, Switch, Button, Badge, Field, Input, Select, Textarea } from '@life-manager/ui';
 import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
 import type { ClockStyle, ClockTimeFormat, DriveStatus } from '@life-manager/core';
 import { Bell, Cloud, CloudOff, Download, ExternalLink, Upload } from 'lucide-react';
@@ -33,11 +33,55 @@ export function MobileSettingsScreen({ onNavigate }: { onNavigate: (s: MobileScr
 
         <TimeTableNotificationsCard />
         <CalendarNotificationsCard />
+        <BlogDigestPromptCard />
         <BackupCard />
         <DriveSyncCard />
         <HelpCard />
       </div>
     </div>
+  );
+}
+
+// Mobile genuinely runs its own blog-digest AI call (refreshing an existing blog category from the
+// phone — see mobileApi.ts's buildNews) unlike Entertainment/Earning Ways/Food, which stay fully
+// desktop-only, so this is editable here too (synced the same as any other DB-backed setting —
+// setting it from either platform affects both, since it's the same row).
+function BlogDigestPromptCard() {
+  const [prompt, setPrompt] = useState('');
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    getApi()
+      .settings.get('blogDigestPrompt')
+      .then((value) => {
+        setPrompt(value ?? '');
+        setLoaded(true);
+      });
+  }, []);
+
+  const save = () => getApi().settings.set('blogDigestPrompt', prompt.trim());
+
+  if (!loaded) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Blog digest prompt</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <p className="text-xs text-muted">
+          Prepended to the AI prompt used when refreshing a blog/website category — steer what counts as worth
+          surfacing, e.g. "only security/AI posts, skip announcements."
+        </p>
+        <Textarea
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onBlur={save}
+          placeholder="e.g. Only cybersecurity and AI research — skip marketing and hiring posts."
+          rows={3}
+        />
+      </CardContent>
+    </Card>
   );
 }
 

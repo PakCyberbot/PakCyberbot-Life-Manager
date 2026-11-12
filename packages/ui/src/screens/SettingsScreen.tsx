@@ -233,6 +233,8 @@ export function SettingsScreen() {
 
       <EntertainmentPromptCard />
 
+      <BlogDigestPromptCard />
+
       <Card>
         <CardHeader>
           <CardTitle>Help &amp; feedback</CardTitle>
@@ -869,6 +871,52 @@ function EntertainmentPromptCard() {
           onBlur={save}
           placeholder="e.g. I care most about whether something is genuinely relaxing vs. just numbing, and I don't mind pure fun as long as it's capped at a couple hours."
           rows={4}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Blog AI digest steering
+// ---------------------------------------------------------------------------
+
+function BlogDigestPromptCard() {
+  const [prompt, setPrompt] = useState('');
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    getApi()
+      .settings.get('blogDigestPrompt')
+      .then((value) => {
+        setPrompt(value ?? '');
+        setLoaded(true);
+      });
+  }, []);
+
+  const save = () => getApi().settings.set('blogDigestPrompt', prompt.trim());
+
+  if (!loaded) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Blog digest prompt</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="flex items-start gap-2 text-sm text-muted">
+          <Newspaper size={16} className="mt-0.5 shrink-0" />
+          Prepended to the prompt every blog/website category's AI digest uses (whichever AI provider is
+          configured, API key or CLI) when it reads that page and picks out what's genuinely recent — write your
+          own steer here, e.g. "only surface security/AI posts, skip product announcements" or "prefer deeply
+          technical posts over company news." Leave blank to use the default instructions as-is.
+        </p>
+        <Textarea
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onBlur={save}
+          placeholder="e.g. I only care about cybersecurity and AI research posts — skip marketing, hiring, and company announcements."
+          rows={3}
         />
       </CardContent>
     </Card>

@@ -12,7 +12,7 @@ import {
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, isSameMonth } from '@life-manager/shared';
+import { DAY_NAMES, formatCurrency, formatDate, isSameMonth, type NewsItem } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle, Badge, ProgressBar, TimeTableClock, LiveRotatingClock, QuoteText } from '@life-manager/ui';
 import type { MobileScreenId } from '../navigation';
 import clsx from 'clsx';
@@ -63,14 +63,33 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newsCategories.length]);
 
-  // Same cross-category "top pick per category, sorted by recency" as desktop's Dashboard —
-  // blog categories included, since their AI digest items (see mobileNewsFetch.ts) live in the
-  // same newsItems table with the same shape.
+  // Same cross-category "top pick per category, sorted by recency" as desktop's Dashboard — blog
+  // categories excluded here, since their items get the dedicated, categorized "Blog Updates"
+  // section below instead (every item, not just one pick per blog).
   const importantNews = useMemo(() => {
-    const topPerCategory = newsCategories.map((c) => itemsByCategory[c.id]?.[0]).filter((item): item is NonNullable<typeof item> => !!item);
+    const topPerCategory = newsCategories
+      .filter((c) => c.type !== 'blog')
+      .map((c) => itemsByCategory[c.id]?.[0])
+      .filter((item): item is NonNullable<typeof item> => !!item);
     return [...topPerCategory]
       .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
       .slice(0, 4);
+  }, [newsCategories, itemsByCategory]);
+
+  // Every blog category's AI digest items at once, grouped by the short topic label the AI
+  // assigned each one — see desktop DashboardScreen.tsx's identical memo for the full reasoning.
+  const blogUpdatesByCategory = useMemo(() => {
+    const blogCategories = newsCategories.filter((c) => c.type === 'blog');
+    const groups = new Map<string, NewsItem[]>();
+    for (const c of blogCategories) {
+      for (const item of itemsByCategory[c.id] ?? []) {
+        const key = item.category?.trim() || c.name;
+        const existing = groups.get(key) ?? [];
+        existing.push(item);
+        groups.set(key, existing);
+      }
+    }
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [newsCategories, itemsByCategory]);
 
   const currentQuote = useMemo(
@@ -190,33 +209,6 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
         </CardContent>
       </Card>
 
-      {importantNews.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-1.5">
-              <Newspaper size={15} className="text-accentLibrary" />
-              Important News
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5">
-            {importantNews.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => getApi().system.openExternal(item.url)}
-                className="flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left active:opacity-70"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{item.title}</p>
-                  {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
-                  {item.source && <p className="mt-0.5 truncate text-[11px] text-muted">{item.source}</p>}
-                </div>
-                <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted" />
-              </button>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
       <Card>
         <CardHeader>
           <CardTitle>Today's Time Table — {DAY_NAMES[todayDayOfWeek]}</CardTitle>
@@ -267,6 +259,66 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
           )}
         </CardContent>
       </Card>
+
+      {importantNews.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Newspaper size={15} className="text-accentLibrary" />
+              Important News
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5">
+            {importantNews.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => getApi().system.openExternal(item.url)}
+                className="flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left active:opacity-70"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{item.title}</p>
+                  {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                  {item.source && <p className="mt-0.5 truncate text-[11px] text-muted">{item.source}</p>}
+                </div>
+                <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted" />
+              </button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {blogUpdatesByCategory.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Newspaper size={15} className="text-accentLibrary" />
+              Blog Updates
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {blogUpdatesByCategory.map(([category, items]) => (
+              <div key={category} className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{category}</p>
+                {items.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => getApi().system.openExternal(item.url)}
+                    className="flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left active:opacity-70"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{item.title}</p>
+                      {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
+                        {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

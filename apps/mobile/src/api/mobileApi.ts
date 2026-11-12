@@ -443,7 +443,8 @@ function buildNews(store: MobileDataStore): NewsApi {
         const apiKey = await store.getSetting(`${provider}ApiKey`);
         if (apiKey) {
           const blogName = typeof patch.name === 'string' ? patch.name : category.name;
-          const digest = await summarizeBlogDigest(category.url, blogName, { provider, apiKey });
+          const blogDigestPrompt = await store.getSetting('blogDigestPrompt');
+          const digest = await summarizeBlogDigest(category.url, blogName, { provider, apiKey }, blogDigestPrompt);
           const existing = await store.list<NewsItem>('newsItems', { categoryId });
           await Promise.all(existing.map((item) => store.hardRemove('newsItems', item.id)));
           await Promise.all(
@@ -456,6 +457,7 @@ function buildNews(store: MobileDataStore): NewsApi {
                 url: item.url,
                 source: item.source,
                 publishedAt: item.publishedAt,
+                category: item.category,
                 createdAt: now,
                 updatedAt: now,
                 deletedAt: null,

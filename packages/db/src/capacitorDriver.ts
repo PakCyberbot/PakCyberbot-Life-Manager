@@ -219,6 +219,7 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
   // Real bug found in review — see electronDriver.ts's own note: bookLocalFiles shipped with no
   // deletedAt column, breaking every generic list()/create() call against it.
   await ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
+  await ensureColumn('newsItems', 'category', 'TEXT');
 
   async function tableIsEmpty(table: string): Promise<boolean> {
     const result = await db.query(`SELECT COUNT(*) as count FROM ${table}`);

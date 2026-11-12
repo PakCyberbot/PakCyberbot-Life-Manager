@@ -12,7 +12,7 @@ import {
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween } from '@life-manager/shared';
+import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween, type NewsItem } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { Badge } from '../components/ui/Badge';
@@ -72,15 +72,36 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
   // most relevant item first, so taking just that one per category and sorting the results by
   // recency gives a quick spread across everything you follow, rather than one category
   // dominating the box. Capped at 5 so it stays a glance, not another full feed. Blog categories
-  // are included here too — their "items" are the AI blog digest (summarizeBlogDigest, main.ts),
-  // which reads the blog's own page content and surfaces whatever looks like a recent update,
-  // not an RSS feed — same shape (title/summary/url/source) either way, so this box doesn't need
-  // to know the difference.
+  // are deliberately excluded here — their own AI digest items get the dedicated, categorized
+  // "Blog Updates" section below instead (every item, not just one pick per blog), so a blog's
+  // top post isn't shown twice in two different shapes on the same screen.
   const importantNews = useMemo(() => {
-    const topPerCategory = newsCategories.map((c) => itemsByCategory[c.id]?.[0]).filter((item): item is NonNullable<typeof item> => !!item);
+    const topPerCategory = newsCategories
+      .filter((c) => c.type !== 'blog')
+      .map((c) => itemsByCategory[c.id]?.[0])
+      .filter((item): item is NonNullable<typeof item> => !!item);
     return [...topPerCategory]
       .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
       .slice(0, 5);
+  }, [newsCategories, itemsByCategory]);
+
+  // Every blog category's AI digest items (summarizeBlogDigest, main.ts) at once — unlike
+  // Important News above, not capped to one pick per blog, since the whole point here is "what's
+  // new across everything I follow," grouped by the short topic label the AI assigned each item
+  // (falls back to the blog's own name when an item has no category, which is already rare since
+  // the prompt always asks for one, but keeps every item visible either way).
+  const blogUpdatesByCategory = useMemo(() => {
+    const blogCategories = newsCategories.filter((c) => c.type === 'blog');
+    const groups = new Map<string, NewsItem[]>();
+    for (const c of blogCategories) {
+      for (const item of itemsByCategory[c.id] ?? []) {
+        const key = item.category?.trim() || c.name;
+        const existing = groups.get(key) ?? [];
+        existing.push(item);
+        groups.set(key, existing);
+      }
+    }
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [newsCategories, itemsByCategory]);
 
   const currentQuote = useMemo(
@@ -233,36 +254,6 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
         </Card>
       </div>
 
-      {importantNews.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-1.5">
-              <Newspaper size={15} className="text-accentLibrary" />
-              Important News
-            </CardTitle>
-            <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
-              All News & Updates →
-            </button>
-          </CardHeader>
-          <CardContent className="space-y-1.5">
-            {importantNews.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => getApi().system.openExternal(item.url)}
-                className="group flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left transition-colors hover:bg-border/40"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{item.title}</p>
-                  {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
-                  {item.source && <p className="mt-0.5 truncate text-[11px] text-muted">{item.source}</p>}
-                </div>
-                <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted group-hover:text-foreground" />
-              </button>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-1.5">
@@ -329,6 +320,72 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
           )}
         </CardContent>
       </Card>
+
+      {importantNews.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Newspaper size={15} className="text-accentLibrary" />
+              Important News
+            </CardTitle>
+            <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+              All News & Updates →
+            </button>
+          </CardHeader>
+          <CardContent className="space-y-1.5">
+            {importantNews.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => getApi().system.openExternal(item.url)}
+                className="group flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left transition-colors hover:bg-border/40"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{item.title}</p>
+                  {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                  {item.source && <p className="mt-0.5 truncate text-[11px] text-muted">{item.source}</p>}
+                </div>
+                <ExternalLink size={13} className="mt-0.5 shrink-0 text-muted group-hover:text-foreground" />
+              </button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {blogUpdatesByCategory.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Newspaper size={15} className="text-accentLibrary" />
+              Blog Updates
+            </CardTitle>
+            <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+              All News & Updates →
+            </button>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {blogUpdatesByCategory.map(([category, items]) => (
+              <div key={category} className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{category}</p>
+                {items.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => getApi().system.openExternal(item.url)}
+                    className="group flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left transition-colors hover:bg-border/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{item.title}</p>
+                      {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
+                        {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
