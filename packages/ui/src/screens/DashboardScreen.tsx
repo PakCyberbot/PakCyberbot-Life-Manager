@@ -1,5 +1,18 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CalendarDays, Clock, ExternalLink, LayoutList, Newspaper, Quote as QuoteIcon, Shuffle, Target, Wallet, Watch } from 'lucide-react';
+import {
+  CalendarClock,
+  CalendarDays,
+  Clock,
+  ExternalLink,
+  LayoutList,
+  Newspaper,
+  Quote as QuoteIcon,
+  RefreshCw,
+  Shuffle,
+  Target,
+  Wallet,
+  Watch,
+} from 'lucide-react';
 import {
   getApi,
   useCalendarStore,
@@ -14,6 +27,7 @@ import {
 } from '@life-manager/core';
 import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween, type NewsItem } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -45,8 +59,15 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     load: loadSettings,
   } = useSettingsStore();
   const { schedules, slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
-  const { categories: newsCategories, itemsByCategory, fetchCategories: fetchNewsCategories, fetchCachedItems, loaded: newsLoaded } =
-    useNewsStore();
+  const {
+    categories: newsCategories,
+    itemsByCategory,
+    loadingByCategory: newsLoadingByCategory,
+    fetchCategories: fetchNewsCategories,
+    fetchCachedItems,
+    refreshAll: refreshAllNews,
+    loaded: newsLoaded,
+  } = useNewsStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   useEffect(() => {
@@ -62,11 +83,16 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
   }, []);
 
   // Cached items only — the Dashboard never triggers a live fetch itself (News & Updates' own
-  // Refresh/Refresh all does that); this just surfaces whatever's already been fetched there.
+  // Refresh/Refresh all does that) *automatically* on mount — but both the Important News and
+  // Blog Updates cards below also carry their own manual refresh button (refreshAllNews), since
+  // otherwise this whole screen could only ever show whatever News & Updates happened to have
+  // fetched last, with no way to pull fresh content without leaving the Dashboard.
   useEffect(() => {
     for (const c of newsCategories) fetchCachedItems(c.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newsCategories.length]);
+
+  const anyNewsRefreshing = Object.values(newsLoadingByCategory).some(Boolean);
 
   // One curated "important news" cross-section: each category's own AI ranking already puts its
   // most relevant item first, so taking just that one per category and sorting the results by
@@ -328,9 +354,19 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
               <Newspaper size={15} className="text-accentLibrary" />
               Important News
             </CardTitle>
-            <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
-              All News & Updates →
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => refreshAllNews()}
+                disabled={anyNewsRefreshing}
+                title="Refresh all News & Updates categories"
+                className="rounded-lg p-1.5 text-muted transition-colors hover:bg-background hover:text-foreground disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
+              </button>
+              <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+                All News & Updates →
+              </button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-1.5">
             {importantNews.map((item) => (
@@ -351,38 +387,68 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
         </Card>
       )}
 
-      {blogUpdatesByCategory.length > 0 && (
+      {/* Shown whenever at least one blog category exists, even before it's ever been fetched —
+          the only way to see "you have blogs, click Refresh to pull in an AI summary" at all,
+          rather than this whole card silently not existing until something happens to already be
+          cached. Real gap found live: the card used to only render once blogUpdatesByCategory had
+          items, so a Dashboard that had never triggered a blog refresh showed nothing here and had
+          no way to — not even a button — to get that first AI summary. */}
+      {newsCategories.some((c) => c.type === 'blog') && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
               <Newspaper size={15} className="text-accentLibrary" />
               Blog Updates
             </CardTitle>
-            <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
-              All News & Updates →
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => refreshAllNews()}
+                disabled={anyNewsRefreshing}
+                title="Refresh all blogs — reads each one and AI-summarizes what's new"
+                className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-background hover:text-foreground disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
+                {anyNewsRefreshing ? 'Fetching…' : 'Refresh'}
+              </button>
+              <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+                All News & Updates →
+              </button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            {blogUpdatesByCategory.map(([category, items]) => (
-              <div key={category} className="space-y-1.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{category}</p>
-                {items.map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => getApi().system.openExternal(item.url)}
-                    className="group flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left transition-colors hover:bg-border/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{item.title}</p>
-                      {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
-                        {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ))}
+            {blogUpdatesByCategory.length === 0 ? (
+              <EmptyState
+                title="Nothing fetched yet"
+                description="Click Refresh to have the AI read your blogs and summarize what's new."
+                action={
+                  <Button size="sm" onClick={() => refreshAllNews()} disabled={anyNewsRefreshing}>
+                    <RefreshCw size={13} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
+                    {anyNewsRefreshing ? 'Fetching…' : 'Refresh now'}
+                  </Button>
+                }
+              />
+            ) : (
+              blogUpdatesByCategory.map(([category, items]) => (
+                <div key={category} className="space-y-1.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">{category}</p>
+                  {items.map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => getApi().system.openExternal(item.url)}
+                      className="group flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left transition-colors hover:bg-border/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{item.title}</p>
+                        {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
+                          {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, LayoutList, Newspaper, Quote as QuoteIcon, Shuffle, Watch } from 'lucide-react';
+import { ExternalLink, LayoutList, Newspaper, Quote as QuoteIcon, RefreshCw, Shuffle, Watch } from 'lucide-react';
 import {
   getApi,
   useCalendarStore,
@@ -13,7 +13,19 @@ import {
   pickRandomQuote,
 } from '@life-manager/core';
 import { DAY_NAMES, formatCurrency, formatDate, isSameMonth, type NewsItem } from '@life-manager/shared';
-import { Card, CardContent, CardHeader, CardTitle, Badge, ProgressBar, TimeTableClock, LiveRotatingClock, QuoteText } from '@life-manager/ui';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Badge,
+  ProgressBar,
+  TimeTableClock,
+  LiveRotatingClock,
+  QuoteText,
+  Button,
+  EmptyState,
+} from '@life-manager/ui';
 import type { MobileScreenId } from '../navigation';
 import clsx from 'clsx';
 
@@ -42,8 +54,15 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     load: loadSettings,
   } = useSettingsStore();
   const { schedules, slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
-  const { categories: newsCategories, itemsByCategory, fetchCategories: fetchNewsCategories, fetchCachedItems, loaded: newsLoaded } =
-    useNewsStore();
+  const {
+    categories: newsCategories,
+    itemsByCategory,
+    loadingByCategory: newsLoadingByCategory,
+    fetchCategories: fetchNewsCategories,
+    fetchCachedItems,
+    refreshAll: refreshAllNews,
+    loaded: newsLoaded,
+  } = useNewsStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
 
   useEffect(() => {
@@ -62,6 +81,8 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     for (const c of newsCategories) fetchCachedItems(c.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newsCategories.length]);
+
+  const anyNewsRefreshing = Object.values(newsLoadingByCategory).some(Boolean);
 
   // Same cross-category "top pick per category, sorted by recency" as desktop's Dashboard — blog
   // categories excluded here, since their items get the dedicated, categorized "Blog Updates"
@@ -267,6 +288,13 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
               <Newspaper size={15} className="text-accentLibrary" />
               Important News
             </CardTitle>
+            <button
+              onClick={() => refreshAllNews()}
+              disabled={anyNewsRefreshing}
+              className="rounded-lg p-1.5 text-muted active:bg-background disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
+            </button>
           </CardHeader>
           <CardContent className="space-y-1.5">
             {importantNews.map((item) => (
@@ -287,35 +315,59 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
         </Card>
       )}
 
-      {blogUpdatesByCategory.length > 0 && (
+      {/* Shown whenever at least one blog category exists, even before anything's been fetched —
+          otherwise there's no way to even see a Refresh button for a blog that's never been
+          summarized yet. See desktop DashboardScreen.tsx's identical note for the real gap this
+          fixes. */}
+      {newsCategories.some((c) => c.type === 'blog') && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
               <Newspaper size={15} className="text-accentLibrary" />
               Blog Updates
             </CardTitle>
+            <button
+              onClick={() => refreshAllNews()}
+              disabled={anyNewsRefreshing}
+              className="rounded-lg p-1.5 text-muted active:bg-background disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
+            </button>
           </CardHeader>
           <CardContent className="space-y-4">
-            {blogUpdatesByCategory.map(([category, items]) => (
-              <div key={category} className="space-y-1.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{category}</p>
-                {items.map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => getApi().system.openExternal(item.url)}
-                    className="flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left active:opacity-70"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{item.title}</p>
-                      {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
-                        {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ))}
+            {blogUpdatesByCategory.length === 0 ? (
+              <EmptyState
+                title="Nothing fetched yet"
+                description="Tap refresh to have the AI read your blogs and summarize what's new."
+                action={
+                  <Button size="sm" onClick={() => refreshAllNews()} disabled={anyNewsRefreshing}>
+                    <RefreshCw size={13} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
+                    {anyNewsRefreshing ? 'Fetching…' : 'Refresh now'}
+                  </Button>
+                }
+              />
+            ) : (
+              blogUpdatesByCategory.map(([category, items]) => (
+                <div key={category} className="space-y-1.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">{category}</p>
+                  {items.map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => getApi().system.openExternal(item.url)}
+                      className="flex w-full items-start gap-2 rounded-xl bg-background px-3 py-2.5 text-left active:opacity-70"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{item.title}</p>
+                        {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
+                          {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       )}
