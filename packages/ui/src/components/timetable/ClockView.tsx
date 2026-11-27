@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { DaySchedule, TimeSlot } from '@life-manager/shared';
+import clsx from 'clsx';
 
 // A creative alternative to the plain list: two analog 12-hour clock faces
 // (AM: 12am–12pm, PM: 12pm–12am) with a colored ring showing exactly which
@@ -82,9 +84,34 @@ interface RingArc {
   endAngle: number;
   color: string;
   opacity: number;
+  /** Only set for a real slot arc (never the sleep arc) — lets hovering/clicking the ring look up
+   * that slot's linked Assigned Tasks (see Task.assignedWatchlist / TaskSlotLink). */
+  slotId?: string;
 }
 
-export function TimeTableClock({ schedule, slots }: { schedule: DaySchedule | undefined; slots: TimeSlot[] }) {
+export interface LinkedTaskSummary {
+  id: string;
+  title: string;
+  status: string;
+}
+
+export function TimeTableClock({
+  schedule,
+  slots,
+  linkedTasksBySlotId,
+  onTaskClick,
+}: {
+  schedule: DaySchedule | undefined;
+  slots: TimeSlot[];
+  /** Maps a TimeSlot's id to whichever Assigned Tasks are linked to it — hovering (desktop) or
+   * tapping (touch, which fires onClick with no true hover) a slot's ring arc reveals these as
+   * clickable chips below the faces; clicking one calls onTaskClick. Omitted entirely (both props
+   * undefined) when the caller has no task-linking data to offer — the ring then behaves exactly
+   * as before, no hover affordance at all. */
+  linkedTasksBySlotId?: Record<string, LinkedTaskSummary[]>;
+  onTaskClick?: (task: LinkedTaskSummary) => void;
+}) {
+  const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
   const arcs: RingArc[] = [];
 
   if (schedule) {
@@ -101,16 +128,51 @@ export function TimeTableClock({ schedule, slots }: { schedule: DaySchedule | un
     let endDec = toDecimalHours(slot.endTime);
     if (endDec <= startDec) endDec += 24;
     for (const seg of splitIntoClockSegments(startDec, endDec)) {
-      arcs.push({ ...seg, color: colorValue(slot.color), opacity: 1 });
+      arcs.push({ ...seg, color: colorValue(slot.color), opacity: 1, slotId: slot.id });
     }
   }
+
+  const activeTasks = activeSlotId ? (linkedTasksBySlotId?.[activeSlotId] ?? []) : [];
+  const activeSlot = activeSlotId ? slots.find((s) => s.id === activeSlotId) : undefined;
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-center gap-8">
-        <ClockFace title="AM — 12am to 12pm" arcs={arcs.filter((a) => a.clock === 'am')} />
-        <ClockFace title="PM — 12pm to 12am" arcs={arcs.filter((a) => a.clock === 'pm')} />
+        <ClockFace
+          title="AM — 12am to 12pm"
+          arcs={arcs.filter((a) => a.clock === 'am')}
+          linkedTasksBySlotId={linkedTasksBySlotId}
+          activeSlotId={activeSlotId}
+          onSlotActivate={setActiveSlotId}
+        />
+        <ClockFace
+          title="PM — 12pm to 12am"
+          arcs={arcs.filter((a) => a.clock === 'pm')}
+          linkedTasksBySlotId={linkedTasksBySlotId}
+          activeSlotId={activeSlotId}
+          onSlotActivate={setActiveSlotId}
+        />
       </div>
+
+      {activeSlot && activeTasks.length > 0 && (
+        <div className="mx-auto max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-center">
+          <p className="text-xs text-muted">{activeSlot.label}</p>
+          <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+            {activeTasks.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => onTaskClick?.(t)}
+                className={clsx(
+                  'rounded-full bg-background px-2 py-0.5 text-[11px] hover:text-accentGoals hover:underline',
+                  t.status === 'done' ? 'text-muted line-through' : 'text-foreground'
+                )}
+              >
+                {t.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs">
         <span className="flex items-center gap-1.5 text-muted">
@@ -131,7 +193,19 @@ export function TimeTableClock({ schedule, slots }: { schedule: DaySchedule | un
   );
 }
 
-function ClockFace({ title, arcs }: { title: string; arcs: RingArc[] }) {
+function ClockFace({
+  title,
+  arcs,
+  linkedTasksBySlotId,
+  activeSlotId,
+  onSlotActivate,
+}: {
+  title: string;
+  arcs: RingArc[];
+  linkedTasksBySlotId?: Record<string, LinkedTaskSummary[]>;
+  activeSlotId: string | null;
+  onSlotActivate: (slotId: string | null) => void;
+}) {
   return (
     <div className="flex flex-col items-center gap-2">
       <svg width={CLOCK_SIZE} height={CLOCK_SIZE} viewBox={`0 0 ${CLOCK_SIZE} ${CLOCK_SIZE}`}>
@@ -162,17 +236,25 @@ function ClockFace({ title, arcs }: { title: string; arcs: RingArc[] }) {
           );
         })}
         {/* coverage arcs — sleep drawn first (low opacity) so real slots layer cleanly on top */}
-        {arcs.map((arc, i) => (
-          <path
-            key={i}
-            d={describeArc(RING_RADIUS, arc.startAngle, arc.endAngle)}
-            fill="none"
-            stroke={arc.color}
-            strokeOpacity={arc.opacity}
-            strokeWidth={RING_WIDTH}
-            strokeLinecap="butt"
-          />
-        ))}
+        {arcs.map((arc, i) => {
+          const hasTasks = !!arc.slotId && (linkedTasksBySlotId?.[arc.slotId]?.length ?? 0) > 0;
+          const isActive = !!arc.slotId && arc.slotId === activeSlotId;
+          return (
+            <path
+              key={i}
+              d={describeArc(RING_RADIUS, arc.startAngle, arc.endAngle)}
+              fill="none"
+              stroke={arc.color}
+              strokeOpacity={isActive ? 1 : arc.opacity}
+              strokeWidth={isActive ? RING_WIDTH + 4 : RING_WIDTH}
+              strokeLinecap="butt"
+              style={{ cursor: hasTasks ? 'pointer' : undefined, transition: 'stroke-width 150ms ease' }}
+              onMouseEnter={hasTasks ? () => onSlotActivate(arc.slotId!) : undefined}
+              onMouseLeave={hasTasks ? () => onSlotActivate(null) : undefined}
+              onClick={hasTasks ? () => onSlotActivate(arc.slotId === activeSlotId ? null : arc.slotId!) : undefined}
+            />
+          );
+        })}
         {/* center hub */}
         <circle cx={CENTER} cy={CENTER} r={3} fill="rgb(var(--color-muted))" />
       </svg>

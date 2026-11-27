@@ -150,6 +150,21 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     () => slots.filter((s) => s.dayOfWeek === todayDayOfWeek && s.tableId === activeTableId).sort((a, b) => a.startTime.localeCompare(b.startTime)),
     [slots, todayDayOfWeek, activeTableId]
   );
+  const linkedTasksBySlotId = useMemo(() => {
+    const map: Record<string, { id: string; title: string; status: string }[]> = {};
+    for (const link of taskSlotLinks) {
+      const task = tasks.find((t) => t.id === link.taskId);
+      if (!task) continue;
+      (map[link.slotId] ??= []).push({ id: task.id, title: task.title, status: task.status });
+    }
+    return map;
+  }, [taskSlotLinks, tasks]);
+  const jumpToTask = (task: { id: string }) => {
+    const full = tasks.find((t) => t.id === task.id);
+    if (!full?.linkedGoalId) return;
+    useUiFocusStore.getState().setGoalFocus(full.linkedGoalId);
+    onNavigate('goals');
+  };
 
   return (
     <div className="space-y-6">
@@ -266,9 +281,15 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
             <p className="text-xs text-muted">Nothing scheduled today.</p>
           ) : dashboardTimeTableView === 'clock' ? (
             clockStyle === 'liveRotating' ? (
-              <LiveRotatingClock schedule={todaySchedule} slots={todaySlots} timeFormat={clockTimeFormat} />
+              <LiveRotatingClock
+                schedule={todaySchedule}
+                slots={todaySlots}
+                timeFormat={clockTimeFormat}
+                linkedTasksBySlotId={linkedTasksBySlotId}
+                onTaskClick={jumpToTask}
+              />
             ) : (
-              <TimeTableClock schedule={todaySchedule} slots={todaySlots} />
+              <TimeTableClock schedule={todaySchedule} slots={todaySlots} linkedTasksBySlotId={linkedTasksBySlotId} onTaskClick={jumpToTask} />
             )
           ) : (
             <div className="space-y-1.5">

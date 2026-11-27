@@ -132,14 +132,19 @@ function effectiveHourAt(p: number, decimalHours: number): number {
 
 /** Whichever slot (or the asleep window) covers `hour` — checking `hour` and `hour + 24` against
  * each range covers an overnight-wrapped slot/sleep window without needing ClockView.tsx's arc-
- * splitting machinery, since here we're only ever testing a single point, not building a path. */
-function colorForHour(hour: number, slots: TimeSlot[], schedule: DaySchedule | undefined): { color: string; opacity: number } | null {
+ * splitting machinery, since here we're only ever testing a single point, not building a path.
+ * `slotId` is null for the asleep window (nothing to link tasks to) and for an uncovered hour. */
+function colorForHour(
+  hour: number,
+  slots: TimeSlot[],
+  schedule: DaySchedule | undefined
+): { color: string; opacity: number; slotId: string | null } | null {
   for (const slot of slots) {
     const startDec = toDecimalHours(slot.startTime);
     let endDec = toDecimalHours(slot.endTime);
     if (endDec <= startDec) endDec += 24;
     if ((hour >= startDec && hour < endDec) || (hour + 24 >= startDec && hour + 24 < endDec)) {
-      return { color: colorValue(slot.color), opacity: 1 };
+      return { color: colorValue(slot.color), opacity: 1, slotId: slot.id };
     }
   }
   if (schedule) {
@@ -147,16 +152,24 @@ function colorForHour(hour: number, slots: TimeSlot[], schedule: DaySchedule | u
     let wakeDec = toDecimalHours(schedule.wakeTime);
     if (wakeDec <= sleepDec) wakeDec += 24;
     if ((hour >= sleepDec && hour < wakeDec) || (hour + 24 >= sleepDec && hour + 24 < wakeDec)) {
-      return { color: 'rgb(var(--color-muted))', opacity: 0.25 };
+      return { color: 'rgb(var(--color-muted))', opacity: 0.25, slotId: null };
     }
   }
   return null;
+}
+
+export interface LinkedTaskSummary {
+  id: string;
+  title: string;
+  status: string;
 }
 
 export function LiveRotatingClock({
   schedule,
   slots,
   timeFormat = '12h',
+  linkedTasksBySlotId,
+  onTaskClick,
 }: {
   schedule: DaySchedule | undefined;
   slots: TimeSlot[];
@@ -166,8 +179,15 @@ export function LiveRotatingClock({
    * rendered changes, not when it changes) and the badge pair + digital readout's AM/PM suffix
    * are dropped entirely, per the explicit ask that "AM/PM isn't needed at all" in this mode. */
   timeFormat?: '12h' | '24h';
+  /** Same shape/purpose as ClockView.tsx's own prop of the same name — maps a TimeSlot's id to its
+   * linked Assigned Tasks. Hovering (desktop) or tapping (touch) any ring sliver belonging to that
+   * slot reveals them as clickable chips below the face. Omitted entirely when the caller has
+   * nothing to offer — the ring then behaves exactly as before. */
+  linkedTasksBySlotId?: Record<string, LinkedTaskSummary[]>;
+  onTaskClick?: (task: LinkedTaskSummary) => void;
 }) {
   const [now, setNow] = useState(() => new Date());
+  const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -179,6 +199,8 @@ export function LiveRotatingClock({
   const handTip = polarToCartesian(HAND_LENGTH, handAngle);
   const positions = computePositions(decimalHours);
   const isCurrentlyPM = now.getHours() >= 12;
+  const activeTasks = activeSlotId ? (linkedTasksBySlotId?.[activeSlotId] ?? []) : [];
+  const activeSlot = activeSlotId ? slots.find((s) => s.id === activeSlotId) : undefined;
 
   return (
     <div className="space-y-6">
@@ -195,6 +217,8 @@ export function LiveRotatingClock({
             const outer = polarToCartesian(RING_OUTER, angle);
             const inner = polarToCartesian(RING_INNER, angle);
             const dim = dimOpacityAt(p, decimalHours);
+            const hasTasks = !!hit.slotId && (linkedTasksBySlotId?.[hit.slotId]?.length ?? 0) > 0;
+            const isActive = !!hit.slotId && hit.slotId === activeSlotId;
             return (
               <line
                 key={i}
@@ -203,9 +227,12 @@ export function LiveRotatingClock({
                 x2={inner.x}
                 y2={inner.y}
                 stroke={hit.color}
-                strokeOpacity={hit.opacity * dim}
-                strokeWidth={(360 / RING_SAMPLES) * 3.2}
-                style={TRANSITION}
+                strokeOpacity={isActive ? 1 : hit.opacity * dim}
+                strokeWidth={(360 / RING_SAMPLES) * (isActive ? 4.5 : 3.2)}
+                style={{ ...TRANSITION, cursor: hasTasks ? 'pointer' : undefined }}
+                onMouseEnter={hasTasks ? () => setActiveSlotId(hit.slotId) : undefined}
+                onMouseLeave={hasTasks ? () => setActiveSlotId(null) : undefined}
+                onClick={hasTasks ? () => setActiveSlotId(hit.slotId === activeSlotId ? null : hit.slotId) : undefined}
               />
             );
           })}
@@ -293,6 +320,26 @@ export function LiveRotatingClock({
         <p className="text-xs text-muted">
           {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: timeFormat === '12h' })}
         </p>
+
+        {activeSlot && activeTasks.length > 0 && (
+          <div className="mx-auto max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-center">
+            <p className="text-xs text-muted">{activeSlot.label}</p>
+            <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+              {activeTasks.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => onTaskClick?.(t)}
+                  className={clsx(
+                    'rounded-full bg-background px-2 py-0.5 text-[11px] hover:text-accentGoals hover:underline',
+                    t.status === 'done' ? 'text-muted line-through' : 'text-foreground'
+                  )}
+                >
+                  {t.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <UpNextStack slots={slots} decimalHours={decimalHours} />

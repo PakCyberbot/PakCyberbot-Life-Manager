@@ -74,6 +74,26 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
   );
   const activeTable = tables.find((t) => t.id === activeTableId);
 
+  // Feeds both clock views' hover/tap-to-reveal-linked-tasks popover (see ClockView.tsx /
+  // LiveRotatingClock.tsx) — the same linking data the List view already renders as chips, just
+  // keyed by slot id instead of iterated per slot inline.
+  const linkedTasksBySlotId = useMemo(() => {
+    const map: Record<string, { id: string; title: string; status: string }[]> = {};
+    for (const link of taskSlotLinks) {
+      const task = tasks.find((t) => t.id === link.taskId);
+      if (!task) continue;
+      (map[link.slotId] ??= []).push({ id: task.id, title: task.title, status: task.status });
+    }
+    return map;
+  }, [taskSlotLinks, tasks]);
+
+  const jumpToTask = (task: { id: string }) => {
+    const full = tasks.find((t) => t.id === task.id);
+    if (!full?.linkedGoalId) return;
+    useUiFocusStore.getState().setGoalFocus(full.linkedGoalId);
+    onNavigate('goals');
+  };
+
   const awakeMinutes = schedule ? minutesBetween(schedule.wakeTime, schedule.sleepTime) : 0;
   const scheduledMinutes = daySlots.reduce((sum, s) => sum + minutesBetween(s.startTime, s.endTime), 0);
   const pct = awakeMinutes > 0 ? Math.min(100, Math.round((scheduledMinutes / awakeMinutes) * 100)) : 0;
@@ -196,9 +216,15 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
             />
           ) : view === 'clock' ? (
             clockStyle === 'liveRotating' ? (
-              <LiveRotatingClock schedule={schedule} slots={daySlots} timeFormat={clockTimeFormat} />
+              <LiveRotatingClock
+                schedule={schedule}
+                slots={daySlots}
+                timeFormat={clockTimeFormat}
+                linkedTasksBySlotId={linkedTasksBySlotId}
+                onTaskClick={jumpToTask}
+              />
             ) : (
-              <TimeTableClock schedule={schedule} slots={daySlots} />
+              <TimeTableClock schedule={schedule} slots={daySlots} linkedTasksBySlotId={linkedTasksBySlotId} onTaskClick={jumpToTask} />
             )
           ) : (
             <div className="space-y-1.5">
