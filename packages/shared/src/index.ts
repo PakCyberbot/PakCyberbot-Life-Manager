@@ -180,10 +180,15 @@ export interface SavingsEntry extends BaseRow {
 
 export type WishlistCategory = 'purchase' | 'trip' | 'subscription' | 'investment' | 'other';
 export type WishlistStatus = 'planned' | 'done' | 'cancelled';
+/** A separate axis from WishlistCategory ("what kind of thing is this") — lets the Wishlist UI
+ * split into "Needs" and "Wants" sections. Defaults to 'want' at the DB column level too, so every
+ * item added before this shipped backfills as a want rather than silently becoming a need. */
+export type WishlistPriority = 'need' | 'want';
 
 export interface WishlistItem extends BaseRow {
   title: string;
   category: WishlistCategory;
+  priority: WishlistPriority;
   estimatedCost?: number | null;
   notes?: string | null;
   status: WishlistStatus;

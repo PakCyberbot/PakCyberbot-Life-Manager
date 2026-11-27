@@ -199,6 +199,9 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
   // The blog AI digest's per-item topic label (see summarizeBlogDigest in ai/news.ts) — null for
   // every other newsItems row (RSS/Google-News digest items aren't categorized).
   ensureColumn('newsItems', 'category', 'TEXT');
+  // DEFAULT 'want' backfills every pre-existing wishlist item automatically — same trick as
+  // webLinks.readLength above.
+  ensureColumn('wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'");
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 

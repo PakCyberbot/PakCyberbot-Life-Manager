@@ -220,6 +220,7 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
   // deletedAt column, breaking every generic list()/create() call against it.
   await ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
   await ensureColumn('newsItems', 'category', 'TEXT');
+  await ensureColumn('wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'");
 
   async function tableIsEmpty(table: string): Promise<boolean> {
     const result = await db.query(`SELECT COUNT(*) as count FROM ${table}`);

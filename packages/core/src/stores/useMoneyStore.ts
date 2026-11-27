@@ -6,6 +6,7 @@ import {
   type SavingsEntryType,
   type WishlistCategory,
   type WishlistItem,
+  type WishlistPriority,
   type WishlistStatus,
 } from '@life-manager/shared';
 import { getApi } from '../api';
@@ -24,6 +25,7 @@ export interface NewSavingsEntryInput {
 export interface NewWishlistItemInput {
   title: string;
   category: WishlistCategory;
+  priority: WishlistPriority;
   estimatedCost?: number | null;
   notes?: string | null;
 }
@@ -97,6 +99,7 @@ export const useMoneyStore = create<MoneyState>((set, get) => ({
       id: newId(),
       title: input.title,
       category: input.category,
+      priority: input.priority,
       estimatedCost: input.estimatedCost ?? null,
       notes: input.notes ?? null,
       status: 'planned',
@@ -120,6 +123,7 @@ export const useMoneyStore = create<MoneyState>((set, get) => ({
     await get().updateWishlistItem(id, {
       title: patch.title,
       category: patch.category,
+      priority: patch.priority,
       estimatedCost: patch.estimatedCost ?? null,
       notes: patch.notes ?? null,
     });

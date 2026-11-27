@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useMoneyStore, useSettingsStore, computeTotalSavings } from '@life-manager/core';
-import { formatCurrency, formatDate, type SavingsEntryType, type WishlistCategory, type WishlistItem, type WishlistStatus } from '@life-manager/shared';
+import { formatCurrency, formatDate, type SavingsEntryType, type WishlistCategory, type WishlistItem, type WishlistPriority, type WishlistStatus } from '@life-manager/shared';
 import { Card, CardContent, Badge, Button, Dialog, EmptyState, Field, Input, Select, Textarea } from '@life-manager/ui';
 import { Minus, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -24,6 +24,8 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
   }, [loaded, fetchAll, settingsLoaded, loadSettings]);
 
   const total = computeTotalSavings(entries);
+  const needs = useMemo(() => wishlist.filter((w) => w.priority === 'need'), [wishlist]);
+  const wants = useMemo(() => wishlist.filter((w) => w.priority === 'want'), [wishlist]);
 
   return (
     <div>
@@ -54,43 +56,34 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
       {wishlist.length === 0 ? (
         <EmptyState icon={<Wallet size={20} />} title="Nothing on the wishlist" />
       ) : (
-        <div className="mb-6 space-y-2.5">
-          {wishlist.map((w) => (
-            <Card key={w.id} className="flex items-center gap-2 p-3.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{w.title}</p>
-                <p className="text-xs capitalize text-muted">{w.category}</p>
-              </div>
-              <div className="shrink-0 text-right">
-                {w.estimatedCost != null && <p className="text-sm font-medium">{formatCurrency(w.estimatedCost, currency)}</p>}
-                {editMode ? (
-                  <select
-                    value={w.status}
-                    onChange={(e) => setWishlistStatus(w.id, e.target.value as WishlistStatus)}
-                    className="mt-0.5 w-fit rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] capitalize"
-                  >
-                    <option value="planned">Planned</option>
-                    <option value="done">Done</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                ) : (
-                  <Badge tone={w.status === 'done' ? 'success' : w.status === 'cancelled' ? 'danger' : 'money'} className="mt-0.5 capitalize">
-                    {w.status}
-                  </Badge>
-                )}
-              </div>
-              {editMode && (
-                <div className="flex shrink-0 flex-col gap-1.5">
-                  <button onClick={() => setEditingWishlistItem(w)} className="text-muted active:text-foreground">
-                    <Pencil size={14} />
-                  </button>
-                  <button onClick={() => removeWishlistItem(w.id)} className="text-muted active:text-red-500">
-                    <Trash2 size={14} />
-                  </button>
+        <div className="mb-6 space-y-4">
+          {(
+            [
+              ['Needs', needs],
+              ['Wants', wants],
+            ] as const
+          ).map(([label, items]) =>
+            items.length === 0 ? null : (
+              <div key={label}>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                  {label} <span className="font-normal normal-case">({items.length})</span>
+                </p>
+                <div className="space-y-2.5">
+                  {items.map((w) => (
+                    <WishlistRow
+                      key={w.id}
+                      item={w}
+                      currency={currency}
+                      editMode={editMode}
+                      onStatusChange={(status) => setWishlistStatus(w.id, status)}
+                      onEdit={() => setEditingWishlistItem(w)}
+                      onRemove={() => removeWishlistItem(w.id)}
+                    />
+                  ))}
                 </div>
-              )}
-            </Card>
-          ))}
+              </div>
+            )
+          )}
         </div>
       )}
 
@@ -133,6 +126,80 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
       <NewEntryDialog open={entryDialogOpen} onClose={() => setEntryDialogOpen(false)} />
       <NewWishlistDialog open={wishlistDialogOpen} onClose={() => setWishlistDialogOpen(false)} />
       {editingWishlistItem && <EditWishlistDialog item={editingWishlistItem} onClose={() => setEditingWishlistItem(null)} />}
+    </div>
+  );
+}
+
+/** One wishlist item row — extracted since it's now rendered under both the Needs and Wants
+ * subsections rather than one flat list. */
+function WishlistRow({
+  item: w,
+  currency,
+  editMode,
+  onStatusChange,
+  onEdit,
+  onRemove,
+}: {
+  item: WishlistItem;
+  currency: string;
+  editMode: boolean;
+  onStatusChange: (status: WishlistStatus) => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Card className="flex items-center gap-2 p-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{w.title}</p>
+        <p className="text-xs capitalize text-muted">{w.category}</p>
+      </div>
+      <div className="shrink-0 text-right">
+        {w.estimatedCost != null && <p className="text-sm font-medium">{formatCurrency(w.estimatedCost, currency)}</p>}
+        {editMode ? (
+          <select
+            value={w.status}
+            onChange={(e) => onStatusChange(e.target.value as WishlistStatus)}
+            className="mt-0.5 w-fit rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] capitalize"
+          >
+            <option value="planned">Planned</option>
+            <option value="done">Done</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        ) : (
+          <Badge tone={w.status === 'done' ? 'success' : w.status === 'cancelled' ? 'danger' : 'money'} className="mt-0.5 capitalize">
+            {w.status}
+          </Badge>
+        )}
+      </div>
+      {editMode && (
+        <div className="flex shrink-0 flex-col gap-1.5">
+          <button onClick={onEdit} className="text-muted active:text-foreground">
+            <Pencil size={14} />
+          </button>
+          <button onClick={onRemove} className="text-muted active:text-red-500">
+            <Trash2 size={14} />
+          </button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function NeedWantToggle({ value, onChange }: { value: WishlistPriority; onChange: (p: WishlistPriority) => void }) {
+  return (
+    <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+      {(['need', 'want'] as WishlistPriority[]).map((p) => (
+        <button
+          key={p}
+          type="button"
+          onClick={() => onChange(p)}
+          className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium capitalize ${
+            value === p ? 'bg-surface text-accentMoney shadow-sm' : 'text-muted'
+          }`}
+        >
+          {p}
+        </button>
+      ))}
     </div>
   );
 }
@@ -193,12 +260,13 @@ function NewWishlistDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const { addWishlistItem } = useMoneyStore();
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<WishlistCategory>('purchase');
+  const [priority, setPriority] = useState<WishlistPriority>('want');
   const [estimatedCost, setEstimatedCost] = useState('');
   const [notes, setNotes] = useState('');
 
   const submit = async () => {
     if (!title.trim()) return;
-    await addWishlistItem({ title: title.trim(), category, estimatedCost: estimatedCost ? Number(estimatedCost) : null, notes: notes.trim() || null });
+    await addWishlistItem({ title: title.trim(), category, priority, estimatedCost: estimatedCost ? Number(estimatedCost) : null, notes: notes.trim() || null });
     setTitle('');
     setEstimatedCost('');
     setNotes('');
@@ -210,6 +278,9 @@ function NewWishlistDialog({ open, onClose }: { open: boolean; onClose: () => vo
       <div className="space-y-3">
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. New laptop, Japan trip" autoFocus />
+        </Field>
+        <Field label="Need or want?">
+          <NeedWantToggle value={priority} onChange={setPriority} />
         </Field>
         <Field label="Category">
           <Select value={category} onChange={(e) => setCategory(e.target.value as WishlistCategory)}>
@@ -243,6 +314,7 @@ function EditWishlistDialog({ item, onClose }: { item: WishlistItem; onClose: ()
   const { editWishlistItem } = useMoneyStore();
   const [title, setTitle] = useState(item.title);
   const [category, setCategory] = useState<WishlistCategory>(item.category);
+  const [priority, setPriority] = useState<WishlistPriority>(item.priority);
   const [estimatedCost, setEstimatedCost] = useState(item.estimatedCost != null ? String(item.estimatedCost) : '');
   const [notes, setNotes] = useState(item.notes ?? '');
 
@@ -251,6 +323,7 @@ function EditWishlistDialog({ item, onClose }: { item: WishlistItem; onClose: ()
     await editWishlistItem(item.id, {
       title: title.trim(),
       category,
+      priority,
       estimatedCost: estimatedCost ? Number(estimatedCost) : null,
       notes: notes.trim() || null,
     });
@@ -262,6 +335,9 @@ function EditWishlistDialog({ item, onClose }: { item: WishlistItem; onClose: ()
       <div className="space-y-3">
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Need or want?">
+          <NeedWantToggle value={priority} onChange={setPriority} />
         </Field>
         <Field label="Category">
           <Select value={category} onChange={(e) => setCategory(e.target.value as WishlistCategory)}>

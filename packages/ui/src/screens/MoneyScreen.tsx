@@ -8,6 +8,7 @@ import {
   type SavingsEntryType,
   type WishlistCategory,
   type WishlistItem,
+  type WishlistPriority,
   type WishlistStatus,
 } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -58,6 +59,10 @@ export function MoneyScreen() {
   const sortedEntries = useMemo(() => [...entries].sort((a, b) => b.date.localeCompare(a.date)), [entries]);
   const activeWishlist = wishlist.filter((w) => w.status === 'planned');
   const wishlistTotal = activeWishlist.reduce((s, w) => s + (w.estimatedCost ?? 0), 0);
+  // Split into two sections, needs first — same "group by a field, render each as its own
+  // subsection" pattern the Dashboard's categorized Blog Updates list already uses.
+  const needs = useMemo(() => wishlist.filter((w) => w.priority === 'need'), [wishlist]);
+  const wants = useMemo(() => wishlist.filter((w) => w.priority === 'want'), [wishlist]);
 
   return (
     <div className="space-y-8">
@@ -141,49 +146,33 @@ export function MoneyScreen() {
                 }
               />
             ) : (
-              <div className="space-y-1.5">
-                {wishlist.map((w) => {
-                  const { label, icon: Icon } = CATEGORY_META[w.category];
-                  return (
-                    <div
-                      key={w.id}
-                      className={clsx(
-                        'flex items-center gap-3 rounded-lg bg-background px-3 py-2.5',
-                        w.status !== 'planned' && 'opacity-60'
-                      )}
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accentMoney/10 text-accentMoney">
-                        <Icon size={15} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className={clsx('truncate text-sm font-medium', w.status === 'done' && 'line-through')}>{w.title}</p>
-                        <p className="truncate text-xs text-muted">
-                          {label}
-                          {w.estimatedCost != null ? ` · ${formatCurrency(w.estimatedCost, defaultCurrency)}` : ''}
-                          {w.notes ? ` · ${w.notes}` : ''}
-                        </p>
+              <div className="space-y-4">
+                {(
+                  [
+                    ['Needs', needs],
+                    ['Wants', wants],
+                  ] as const
+                ).map(([label, items]) =>
+                  items.length === 0 ? null : (
+                    <div key={label}>
+                      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                        {label} <span className="font-normal normal-case">({items.length})</span>
+                      </p>
+                      <div className="space-y-1.5">
+                        {items.map((w) => (
+                          <WishlistRow
+                            key={w.id}
+                            item={w}
+                            defaultCurrency={defaultCurrency}
+                            onStatusChange={(status) => setWishlistStatus(w.id, status)}
+                            onEdit={() => setEditingWishlistItem(w)}
+                            onRemove={() => removeWishlistItem(w.id)}
+                          />
+                        ))}
                       </div>
-                      <Badge tone={STATUS_TONE[w.status]}>{w.status}</Badge>
-                      <div className="w-28 shrink-0">
-                        <Select
-                          value={w.status}
-                          onChange={(e) => setWishlistStatus(w.id, e.target.value as WishlistStatus)}
-                          className="h-7 !py-1 !text-xs"
-                        >
-                          <option value="planned">Planned</option>
-                          <option value="done">Done</option>
-                          <option value="cancelled">Cancelled</option>
-                        </Select>
-                      </div>
-                      <button onClick={() => setEditingWishlistItem(w)} className="shrink-0 text-muted hover:text-foreground">
-                        <Pencil size={13} />
-                      </button>
-                      <button onClick={() => removeWishlistItem(w.id)} className="shrink-0 text-muted hover:text-red-500">
-                        <Trash2 size={13} />
-                      </button>
                     </div>
-                  );
-                })}
+                  )
+                )}
               </div>
             )}
           </CardContent>
@@ -195,6 +184,55 @@ export function MoneyScreen() {
       {editingWishlistItem && (
         <EditWishlistDialog item={editingWishlistItem} onClose={() => setEditingWishlistItem(null)} />
       )}
+    </div>
+  );
+}
+
+/** One wishlist item row — extracted since it's now rendered under both the Needs and Wants
+ * subsections rather than one flat list. */
+function WishlistRow({
+  item: w,
+  defaultCurrency,
+  onStatusChange,
+  onEdit,
+  onRemove,
+}: {
+  item: WishlistItem;
+  defaultCurrency: string;
+  onStatusChange: (status: WishlistStatus) => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const { label, icon: Icon } = CATEGORY_META[w.category];
+  return (
+    <div
+      className={clsx('flex items-center gap-3 rounded-lg bg-background px-3 py-2.5', w.status !== 'planned' && 'opacity-60')}
+    >
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accentMoney/10 text-accentMoney">
+        <Icon size={15} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={clsx('truncate text-sm font-medium', w.status === 'done' && 'line-through')}>{w.title}</p>
+        <p className="truncate text-xs text-muted">
+          {label}
+          {w.estimatedCost != null ? ` · ${formatCurrency(w.estimatedCost, defaultCurrency)}` : ''}
+          {w.notes ? ` · ${w.notes}` : ''}
+        </p>
+      </div>
+      <Badge tone={STATUS_TONE[w.status]}>{w.status}</Badge>
+      <div className="w-28 shrink-0">
+        <Select value={w.status} onChange={(e) => onStatusChange(e.target.value as WishlistStatus)} className="h-7 !py-1 !text-xs">
+          <option value="planned">Planned</option>
+          <option value="done">Done</option>
+          <option value="cancelled">Cancelled</option>
+        </Select>
+      </div>
+      <button onClick={onEdit} className="shrink-0 text-muted hover:text-foreground">
+        <Pencil size={13} />
+      </button>
+      <button onClick={onRemove} className="shrink-0 text-muted hover:text-red-500">
+        <Trash2 size={13} />
+      </button>
     </div>
   );
 }
@@ -258,10 +296,31 @@ function NewEntryDialog({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
+function NeedWantToggle({ value, onChange }: { value: WishlistPriority; onChange: (p: WishlistPriority) => void }) {
+  return (
+    <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+      {(['need', 'want'] as WishlistPriority[]).map((p) => (
+        <button
+          key={p}
+          type="button"
+          onClick={() => onChange(p)}
+          className={clsx(
+            'flex-1 rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-colors',
+            value === p ? 'bg-surface text-accentMoney shadow-sm' : 'text-muted hover:text-foreground'
+          )}
+        >
+          {p}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function NewWishlistDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { addWishlistItem } = useMoneyStore();
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<WishlistCategory>('purchase');
+  const [priority, setPriority] = useState<WishlistPriority>('want');
   const [estimatedCost, setEstimatedCost] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -270,6 +329,7 @@ function NewWishlistDialog({ open, onClose }: { open: boolean; onClose: () => vo
     await addWishlistItem({
       title: title.trim(),
       category,
+      priority,
       estimatedCost: estimatedCost ? Number(estimatedCost) : null,
       notes: notes.trim() || null,
     });
@@ -284,6 +344,9 @@ function NewWishlistDialog({ open, onClose }: { open: boolean; onClose: () => vo
       <div className="space-y-3">
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. New laptop, Japan trip" autoFocus />
+        </Field>
+        <Field label="Need or want?">
+          <NeedWantToggle value={priority} onChange={setPriority} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Category">
@@ -323,6 +386,7 @@ function EditWishlistDialog({ item, onClose }: { item: WishlistItem; onClose: ()
   const { editWishlistItem } = useMoneyStore();
   const [title, setTitle] = useState(item.title);
   const [category, setCategory] = useState<WishlistCategory>(item.category);
+  const [priority, setPriority] = useState<WishlistPriority>(item.priority);
   const [estimatedCost, setEstimatedCost] = useState(item.estimatedCost != null ? String(item.estimatedCost) : '');
   const [notes, setNotes] = useState(item.notes ?? '');
 
@@ -331,6 +395,7 @@ function EditWishlistDialog({ item, onClose }: { item: WishlistItem; onClose: ()
     await editWishlistItem(item.id, {
       title: title.trim(),
       category,
+      priority,
       estimatedCost: estimatedCost ? Number(estimatedCost) : null,
       notes: notes.trim() || null,
     });
@@ -342,6 +407,9 @@ function EditWishlistDialog({ item, onClose }: { item: WishlistItem; onClose: ()
       <div className="space-y-3">
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Need or want?">
+          <NeedWantToggle value={priority} onChange={setPriority} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Category">

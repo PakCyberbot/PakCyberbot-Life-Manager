@@ -137,6 +137,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'other',
+    priority TEXT NOT NULL DEFAULT 'want',
     estimatedCost REAL,
     notes TEXT,
     status TEXT NOT NULL DEFAULT 'planned',
