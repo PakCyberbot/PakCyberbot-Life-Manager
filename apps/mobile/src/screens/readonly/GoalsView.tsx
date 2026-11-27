@@ -228,9 +228,6 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
                         <button onClick={() => unpinFromAssignedWatchlist(t.id)} title="Unpin" className="shrink-0 text-muted active:text-foreground">
                           <PinOff size={15} />
                         </button>
-                        <button onClick={() => removeTask(t.id)} title="Delete" className="shrink-0 text-muted active:text-red-500">
-                          <Trash2 size={15} />
-                        </button>
                       </>
                     )}
                   </div>

@@ -388,9 +388,6 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
                     >
                       <PinOff size={13} />
                     </button>
-                    <button onClick={() => removeTask(t.id)} title="Delete task" className="shrink-0 text-muted hover:text-red-500">
-                      <Trash2 size={13} />
-                    </button>
                   </div>
                   {links.length > 0 && (
                     <div className="ml-[7.75rem] mt-1.5 flex flex-wrap gap-1.5">
