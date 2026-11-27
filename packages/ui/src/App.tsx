@@ -48,7 +48,7 @@ export function App() {
         {screen === 'dashboard' && <DashboardScreen onNavigate={setScreen} />}
         {screen === 'goals' && <GoalsScreen onNavigate={setScreen} />}
         {screen === 'calendar' && <CalendarScreen />}
-        {screen === 'timeTable' && <TimeTableScreen />}
+        {screen === 'timeTable' && <TimeTableScreen onNavigate={setScreen} />}
         {screen === 'money' && <MoneyScreen />}
         {screen === 'library' && <LibraryScreen />}
         {screen === 'news' && <NewsScreen />}

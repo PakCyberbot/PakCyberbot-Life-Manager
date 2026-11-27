@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Copy, LayoutList, Pencil, Plus, Repeat2, Sunrise, Sunset, Trash2, Watch } from 'lucide-react';
-import { useSettingsStore, useTimeTableStore } from '@life-manager/core';
+import { useTaskSlotLinksStore, useTasksStore, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
 import { DAY_NAMES, DEFAULT_TIME_TABLE_ID, formatMinutes, minutesBetween, type TimeSlot, type TimeTable } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -10,6 +10,7 @@ import { ProgressBar } from '../components/ui/ProgressBar';
 import { EmptyState } from '../components/ui/EmptyState';
 import { TimeTableClock } from '../components/timetable/ClockView';
 import { LiveRotatingClock } from '../components/timetable/LiveRotatingClock';
+import type { ScreenId } from '../navigation';
 import clsx from 'clsx';
 
 const SLOT_COLORS: { value: string; className: string }[] = [
@@ -26,7 +27,7 @@ function colorClass(color: string) {
 
 type View = 'list' | 'clock';
 
-export function TimeTableScreen() {
+export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void }) {
   const {
     tables,
     activeTableId,
@@ -46,6 +47,13 @@ export function TimeTableScreen() {
     loaded,
   } = useTimeTableStore();
   const { clockStyle, clockTimeFormat, loaded: settingsLoaded, load: loadSettings } = useSettingsStore();
+  const { tasks, loaded: tasksLoaded, fetchTasks } = useTasksStore();
+  const { links: taskSlotLinks, loaded: taskSlotLinksLoaded, fetchLinks: fetchTaskSlotLinks } = useTaskSlotLinksStore();
+
+  useEffect(() => {
+    if (!tasksLoaded) fetchTasks();
+    if (!taskSlotLinksLoaded) fetchTaskSlotLinks();
+  }, [tasksLoaded, fetchTasks, taskSlotLinksLoaded, fetchTaskSlotLinks]);
   const [dayOfWeek, setDayOfWeek] = useState(() => new Date().getDay());
   const [view, setView] = useState<View>('clock');
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
@@ -194,27 +202,56 @@ export function TimeTableScreen() {
             )
           ) : (
             <div className="space-y-1.5">
-              {daySlots.map((slot) => (
-                <div key={slot.id} className="flex items-center gap-3 rounded-lg bg-background px-3 py-2.5">
-                  <span className={clsx('h-2.5 w-2.5 shrink-0 rounded-full', colorClass(slot.color))} />
-                  <span className="w-28 shrink-0 text-xs text-muted">
-                    {slot.startTime}–{slot.endTime}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{slot.label}</p>
-                    {slot.notes && <p className="truncate text-xs text-muted">{slot.notes}</p>}
+              {daySlots.map((slot) => {
+                const linkedTasks = taskSlotLinks
+                  .filter((l) => l.slotId === slot.id)
+                  .map((l) => tasks.find((t) => t.id === l.taskId))
+                  .filter((t): t is NonNullable<typeof t> => !!t);
+                return (
+                  <div key={slot.id} className="rounded-lg bg-background px-3 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <span className={clsx('h-2.5 w-2.5 shrink-0 rounded-full', colorClass(slot.color))} />
+                      <span className="w-28 shrink-0 text-xs text-muted">
+                        {slot.startTime}–{slot.endTime}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{slot.label}</p>
+                        {slot.notes && <p className="truncate text-xs text-muted">{slot.notes}</p>}
+                      </div>
+                      <button onClick={() => setCloningSlot(slot)} title="Clone to other days" className="shrink-0 text-muted hover:text-foreground">
+                        <Copy size={13} />
+                      </button>
+                      <button onClick={() => setEditingSlot(slot)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
+                        <Pencil size={13} />
+                      </button>
+                      <button onClick={() => removeSlot(slot.id)} className="shrink-0 text-muted hover:text-red-500">
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                    {linkedTasks.length > 0 && (
+                      <div className="ml-[3.25rem] mt-1.5 flex flex-wrap gap-1.5">
+                        {linkedTasks.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => {
+                              if (!t.linkedGoalId) return;
+                              useUiFocusStore.getState().setGoalFocus(t.linkedGoalId);
+                              onNavigate('goals');
+                            }}
+                            title="Open this task's goal"
+                            className={clsx(
+                              'rounded-full bg-surface px-2 py-0.5 text-[11px] hover:text-accentGoals hover:underline',
+                              t.status === 'done' ? 'text-muted line-through' : 'text-foreground'
+                            )}
+                          >
+                            {t.title}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <button onClick={() => setCloningSlot(slot)} title="Clone to other days" className="shrink-0 text-muted hover:text-foreground">
-                    <Copy size={13} />
-                  </button>
-                  <button onClick={() => setEditingSlot(slot)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
-                    <Pencil size={13} />
-                  </button>
-                  <button onClick={() => removeSlot(slot.id)} className="shrink-0 text-muted hover:text-red-500">
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

@@ -68,6 +68,19 @@ export interface Task extends BaseRow {
   linkHostname?: string | null;
   /** For linkType 'book'/'video': the linked Book/Video's id — jump to it in Library. */
   linkTargetId?: ID | null;
+  /** 1 once pinned to the Goals screen's "Assigned Tasks" watchlist — a curated shortlist of
+   * goal/milestone tasks (never quick tasks, which have no goal to begin with), separate from
+   * simply having a linkedGoalId. Only meaningful alongside a non-null linkedGoalId. See
+   * TaskSlotLink below for how a watchlisted task can also show up on a Time Table slot. */
+  assignedWatchlist: number;
+}
+
+/** Links one Task (expected to be on the Assigned Tasks watchlist, though not enforced) to one
+ * TimeSlot, so the task shows up on that slot in Time Table — many-to-many: a task can link to
+ * several slots (e.g. Monday AND Tuesday, even across different named routines). */
+export interface TaskSlotLink extends BaseRow {
+  taskId: ID;
+  slotId: ID;
 }
 
 // ---------------------------------------------------------------------------

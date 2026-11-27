@@ -221,6 +221,7 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
   await ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
   await ensureColumn('newsItems', 'category', 'TEXT');
   await ensureColumn('wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'");
+  await ensureColumn('tasks', 'assignedWatchlist', 'INTEGER NOT NULL DEFAULT 0');
 
   async function tableIsEmpty(table: string): Promise<boolean> {
     const result = await db.query(`SELECT COUNT(*) as count FROM ${table}`);

@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useGoalsStore, useMilestonesStore, useTasksStore, useBooksStore, useVideosStore, useUiFocusStore } from '@life-manager/core';
-import { formatDate, type Goal, type Milestone, type Task, type TaskLinkType, type TaskPriority } from '@life-manager/shared';
+import {
+  useGoalsStore,
+  useMilestonesStore,
+  useTaskSlotLinksStore,
+  useTasksStore,
+  useTimeTableStore,
+  useBooksStore,
+  useVideosStore,
+  useUiFocusStore,
+} from '@life-manager/core';
+import { DAY_NAMES, formatDate, type Goal, type Milestone, type Task, type TaskLinkType, type TaskPriority, type TimeSlot } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle, Badge, ProgressBar, EmptyState, Button, Dialog, Field, Input, Select, Textarea } from '@life-manager/ui';
-import { ListTodo, Pencil, Plus, Target, Trash2 } from 'lucide-react';
+import { CalendarClock, ListTodo, Pencil, Pin, PinOff, Plus, Search, Target, Trash2, X } from 'lucide-react';
+import clsx from 'clsx';
 import { SectionHeader } from '../../components/SectionHeader';
 import { TaskRow } from '../../components/TaskRow';
 import type { MobileScreenId } from '../../navigation';
@@ -18,17 +28,32 @@ import { useBackHandler } from '../../native/backButtonStack';
 // out the list within this same screen.
 export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => void }) {
   const { goals, fetchGoals, loaded } = useGoalsStore();
-  const { tasks, fetchTasks, loaded: tasksLoaded, addTask, updateTask, removeTask } = useTasksStore();
+  const {
+    tasks,
+    fetchTasks,
+    loaded: tasksLoaded,
+    addTask,
+    updateTask,
+    removeTask,
+    pinToAssignedWatchlist,
+    unpinFromAssignedWatchlist,
+  } = useTasksStore();
   const { byGoalId: milestonesByGoalId, fetchForGoal } = useMilestonesStore();
+  const { links: taskSlotLinks, loaded: taskSlotLinksLoaded, fetchLinks: fetchTaskSlotLinks, unlinkTaskFromSlot } = useTaskSlotLinksStore();
+  const { tables: ttTables, slots: ttSlots, loaded: ttLoaded, fetchAll: fetchTimeTable } = useTimeTableStore();
   const [selectedGoal, setSelectedGoal] = useState<Goal | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [assignedPickerOpen, setAssignedPickerOpen] = useState(false);
+  const [linkingTask, setLinkingTask] = useState<Task | null>(null);
 
   useEffect(() => {
     if (!loaded) fetchGoals();
     if (!tasksLoaded) fetchTasks();
-  }, [loaded, fetchGoals, tasksLoaded, fetchTasks]);
+    if (!taskSlotLinksLoaded) fetchTaskSlotLinks();
+    if (!ttLoaded) fetchTimeTable();
+  }, [loaded, fetchGoals, tasksLoaded, fetchTasks, taskSlotLinksLoaded, fetchTaskSlotLinks, ttLoaded, fetchTimeTable]);
 
   // Claims the hardware/gesture back button while a goal's detail view is showing, dismissing it
   // back to the list — otherwise it fell through to Android's default (exit/minimize the app),
@@ -59,6 +84,7 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
   }, [goalFocus, loaded, goals, clearGoalFocus]);
 
   const quickTasks = useMemo(() => tasks.filter((t) => !t.linkedGoalId), [tasks]);
+  const assignedWatchlistTasks = useMemo(() => tasks.filter((t) => t.assignedWatchlist === 1), [tasks]);
 
   if (selectedGoal) {
     const goal = goals.find((g) => g.id === selectedGoal.id) ?? selectedGoal;
@@ -152,9 +178,114 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
         )}
       </div>
 
+      <div className="mt-6 border-t border-border pt-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Pin size={15} className="text-accentGoals" /> Assigned Tasks
+          </h2>
+          {editMode && (
+            <Button size="sm" variant="outline" onClick={() => setAssignedPickerOpen(true)}>
+              <Plus size={13} /> Add
+            </Button>
+          )}
+        </div>
+        {assignedWatchlistTasks.length === 0 ? (
+          <p className="rounded-lg bg-surface px-3 py-2.5 text-xs text-muted">Nothing pinned yet.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {assignedWatchlistTasks.map((t) => {
+              const goal = t.linkedGoalId ? goals.find((g) => g.id === t.linkedGoalId) : undefined;
+              const milestone =
+                goal && t.linkedMilestoneId ? (milestonesByGoalId[goal.id] ?? []).find((m) => m.id === t.linkedMilestoneId) : undefined;
+              const links = taskSlotLinks.filter((l) => l.taskId === t.id);
+              return (
+                <Card key={t.id} className="p-3">
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={t.status === 'done'}
+                      onChange={(e) => updateTask(t.id, { status: e.target.checked ? 'done' : 'todo' })}
+                      className="h-4 w-4 shrink-0 rounded border-border text-accentGoals"
+                    />
+                    <div
+                      className="min-w-0 flex-1"
+                      onClick={goal ? () => setSelectedGoal(goal) : undefined}
+                      role={goal ? 'button' : undefined}
+                    >
+                      <p className={clsx('truncate text-sm font-medium', goal && 'text-accentGoals', t.status === 'done' && 'text-muted line-through')}>
+                        {t.title}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {goal ? goal.title : 'Unknown goal'}
+                        {milestone ? ` › ${milestone.title}` : ''}
+                      </p>
+                    </div>
+                    {editMode && (
+                      <>
+                        <button onClick={() => setLinkingTask(t)} title="Link to Time Table" className="shrink-0 text-muted active:text-foreground">
+                          <CalendarClock size={15} />
+                        </button>
+                        <button onClick={() => unpinFromAssignedWatchlist(t.id)} title="Unpin" className="shrink-0 text-muted active:text-foreground">
+                          <PinOff size={15} />
+                        </button>
+                        <button onClick={() => removeTask(t.id)} title="Delete" className="shrink-0 text-muted active:text-red-500">
+                          <Trash2 size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {links.length > 0 && (
+                    <div className="ml-6 mt-1.5 flex flex-wrap gap-1.5">
+                      {links.map((link) => {
+                        const slot = ttSlots.find((s) => s.id === link.slotId);
+                        if (!slot) return null;
+                        const table = ttTables.find((tb) => tb.id === slot.tableId);
+                        return (
+                          <span key={link.id} className="inline-flex items-center gap-1 rounded-full bg-background px-2 py-0.5 text-[11px] text-muted">
+                            {DAY_NAMES[slot.dayOfWeek].slice(0, 3)} {slot.startTime} · {slot.label}
+                            {table ? ` (${table.name})` : ''}
+                            {editMode && (
+                              <button onClick={() => unlinkTaskFromSlot(link.id)} title="Remove">
+                                <X size={11} />
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       <QuickTaskDialog open={taskDialogOpen} onClose={() => setTaskDialogOpen(false)} onCreate={addTask} />
       {editingTask && (
         <QuickTaskDialog open onClose={() => setEditingTask(null)} task={editingTask} onCreate={addTask} onUpdate={updateTask} />
+      )}
+
+      <AssignedTaskPickerDialog
+        open={assignedPickerOpen}
+        onClose={() => setAssignedPickerOpen(false)}
+        tasks={tasks.filter((t) => !!t.linkedGoalId && t.assignedWatchlist !== 1)}
+        goals={goals}
+        milestonesByGoalId={milestonesByGoalId}
+        onPick={pinToAssignedWatchlist}
+      />
+
+      {linkingTask && (
+        <LinkTaskToSlotDialog
+          open
+          onClose={() => setLinkingTask(null)}
+          tables={ttTables}
+          slots={ttSlots}
+          existingSlotIds={new Set(taskSlotLinks.filter((l) => l.taskId === linkingTask.id).map((l) => l.slotId))}
+          onLink={async (slotId) => {
+            await useTaskSlotLinksStore.getState().linkTaskToSlot(linkingTask.id, slotId);
+          }}
+        />
       )}
     </div>
   );
@@ -390,6 +521,159 @@ function QuickTaskDialog({
           </Button>
           <Button onClick={submit} disabled={(!title.trim() && !canSubmitWithoutTitle) || submitting}>
             {submitting ? 'Saving…' : isEditing ? 'Save changes' : 'Add task'}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Mobile's version of desktop's Assigned Tasks picker — a search box over every task that
+ * already belongs to a goal or milestone and isn't already pinned. */
+function AssignedTaskPickerDialog({
+  open,
+  onClose,
+  tasks,
+  goals,
+  milestonesByGoalId,
+  onPick,
+}: {
+  open: boolean;
+  onClose: () => void;
+  tasks: Task[];
+  goals: Goal[];
+  milestonesByGoalId: Record<string, Milestone[]>;
+  onPick: (taskId: string) => Promise<void>;
+}) {
+  const [query, setQuery] = useState('');
+
+  const labelFor = (t: Task) => {
+    const goalTitle = goals.find((g) => g.id === t.linkedGoalId)?.title ?? 'Unknown goal';
+    if (!t.linkedMilestoneId || !t.linkedGoalId) return goalTitle;
+    const milestoneTitle = (milestonesByGoalId[t.linkedGoalId] ?? []).find((m) => m.id === t.linkedMilestoneId)?.title;
+    return milestoneTitle ? `${goalTitle} › ${milestoneTitle}` : goalTitle;
+  };
+
+  const q = query.trim().toLowerCase();
+  const results = q ? tasks.filter((t) => t.title.toLowerCase().includes(q) || labelFor(t).toLowerCase().includes(q)) : tasks;
+
+  const pick = async (taskId: string) => {
+    await onPick(taskId);
+    setQuery('');
+    onClose();
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Pin a task">
+      <div className="space-y-3">
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks…" className="pl-8" autoFocus />
+        </div>
+        <div className="max-h-80 space-y-1.5 overflow-y-auto">
+          {tasks.length === 0 ? (
+            <p className="text-xs text-muted">Every goal/milestone task is already pinned.</p>
+          ) : results.length === 0 ? (
+            <p className="text-xs text-muted">No matches.</p>
+          ) : (
+            results.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => pick(t.id)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg bg-background px-3 py-2 text-left text-sm active:bg-border"
+              >
+                <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                <span className="shrink-0 text-xs text-muted">{labelFor(t)}</span>
+              </button>
+            ))
+          )}
+        </div>
+        <div className="flex justify-end pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Mobile's version of desktop's Link-to-slot dialog — routine, then day, then slot. */
+function LinkTaskToSlotDialog({
+  open,
+  onClose,
+  tables,
+  slots,
+  existingSlotIds,
+  onLink,
+}: {
+  open: boolean;
+  onClose: () => void;
+  tables: { id: string; name: string }[];
+  slots: TimeSlot[];
+  existingSlotIds: Set<string>;
+  onLink: (slotId: string) => Promise<void>;
+}) {
+  const [tableId, setTableId] = useState(tables[0]?.id ?? '');
+  const [dayOfWeek, setDayOfWeek] = useState(() => new Date().getDay());
+
+  const daySlots = slots.filter((s) => s.tableId === tableId && s.dayOfWeek === dayOfWeek).sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+  const link = async (slotId: string) => {
+    await onLink(slotId);
+    onClose();
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Link to a Time Table slot">
+      <div className="space-y-3">
+        <Field label="Routine">
+          <Select value={tableId} onChange={(e) => setTableId(e.target.value)}>
+            {tables.map((tb) => (
+              <option key={tb.id} value={tb.id}>
+                {tb.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Day">
+          <Select value={dayOfWeek} onChange={(e) => setDayOfWeek(Number(e.target.value))}>
+            {DAY_NAMES.map((name, i) => (
+              <option key={name} value={i}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="max-h-72 space-y-1.5 overflow-y-auto">
+          {daySlots.length === 0 ? (
+            <p className="text-xs text-muted">No slots on this day for this routine.</p>
+          ) : (
+            daySlots.map((slot) => {
+              const already = existingSlotIds.has(slot.id);
+              return (
+                <button
+                  key={slot.id}
+                  disabled={already}
+                  onClick={() => link(slot.id)}
+                  className={clsx(
+                    'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm',
+                    already ? 'bg-background text-muted' : 'bg-background active:bg-border'
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">{slot.label}</span>
+                  <span className="shrink-0 text-xs text-muted">
+                    {slot.startTime}–{slot.endTime}
+                    {already ? ' · linked' : ''}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+        <div className="flex justify-end pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
           </Button>
         </div>
       </div>

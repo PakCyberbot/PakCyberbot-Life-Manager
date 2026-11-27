@@ -8,6 +8,9 @@ import { useVideosStore } from './useVideosStore';
 // async function body, never at module-eval time. See useMilestonesStore's syncGoalProgressForGoal
 // doc comment for the full reasoning.
 import { syncGoalProgressForGoal, useMilestonesStore } from './useMilestonesStore';
+// Same cross-store cleanup pattern as useMilestonesStore above — only ever called via getState()
+// from inside an async function body, never at module-eval time.
+import { useTaskSlotLinksStore } from './useTaskSlotLinksStore';
 
 // Tasks are primarily created inside a Goal's detail view, but a task can also
 // exist with no goal at all — a "quick task" (see GoalsScreen's Quick Tasks
@@ -74,6 +77,9 @@ interface TasksState {
   /** Files an existing task (quick task, or one under a different goal/milestone) into a goal and,
    * optionally, one specific milestone within it — pass `linkedMilestoneId: null` for goal-level. */
   assignTask: (id: string, target: { linkedGoalId: string | null; linkedMilestoneId?: string | null }) => Promise<void>;
+  /** Pins/unpins a goal/milestone task to the Goals screen's "Assigned Tasks" watchlist. */
+  pinToAssignedWatchlist: (id: string) => Promise<void>;
+  unpinFromAssignedWatchlist: (id: string) => Promise<void>;
 }
 
 export const useTasksStore = create<TasksState>((set, get) => ({
@@ -101,6 +107,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       linkPath: input.linkPath ?? null,
       linkHostname: input.linkHostname ?? null,
       linkTargetId: input.linkTargetId ?? null,
+      assignedWatchlist: 0,
       createdAt: nowIso(),
       updatedAt: nowIso(),
       deletedAt: null,
@@ -144,10 +151,23 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     if (removed) {
       await clearStaleLibraryBadge(removed.linkType, removed.linkTargetId, null, null, remaining);
       await syncMilestoneProgressIfNeeded(removed.linkedGoalId, removed.linkedMilestoneId);
+      await useTaskSlotLinksStore.getState().removeLinksForTask(id);
     }
   },
 
   async assignTask(id, target) {
     await get().updateTask(id, { linkedGoalId: target.linkedGoalId, linkedMilestoneId: target.linkedMilestoneId ?? null });
+  },
+
+  async pinToAssignedWatchlist(id) {
+    await get().updateTask(id, { assignedWatchlist: 1 });
+  },
+
+  async unpinFromAssignedWatchlist(id) {
+    await get().updateTask(id, { assignedWatchlist: 0 });
+    // Unpinning drops it from the watchlist entirely, so any Time Table slot links it had no
+    // longer make sense to keep around — they'd otherwise linger invisibly (no watchlist row left
+    // to manage them from) until the task was deleted outright.
+    await useTaskSlotLinksStore.getState().removeLinksForTask(id);
   },
 }));

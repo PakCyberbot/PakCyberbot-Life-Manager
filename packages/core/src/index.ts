@@ -16,6 +16,7 @@ export * from './stores/useEarningWaysStore';
 export * from './stores/useJobsStore';
 export * from './stores/useFileManagerStore';
 export * from './stores/useTimeTableStore';
+export * from './stores/useTaskSlotLinksStore';
 export * from './stores/useHealthStore';
 export * from './stores/useMindMapsStore';
 export * from './stores/useUiFocusStore';

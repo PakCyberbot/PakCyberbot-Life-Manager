@@ -52,6 +52,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     linkPath TEXT,
     linkHostname TEXT,
     linkTargetId TEXT,
+    assignedWatchlist INTEGER NOT NULL DEFAULT 0,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -422,6 +423,19 @@ export const SCHEMA_STATEMENTS: string[] = [
     label TEXT NOT NULL,
     notes TEXT,
     color TEXT NOT NULL DEFAULT 'blue',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  // Links a Goals/Milestone task (one on the Assigned Tasks watchlist — see Task.assignedWatchlist)
+  // to a specific Time Table slot, so it shows up on that slot and "what do I need to do right now"
+  // is visible from Time Table itself. Many-to-many by design: the same task can link to several
+  // slots (e.g. a Monday AND a Tuesday occurrence, even across different named routines), and a
+  // slot could in principle have more than one linked task.
+  `CREATE TABLE IF NOT EXISTS taskSlotLinks (
+    id TEXT PRIMARY KEY,
+    taskId TEXT NOT NULL,
+    slotId TEXT NOT NULL,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT

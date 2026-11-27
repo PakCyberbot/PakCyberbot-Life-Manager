@@ -8,7 +8,10 @@ import {
   useNewsStore,
   useQuotesStore,
   useSettingsStore,
+  useTaskSlotLinksStore,
+  useTasksStore,
   useTimeTableStore,
+  useUiFocusStore,
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
@@ -54,6 +57,8 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     load: loadSettings,
   } = useSettingsStore();
   const { schedules, slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
+  const { tasks, loaded: tasksLoaded, fetchTasks } = useTasksStore();
+  const { links: taskSlotLinks, loaded: taskSlotLinksLoaded, fetchLinks: fetchTaskSlotLinks } = useTaskSlotLinksStore();
   const {
     categories: newsCategories,
     itemsByCategory,
@@ -72,6 +77,8 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     if (!quotesLoaded) fetchQuotes();
     if (!settingsLoaded) loadSettings();
     if (!timeTableLoaded) fetchTimeTable();
+    if (!tasksLoaded) fetchTasks();
+    if (!taskSlotLinksLoaded) fetchTaskSlotLinks();
     if (!newsLoaded) fetchNewsCategories();
     setQuoteIndex(Math.floor(Math.random() * 1000));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -265,17 +272,45 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
             )
           ) : (
             <div className="space-y-1.5">
-              {todaySlots.map((slot) => (
-                <div key={slot.id} className="flex items-center gap-3 rounded-xl bg-background px-3 py-2">
-                  <span className="w-20 shrink-0 text-xs text-muted">
-                    {slot.startTime}–{slot.endTime}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{slot.label}</p>
-                    {slot.notes && <p className="truncate text-xs text-muted">{slot.notes}</p>}
+              {todaySlots.map((slot) => {
+                const linkedTasks = taskSlotLinks
+                  .filter((l) => l.slotId === slot.id)
+                  .map((l) => tasks.find((t) => t.id === l.taskId))
+                  .filter((t): t is NonNullable<typeof t> => !!t);
+                return (
+                  <div key={slot.id} className="rounded-xl bg-background px-3 py-2">
+                    <div className="flex items-center gap-3">
+                      <span className="w-20 shrink-0 text-xs text-muted">
+                        {slot.startTime}–{slot.endTime}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{slot.label}</p>
+                        {slot.notes && <p className="truncate text-xs text-muted">{slot.notes}</p>}
+                      </div>
+                    </div>
+                    {linkedTasks.length > 0 && (
+                      <div className="ml-[5.75rem] mt-1.5 flex flex-wrap gap-1.5">
+                        {linkedTasks.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => {
+                              if (!t.linkedGoalId) return;
+                              useUiFocusStore.getState().setGoalFocus(t.linkedGoalId);
+                              onNavigate('goals');
+                            }}
+                            className={clsx(
+                              'rounded-full bg-surface px-2 py-0.5 text-[11px]',
+                              t.status === 'done' ? 'text-muted line-through' : 'text-accentGoals'
+                            )}
+                          >
+                            {t.title}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

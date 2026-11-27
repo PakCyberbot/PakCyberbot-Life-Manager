@@ -202,6 +202,9 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
   // DEFAULT 'want' backfills every pre-existing wishlist item automatically — same trick as
   // webLinks.readLength above.
   ensureColumn('wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'");
+  // Whether a goal/milestone task is pinned to the Goals screen's "Assigned Tasks" watchlist (see
+  // taskSlotLinks above) — DEFAULT 0 means no pre-existing task suddenly appears pinned.
+  ensureColumn('tasks', 'assignedWatchlist', 'INTEGER NOT NULL DEFAULT 0');
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
