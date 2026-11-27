@@ -522,6 +522,33 @@ app.whenReady().then(async () => {
     }, 3000);
   }
 
+  // Real bug found live: a quick single edit (e.g. adding one web link) followed by closing the
+  // app well within the 3s debounce above left the scheduled push silently dropped — the
+  // setTimeout above never fires once the process exits, and nothing else ever retries it (the
+  // next launch's own pullIfNewer correctly sees nothing newer on Drive, since this device's own
+  // change never actually reached it). Flush any pending auto-push on quit rather than losing it:
+  // intercept 'before-quit', cancel the timer, push immediately, THEN let the app actually exit.
+  // A second, separate 'before-quit' listener (not a replacement for the existing module-level one
+  // that flushes the store to disk) — Electron fires every registered listener, and this one is
+  // added after that one, so the DB file on disk is already current by the time this reads it.
+  let quitPushInFlight = false;
+  app.on('before-quit', (event) => {
+    if (!autoPushTimer || quitPushInFlight) return;
+    event.preventDefault();
+    quitPushInFlight = true;
+    clearTimeout(autoPushTimer);
+    autoPushTimer = null;
+    let settled = false;
+    const finishQuit = () => {
+      if (settled) return;
+      settled = true;
+      app.quit();
+    };
+    // Safety cap — never let a hung network request block quitting indefinitely.
+    setTimeout(finishQuit, 8000);
+    driveSync.push(dbPath).finally(finishQuit);
+  });
+
   ipcMain.handle('db:list', (_e, table: string, where?: Record<string, unknown>) => store!.list(table, where));
   ipcMain.handle('db:get', (_e, table: string, id: string) => store!.get(table, id));
   ipcMain.handle('db:create', async (_e, table: string, row: Record<string, unknown>) => {

@@ -14,6 +14,7 @@
 // LifeManagerApi shape is still implemented so the type contract stays
 // honest rather than silently narrowed.
 
+import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Device } from '@capacitor/device';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -544,6 +545,23 @@ export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
       });
     });
   };
+
+  // Real bug found live: a quick single edit (e.g. adding one web link) followed by backgrounding
+  // or closing the app well within the 3s debounce above left the scheduled push silently dropped
+  // — Android can suspend or kill the WebView process shortly after it's backgrounded, with no
+  // guarantee the pending setTimeout above ever gets to fire. Unlike desktop (which has a real
+  // 'before-quit' event to intercept), mobile has no reliable "about to fully exit" signal — but
+  // '@capacitor/app's 'pause' event fires reliably the moment the app leaves the foreground
+  // (Home button, app switcher, screen lock), which is the earliest and most reliable point to
+  // flush. Best-effort: if the OS kills the process before this fetch completes, the next
+  // successful mutation's auto-push (or a manual Push from Settings) still retries naturally —
+  // same fallback as every other auto-push failure.
+  CapacitorApp.addListener('pause', () => {
+    if (!autoPushTimer) return;
+    clearTimeout(autoPushTimer);
+    autoPushTimer = null;
+    driveSync.push().catch(() => {});
+  });
 
   return {
     db: buildDb(store, scheduleAutoPush),
