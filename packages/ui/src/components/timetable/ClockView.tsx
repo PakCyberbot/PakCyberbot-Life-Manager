@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DaySchedule, TimeSlot } from '@life-manager/shared';
 import clsx from 'clsx';
 
@@ -17,18 +17,18 @@ const RING_RADIUS = 78;
 const RING_WIDTH = 16;
 const CENTER = CLOCK_SIZE / 2;
 
-function toDecimalHours(hhmm: string): number {
+export function toDecimalHours(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
   return h + m / 60;
 }
 
-function polarToCartesian(radius: number, angleDeg: number) {
+export function polarToCartesian(radius: number, angleDeg: number) {
   const angleRad = ((angleDeg - 90) * Math.PI) / 180;
   return { x: CENTER + radius * Math.cos(angleRad), y: CENTER + radius * Math.sin(angleRad) };
 }
 
 /** SVG path for a clockwise ring arc from startAngle to endAngle (degrees, 0 = 12 o'clock). */
-function describeArc(radius: number, startAngle: number, endAngle: number): string {
+export function describeArc(radius: number, startAngle: number, endAngle: number): string {
   if (endAngle <= startAngle) return '';
   // A full 360° arc needs splitting — start === end confuses the arc flag math otherwise.
   if (endAngle - startAngle >= 359.99) {
@@ -41,7 +41,7 @@ function describeArc(radius: number, startAngle: number, endAngle: number): stri
   return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${end.x} ${end.y}`;
 }
 
-interface ClockSegment {
+export interface ClockSegment {
   clock: 'am' | 'pm';
   startAngle: number;
   endAngle: number;
@@ -49,7 +49,7 @@ interface ClockSegment {
 
 /** Splits a [startDec, endDecRaw) 24h-decimal range (endDecRaw may exceed 24 for an overnight wrap)
  * into per-clock-face angle segments — a range can span the AM face, the PM face, or both. */
-function splitIntoClockSegments(startDec: number, endDecRaw: number): ClockSegment[] {
+export function splitIntoClockSegments(startDec: number, endDecRaw: number): ClockSegment[] {
   const bounds: [number, number, 'am' | 'pm'][] = [
     [0, 12, 'am'],
     [12, 24, 'pm'],
@@ -112,6 +112,34 @@ export function TimeTableClock({
   onTaskClick?: (task: LinkedTaskSummary) => void;
 }) {
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
+  // Real bug found in review (never caught by the earlier synthetic-click test, which clicked the
+  // popover's task button directly rather than simulating a real mouse trajectory): hovering an arc
+  // revealed the popover below it, but moving the mouse *down into the popover* to actually click a
+  // task crossed dead space outside both the arc and the popover, firing the arc's onMouseLeave and
+  // hiding the popover before the click could land — the classic "hover dropdown closes before you
+  // can reach it" bug. Fixed with the standard delayed-close pattern: leaving the arc schedules a
+  // close a short delay later rather than closing immediately, and entering the popover itself (or
+  // another arc) cancels that pending close.
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelScheduledClose = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+  const openSlot = (slotId: string) => {
+    cancelScheduledClose();
+    setActiveSlotId(slotId);
+  };
+  const scheduleClose = () => {
+    cancelScheduledClose();
+    closeTimerRef.current = setTimeout(() => setActiveSlotId(null), 250);
+  };
+  const toggleSlot = (slotId: string) => {
+    cancelScheduledClose();
+    setActiveSlotId((current) => (current === slotId ? null : slotId));
+  };
+  useEffect(() => cancelScheduledClose, []);
   const arcs: RingArc[] = [];
 
   if (schedule) {
@@ -143,19 +171,27 @@ export function TimeTableClock({
           arcs={arcs.filter((a) => a.clock === 'am')}
           linkedTasksBySlotId={linkedTasksBySlotId}
           activeSlotId={activeSlotId}
-          onSlotActivate={setActiveSlotId}
+          onHoverStart={openSlot}
+          onHoverEnd={scheduleClose}
+          onToggle={toggleSlot}
         />
         <ClockFace
           title="PM — 12pm to 12am"
           arcs={arcs.filter((a) => a.clock === 'pm')}
           linkedTasksBySlotId={linkedTasksBySlotId}
           activeSlotId={activeSlotId}
-          onSlotActivate={setActiveSlotId}
+          onHoverStart={openSlot}
+          onHoverEnd={scheduleClose}
+          onToggle={toggleSlot}
         />
       </div>
 
       {activeSlot && activeTasks.length > 0 && (
-        <div className="mx-auto max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-center">
+        <div
+          className="mx-auto max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-center"
+          onMouseEnter={cancelScheduledClose}
+          onMouseLeave={scheduleClose}
+        >
           <p className="text-xs text-muted">{activeSlot.label}</p>
           <div className="mt-1 flex flex-wrap justify-center gap-1.5">
             {activeTasks.map((t) => (
@@ -198,13 +234,17 @@ function ClockFace({
   arcs,
   linkedTasksBySlotId,
   activeSlotId,
-  onSlotActivate,
+  onHoverStart,
+  onHoverEnd,
+  onToggle,
 }: {
   title: string;
   arcs: RingArc[];
   linkedTasksBySlotId?: Record<string, LinkedTaskSummary[]>;
   activeSlotId: string | null;
-  onSlotActivate: (slotId: string | null) => void;
+  onHoverStart: (slotId: string) => void;
+  onHoverEnd: () => void;
+  onToggle: (slotId: string) => void;
 }) {
   return (
     <div className="flex flex-col items-center gap-2">
@@ -249,9 +289,9 @@ function ClockFace({
               strokeWidth={isActive ? RING_WIDTH + 4 : RING_WIDTH}
               strokeLinecap="butt"
               style={{ cursor: hasTasks ? 'pointer' : undefined, transition: 'stroke-width 150ms ease' }}
-              onMouseEnter={hasTasks ? () => onSlotActivate(arc.slotId!) : undefined}
-              onMouseLeave={hasTasks ? () => onSlotActivate(null) : undefined}
-              onClick={hasTasks ? () => onSlotActivate(arc.slotId === activeSlotId ? null : arc.slotId!) : undefined}
+              onMouseEnter={hasTasks ? () => onHoverStart(arc.slotId!) : undefined}
+              onMouseLeave={hasTasks ? () => onHoverEnd() : undefined}
+              onClick={hasTasks ? () => onToggle(arc.slotId!) : undefined}
             />
           );
         })}

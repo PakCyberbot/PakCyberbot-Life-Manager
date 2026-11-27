@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { formatMinutes, type DaySchedule, type TimeSlot } from '@life-manager/shared';
 import clsx from 'clsx';
@@ -46,7 +46,7 @@ const HAND_LENGTH = 82;
 // verification script for the harder ring case had.
 const RING_SAMPLES = 240;
 /** Floor of the forward-spotlight fade — see dimOpacityAt below. */
-const PAST_FLOOR_OPACITY = 0.1;
+export const PAST_FLOOR_OPACITY = 0.1;
 const TRANSITION = { transition: 'opacity 300ms ease' };
 
 function polarToCartesian(radius: number, angleDeg: number) {
@@ -54,7 +54,7 @@ function polarToCartesian(radius: number, angleDeg: number) {
   return { x: CENTER + radius * Math.cos(angleRad), y: CENTER + radius * Math.sin(angleRad) };
 }
 
-function toDecimalHours(hhmm: string): number {
+export function toDecimalHours(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
   return h + m / 60;
 }
@@ -71,7 +71,7 @@ function colorValue(color: string): string {
   return `rgb(var(${SLOT_COLOR_VARS[color] ?? '--color-accent-calendar'}))`;
 }
 
-interface DialPosition {
+export interface DialPosition {
   label: number; // 1–12, the number printed on the dial
   angle: number; // degrees, 0 = 12 o'clock, clockwise
   isPM: boolean;
@@ -88,7 +88,7 @@ interface DialPosition {
  * up). `distance` is how far ahead (clockwise, in hours) `p` sits from the hand, wrapping a position
  * that's actually behind the hand around to just under 12 rather than treating it as "already lit."
  * Recomputed every tick (the hand moves continuously), so the whole ramp visibly rotates with it. */
-function dimOpacityAt(p: number, decimalHours: number): number {
+export function dimOpacityAt(p: number, decimalHours: number): number {
   const handP = decimalHours % 12;
   let distance = p - handP;
   if (distance < 0) distance += 12; // p sits behind the hand — wrap to its forward (long way round) distance
@@ -103,13 +103,13 @@ function dimOpacityAt(p: number, decimalHours: number): number {
  * and symmetrically flips back to AM the moment time moves past the PM instant — verified against the
  * spec's own worked example (7:00:00 AM still reads AM; just after, reads PM; just after 7:00:00 PM,
  * reads AM again) before wiring this into the render below. */
-function isPmForLabel(label: number, decimalHours: number): boolean {
+export function isPmForLabel(label: number, decimalHours: number): boolean {
   const hourAM = label === 12 ? 0 : label;
   const hourPM = hourAM + 12;
   return decimalHours > hourAM && decimalHours <= hourPM;
 }
 
-function computePositions(decimalHours: number): DialPosition[] {
+export function computePositions(decimalHours: number): DialPosition[] {
   return Array.from({ length: 12 }, (_, i) => {
     const label = i === 0 ? 12 : i;
     const p = i === 0 ? 12 : i;
@@ -123,7 +123,7 @@ function computePositions(decimalHours: number): DialPosition[] {
  * for the p=12 case specifically (its AM occurrence is hour 0, not hour 12) — caught by a standalone
  * script sweeping decimalHours across a full day at p=12 and finding it never flipped to PM at all
  * around midday, before this was wired into the component. */
-function effectiveHourAt(p: number, decimalHours: number): number {
+export function effectiveHourAt(p: number, decimalHours: number): number {
   const hourAM = p === 12 ? 0 : p;
   const hourPM = hourAM + 12;
   const isPM = decimalHours > hourAM && decimalHours <= hourPM;
@@ -134,7 +134,7 @@ function effectiveHourAt(p: number, decimalHours: number): number {
  * each range covers an overnight-wrapped slot/sleep window without needing ClockView.tsx's arc-
  * splitting machinery, since here we're only ever testing a single point, not building a path.
  * `slotId` is null for the asleep window (nothing to link tasks to) and for an uncovered hour. */
-function colorForHour(
+export function colorForHour(
   hour: number,
   slots: TimeSlot[],
   schedule: DaySchedule | undefined
@@ -188,6 +188,30 @@ export function LiveRotatingClock({
 }) {
   const [now, setNow] = useState(() => new Date());
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
+  // Same real bug/fix as ClockView.tsx's own copy of this pattern — see its doc comment: hovering
+  // a ring sliver reveals the popover below the face, but the mouse has to travel through dead
+  // space to reach it, which would otherwise fire the sliver's onMouseLeave and hide the popover
+  // before a task chip could be clicked. Delayed close + cancel-on-popover-hover fixes it.
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelScheduledClose = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+  const openSlot = (slotId: string) => {
+    cancelScheduledClose();
+    setActiveSlotId(slotId);
+  };
+  const scheduleClose = () => {
+    cancelScheduledClose();
+    closeTimerRef.current = setTimeout(() => setActiveSlotId(null), 250);
+  };
+  const toggleSlot = (slotId: string) => {
+    cancelScheduledClose();
+    setActiveSlotId((current) => (current === slotId ? null : slotId));
+  };
+  useEffect(() => cancelScheduledClose, []);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -230,9 +254,9 @@ export function LiveRotatingClock({
                 strokeOpacity={isActive ? 1 : hit.opacity * dim}
                 strokeWidth={(360 / RING_SAMPLES) * (isActive ? 4.5 : 3.2)}
                 style={{ ...TRANSITION, cursor: hasTasks ? 'pointer' : undefined }}
-                onMouseEnter={hasTasks ? () => setActiveSlotId(hit.slotId) : undefined}
-                onMouseLeave={hasTasks ? () => setActiveSlotId(null) : undefined}
-                onClick={hasTasks ? () => setActiveSlotId(hit.slotId === activeSlotId ? null : hit.slotId) : undefined}
+                onMouseEnter={hasTasks ? () => openSlot(hit.slotId!) : undefined}
+                onMouseLeave={hasTasks ? () => scheduleClose() : undefined}
+                onClick={hasTasks ? () => toggleSlot(hit.slotId!) : undefined}
               />
             );
           })}
@@ -322,7 +346,11 @@ export function LiveRotatingClock({
         </p>
 
         {activeSlot && activeTasks.length > 0 && (
-          <div className="mx-auto max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-center">
+          <div
+            className="mx-auto max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-center"
+            onMouseEnter={cancelScheduledClose}
+            onMouseLeave={scheduleClose}
+          >
             <p className="text-xs text-muted">{activeSlot.label}</p>
             <div className="mt-1 flex flex-wrap justify-center gap-1.5">
               {activeTasks.map((t) => (

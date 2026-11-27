@@ -156,7 +156,9 @@ export const SCHEMA_STATEMENTS: string[] = [
     entityId TEXT NOT NULL,
     linkedType TEXT NOT NULL,
     linkedId TEXT NOT NULL,
-    createdAt TEXT NOT NULL
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT,
+    deletedAt TEXT
   )`,
   // Simple key-value store for app-level settings that need to persist
   // (reader executable path, etc.) — theme lives in renderer localStorage

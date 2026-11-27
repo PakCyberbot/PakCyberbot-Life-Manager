@@ -205,6 +205,14 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
   // Whether a goal/milestone task is pinned to the Goals screen's "Assigned Tasks" watchlist (see
   // taskSlotLinks above) — DEFAULT 0 means no pre-existing task suddenly appears pinned.
   ensureColumn('tasks', 'assignedWatchlist', 'INTEGER NOT NULL DEFAULT 0');
+  // Real (dormant) bug caught by schema.test.ts: the not-yet-used generic `links` table shipped
+  // with no updatedAt/deletedAt — harmless today since nothing writes to it yet, but it would have
+  // broken the instant a future feature did, the exact same way bookLocalFiles did. Nullable (not
+  // NOT NULL) since SQLite's ALTER TABLE can't add a NOT NULL column without a DEFAULT, and there's
+  // no real installs' existing `links` rows to backfill anyway (the table has only ever been
+  // empty).
+  ensureColumn('links', 'updatedAt', 'TEXT');
+  ensureColumn('links', 'deletedAt', 'TEXT');
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 

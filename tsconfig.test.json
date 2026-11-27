@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "types": ["node"],
+    // Mirrors vitest.config.mts's own resolve.alias — tsc needs its own matching mapping since it
+    // doesn't read Vite config.
+    "paths": {
+      "@test-utils/*": ["./tests/*"]
+    }
+  },
+  "include": ["tests", "packages/*/src/**/*.test.ts"]
+}

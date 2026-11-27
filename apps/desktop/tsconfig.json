@@ -28,5 +28,10 @@
     "../../packages/db/src/electronDriver.ts",
     "../../packages/db/src/secretCrypto.ts",
     "../../packages/db/src/index.ts"
-  ]
+  ],
+  // *.test.ts files use the "@test-utils/*" alias (vitest.config.mts's own resolve.alias,
+  // vitest-only) — they're not part of the shipped app, and tsc here has no notion of that alias
+  // (it would need a matching "paths" entry it doesn't need otherwise). tsconfig.test.json at the
+  // repo root typechecks them instead, with that alias wired up properly.
+  "exclude": ["**/*.test.ts", "../../packages/*/src/**/*.test.ts"]
 }

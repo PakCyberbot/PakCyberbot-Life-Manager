@@ -31,5 +31,9 @@
     "../../packages/db/src/capacitorDriver.ts",
     "../../packages/db/src/secretCryptoWeb.ts",
     "../../packages/db/src/index.ts"
-  ]
+  ],
+  // Same reasoning as apps/desktop/tsconfig.json's matching exclude — *.test.ts files use a
+  // vitest-only alias this tsconfig doesn't know about; tsconfig.test.json at the repo root
+  // typechecks them instead.
+  "exclude": ["**/*.test.ts", "../../packages/*/src/**/*.test.ts"]
 }
