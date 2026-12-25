@@ -88,3 +88,31 @@ export function splitProperties(text: string): { properties: { name: string; val
   }
   return { properties: properties.filter((p) => p.values.length), body: text.slice(m[0].length) };
 }
+
+/** Cuts a very long note into parts, because reading megabytes of Markdown at once freezes the
+ * window. Between paragraphs if possible, and not inside a code block unless that is huge too. */
+export function splitLongNote(body: string, size = 60_000): string[] {
+  if (body.length <= size * 1.5) return [body];
+  const parts: string[] = [];
+  let part: string[] = [];
+  let length = 0;
+  let fence = false;
+  const cut = () => {
+    if (part.length) parts.push(part.join('\n'));
+    part = [];
+    length = 0;
+  };
+  for (const line of body.split('\n')) {
+    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence;
+    // One endless line, such as pasted data.
+    for (let i = 0; i < Math.max(1, line.length); i += size) {
+      const piece = line.slice(i, i + size);
+      if (length + piece.length > size * 1.5) cut();
+      part.push(piece);
+      length += piece.length + 1;
+    }
+    if (length >= size && !fence && !line.trim()) cut();
+  }
+  cut();
+  return parts;
+}

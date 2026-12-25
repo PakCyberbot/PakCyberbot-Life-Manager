@@ -1,12 +1,12 @@
 // Obsidian's Markdown as React elements. Nothing in a note is ever run or put in the page as HTML:
 // marked only cuts the text into pieces, and tags in a note are left out.
 
-import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AlertTriangle, Bug, Check, CheckCircle2, ChevronRight, CircleHelp, FileText, Flame, Info, Lightbulb, List, Pencil, Quote, XCircle, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Marked, type Token, type Tokens } from 'marked';
 import { getApi } from '@life-manager/core';
-import { isVaultNote, splitProperties, vaultTitle } from '@life-manager/shared';
+import { isVaultNote, splitLongNote, splitProperties, vaultTitle } from '@life-manager/shared';
 
 type Own = { type: string; raw: string; text: string; embed?: boolean; label?: string; tokens?: Token[] };
 
@@ -92,7 +92,7 @@ function NoteInside({ file, heading }: { file: string; heading?: string }) {
     let current = true;
     void getApi()
       .vault!.read(file)
-      .then((note) => current && setText(note ? splitProperties(note.text).body : ''));
+      .then((note) => current && setText(note ? splitLongNote(splitProperties(note.text).body)[0] : ''));
     return () => void (current = false);
   }, [file]);
   return (
@@ -359,10 +359,10 @@ export function noteHeadings(body: string): { text: string; key: string; depth: 
     .map((t) => ({ text: t.text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/[*_`=]/g, ''), key: headingKey(t.text), depth: t.depth }));
 }
 
-export function VaultMarkdown({ body, ...reading }: Omit<Reading, 'depth'> & { body: string }) {
+export const VaultMarkdown = memo(function VaultMarkdown({ body, ...reading }: Omit<Reading, 'depth'> & { body: string }) {
   return (
     <ReadingContext.Provider value={{ ...reading, depth: 0 }}>
       <Blocks tokens={marked.lexer(body)} />
     </ReadingContext.Provider>
   );
-}
+});

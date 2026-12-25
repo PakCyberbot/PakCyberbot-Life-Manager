@@ -310,7 +310,9 @@ Gemini, OpenAI and Anthropic with the user's own API key, Ollama on their own co
 
 - **Calendar**: week and day views with drag to move, repeats, multi-day events, several reminders, `.ics` import and export. Time Table routines can switch themselves on between two dates.
 - **Library**: search, tags, reading progress and streaks, PDF highlights, articles saved for offline reading, and "Pick for me".
-- **Goals and Mind Maps**: a goals timeline; mind map templates, tidy up, PNG and PDF export, and turning an idea into a goal or task.
+- **Goals and Mind Maps**: a goals timeline; mind map templates, tidy up, PNG and PDF export, and turning an idea into a goal or task. A map with all its files also goes out as a ZIP and into another Life Manager.
+- **Notes** also shows an Obsidian vault on the desktop, read-only unless editing is allowed.
+- **Files in Google Drive, OneDrive or Dropbox** open on every computer that has them.
 
 ### AI provider status — "is it working right now," not "how many credits are left"
 

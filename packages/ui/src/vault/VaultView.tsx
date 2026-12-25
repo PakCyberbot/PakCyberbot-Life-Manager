@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, ChevronsDownUp, ExternalLink, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, Image, Lock, LockOpen, Paperclip, Pencil, RefreshCw, Search, Trash2, Unplug, Vault as VaultIcon, X } from 'lucide-react';
 import clsx from 'clsx';
 import { askConfirm, getApi, showToast, type VaultStatus } from '@life-manager/core';
-import { buildVaultTree, countVaultNotes, createVaultLinks, isVaultNote, splitProperties, vaultFolderOf, vaultTitle, type VaultFolder } from '@life-manager/shared';
+import { buildVaultTree, countVaultNotes, createVaultLinks, isVaultNote, splitLongNote, splitProperties, vaultFolderOf, vaultTitle, type VaultFolder } from '@life-manager/shared';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Dialog } from '../components/ui/Dialog';
@@ -68,6 +68,8 @@ export function VaultView() {
     });
   }, []);
   useEffect(() => localStorage.setItem(OPEN_FOLDERS_KEY, JSON.stringify([...openFolders])), [openFolders]);
+
+  const findTag = useCallback((tag: string) => setQuery(tag.slice(1)), []);
 
   // Start where the user left off.
   const started = useRef(false);
@@ -183,7 +185,7 @@ export function VaultView() {
             find={find}
             version={listing!}
             onOpen={go}
-            onTag={(tag) => setQuery(tag.slice(1))}
+            onTag={findTag}
             onGone={() => {
               localStorage.removeItem(LAST_FILE_KEY);
               setTrail({ files: [], at: -1 });
@@ -348,7 +350,9 @@ function VaultNote({
   }, [editable]);
 
   const { properties, body } = useMemo(() => splitProperties(note?.text ?? ''), [note?.text]);
-  const headings = useMemo(() => noteHeadings(body), [body]);
+  const parts = useMemo(() => splitLongNote(body), [body]);
+  const [shown, setShown] = useState(1);
+  const headings = useMemo(() => parts.slice(0, shown).flatMap(noteHeadings), [parts, shown]);
   const jump = useCallback((key: string) => {
     [...(top.current?.querySelectorAll<HTMLElement>('[data-heading]') ?? [])].find((h) => h.dataset.heading === key)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, []);
@@ -428,8 +432,16 @@ function VaultNote({
                   </details>
                 )}
                 <div className="select-text break-words text-[15px] leading-relaxed">
-                  {body.trim() ? <VaultMarkdown body={body} file={file} find={find} open={onOpen} onTag={onTag} /> : <p className="text-muted">Empty note</p>}
+                  {body.trim() ? parts.slice(0, shown).map((p, i) => <div key={i} className="mb-3"><VaultMarkdown body={p} file={file} find={find} open={onOpen} onTag={onTag} /></div>) : <p className="text-muted">Empty note</p>}
                 </div>
+                {shown < parts.length && (
+                  <div className="mt-6 flex items-center justify-center gap-3 text-sm text-muted">
+                    This is a very long note.
+                    <Button size="sm" variant="outline" onClick={() => setShown(shown + 1)}>
+                      Show more ({shown} of {parts.length})
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </div>
