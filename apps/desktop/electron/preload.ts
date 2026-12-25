@@ -128,6 +128,20 @@ const api: LifeManagerApi = {
       return () => ipcRenderer.removeListener('ai:statusChanged', listener);
     },
   },
+  vault: {
+    status: () => ipcRenderer.invoke('vault:status'),
+    known: () => ipcRenderer.invoke('vault:known'),
+    choose: (path) => ipcRenderer.invoke('vault:choose', path),
+    forget: () => ipcRenderer.invoke('vault:forget'),
+    setEditable: (editable) => ipcRenderer.invoke('vault:setEditable', editable),
+    list: () => ipcRenderer.invoke('vault:list'),
+    read: (file) => ipcRenderer.invoke('vault:read', file),
+    readAsset: (file) => ipcRenderer.invoke('vault:readAsset', file),
+    write: (file, text, modified) => ipcRenderer.invoke('vault:write', file, text, modified),
+    create: (folder, name, kind, text) => ipcRenderer.invoke('vault:create', folder, name, kind, text),
+    remove: (file) => ipcRenderer.invoke('vault:remove', file),
+    open: (file) => ipcRenderer.invoke('vault:open', file),
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

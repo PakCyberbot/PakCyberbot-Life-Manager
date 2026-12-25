@@ -375,6 +375,40 @@ export interface AiTarget {
   local: boolean;
 }
 
+export interface VaultStatus {
+  name: string;
+  path: string;
+  editable: boolean;
+  /** The folder isn't there right now, e.g. a drive that isn't connected. */
+  missing: boolean;
+}
+
+export type VaultChange = { ok: true; file: string; modified: number } | { ok: false; reason: 'read-only' | 'changed' | 'failed' };
+
+/** An Obsidian vault on this computer. Paths are relative to it, with `/`. */
+export interface VaultApi {
+  /** null until a vault is chosen. */
+  status(): Promise<VaultStatus | null>;
+  /** Vaults Obsidian knows on this computer. */
+  known(): Promise<{ name: string; path: string }[]>;
+  /** Uses one of the known vaults, or asks for a folder. Always starts read-only. */
+  choose(path?: string): Promise<VaultStatus | null>;
+  /** Stops showing the vault; its files stay as they are. */
+  forget(): Promise<void>;
+  setEditable(editable: boolean): Promise<VaultStatus | null>;
+  list(): Promise<{ files: string[]; folders: string[] }>;
+  read(file: string): Promise<{ text: string; modified: number } | null>;
+  /** A picture as base64. */
+  readAsset(file: string): Promise<string | null>;
+  /** Answers `changed` and writes nothing if the file is no longer as it was read (`modified`). */
+  write(file: string, text: string, modified: number): Promise<VaultChange>;
+  create(folder: string, name: string, kind: 'note' | 'folder', text?: string): Promise<VaultChange>;
+  /** To the Recycle Bin. */
+  remove(file: string): Promise<VaultChange>;
+  /** In Obsidian, or for anything that isn't a note in its usual app. */
+  open(file: string): Promise<{ ok: boolean; error?: string }>;
+}
+
 export interface LifeManagerApi {
   db: DbApi;
   settings: SettingsApi;
@@ -391,6 +425,8 @@ export interface LifeManagerApi {
   jobs: JobsApi;
   food: FoodApi;
   ai: AiApi;
+  /** Desktop only. */
+  vault?: VaultApi;
 }
 
 declare global {

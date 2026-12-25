@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BookOpen, CalendarDays, Eye, NotebookPen, Pencil, Pin, Plus, Search, Target, X, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { getApi, useBooksStore, useCalendarStore, useGoalsStore, useNotesStore, useUiFocusStore } from '@life-manager/core';
@@ -9,7 +9,9 @@ import { Card } from '../components/ui/Card';
 import { Dialog, useBackButton } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Input } from '../components/ui/FormControls';
-import { Page, RowActions, useSaveSoon } from './bits';
+import { useRemembered } from '../lib/useRemembered';
+import { VaultView } from '../vault/VaultView';
+import { Page, RowActions, Tabs, useSaveSoon } from './bits';
 
 const LINK_ICON: Record<NoteLinkType, LucideIcon> = { goal: Target, book: BookOpen, event: CalendarDays, note: NotebookPen };
 
@@ -35,7 +37,28 @@ function useLinkTargets(): { type: NoteLinkType; id: string; title: string }[] {
   );
 }
 
-export function NotesPage({ onBack, onNavigate }: { onBack?: () => void; onNavigate: (s: ToggleableSectionId) => void }) {
+/** The user's own notes and, on the desktop, their Obsidian vault. */
+export function NotesPage(props: { onBack?: () => void; onNavigate: (s: ToggleableSectionId) => void }) {
+  const hasVault = !props.onBack && !!getApi().vault;
+  const [tab, setTab] = useRemembered<'mine' | 'vault'>('notesTab', 'mine', ['mine', 'vault']);
+  const noteFocus = useUiFocusStore((s) => s.noteFocus);
+  useEffect(() => {
+    if (noteFocus) setTab('mine');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteFocus]);
+  if (!hasVault) return <OwnNotes {...props} />;
+  const tabs = <Tabs tabs={[{ id: 'mine', label: 'My notes' }, { id: 'vault', label: 'Obsidian vault' }]} value={tab} onChange={setTab} />;
+  return tab === 'mine' ? (
+    <OwnNotes {...props} tabs={tabs} />
+  ) : (
+    <Page title="Notes" subtitle="Your Obsidian vault, straight from its folder.">
+      {tabs}
+      <VaultView />
+    </Page>
+  );
+}
+
+function OwnNotes({ onBack, onNavigate, tabs }: { onBack?: () => void; onNavigate: (s: ToggleableSectionId) => void; tabs?: ReactNode }) {
   const { items: notes, loaded, fetch, add, update, remove } = useNotesStore();
   const { noteFocus, setNoteFocus } = useUiFocusStore();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -108,6 +131,7 @@ export function NotesPage({ onBack, onNavigate }: { onBack?: () => void; onNavig
         )
       }
     >
+      {tabs}
       {loaded && notes.length === 0 ? (
         <EmptyState icon={<NotebookPen size={28} />} title="No notes yet" description="Headings, lists and checklists work with Markdown." />
       ) : onBack ? (

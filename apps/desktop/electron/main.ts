@@ -19,6 +19,7 @@ import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } fro
 import { createDeviceSettings } from './deviceSettings';
 import { keepFile, readFiles, unusedMapFolders } from './files';
 import { findLocalPaths } from './localPaths';
+import { createVault, knownVaults } from './vault';
 import { createReminders } from './reminders';
 import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
 import { generateEntertainmentVerdict } from './ai/entertainment';
@@ -695,6 +696,34 @@ app.whenReady().then(async () => {
     reminders.changed();
   };
   onMerged = () => reminders.changed();
+  // --- The Obsidian vault in Notes ---
+  const vault = createVault({ get: device.get, save: device.save, toRecycleBin: (file) => shell.trashItem(file) });
+  ipcMain.handle('vault:status', () => vault.status());
+  ipcMain.handle('vault:known', () => knownVaults(app.getPath('appData')));
+  ipcMain.handle('vault:choose', async (_e, folder?: string) => {
+    if (folder) return knownVaults(app.getPath('appData')).some((v) => v.path === folder) ? vault.use(folder) : vault.status();
+    const picked = await askOpen({ title: 'Choose your Obsidian vault', properties: ['openDirectory'] });
+    return picked.canceled || !picked.filePaths[0] ? vault.status() : vault.use(picked.filePaths[0]);
+  });
+  ipcMain.handle('vault:forget', async () => void (await vault.use(null)));
+  ipcMain.handle('vault:setEditable', (_e, editable: boolean) => vault.setEditable(editable === true));
+  ipcMain.handle('vault:list', () => vault.list());
+  ipcMain.handle('vault:read', (_e, file: string) => vault.read(file));
+  ipcMain.handle('vault:readAsset', (_e, file: string) => vault.readAsset(file));
+  ipcMain.handle('vault:write', (_e, file: string, text: string, modified: number) => vault.write(file, text, modified));
+  ipcMain.handle('vault:create', (_e, folder: string, name: string, kind: 'note' | 'folder', text?: string) => vault.create(folder, name, kind, text));
+  ipcMain.handle('vault:remove', (_e, file: string) => vault.remove(file));
+  ipcMain.handle('vault:open', async (_e, file: string) => {
+    const full = await vault.inside(file);
+    if (!full || !fs.existsSync(full)) return { ok: false, error: 'That file is no longer there.' };
+    if (/\.md$/i.test(full)) {
+      const opened = await shell.openExternal(`obsidian://open?path=${encodeURIComponent(full)}`).then(() => true, () => false);
+      return opened ? { ok: true } : { ok: false, error: "Obsidian isn't installed on this computer." };
+    }
+    const error = await shell.openPath(full);
+    return error ? { ok: false, error } : { ok: true };
+  });
+
   ipcMain.handle('device:get', () => device.forWindows());
   ipcMain.handle('device:set', (_e, patch: Partial<DeviceSettings>) => {
     const next = device.change(patch);

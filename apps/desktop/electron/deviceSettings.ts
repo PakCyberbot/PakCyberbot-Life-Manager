@@ -12,9 +12,12 @@ interface Stored {
   /** The "still running in the tray" explanation has been shown. */
   trayExplained: boolean;
   autoUpdate: boolean;
+  /** The Obsidian vault shown in Notes. */
+  vaultPath: string | null;
+  vaultEditable: boolean;
 }
 
-const DEFAULTS: Stored = { closeToTray: false, lastReminderCheck: null, trayExplained: false, autoUpdate: true };
+const DEFAULTS: Stored = { closeToTray: false, lastReminderCheck: null, trayExplained: false, autoUpdate: true, vaultPath: null, vaultEditable: false };
 
 export function createDeviceSettings(file: string) {
   let stored = DEFAULTS;
