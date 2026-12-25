@@ -58,6 +58,15 @@ it('saves an edit with the same line ends, but not over a change made elsewhere'
   expect(fs.readFileSync(at('Home.md'), 'utf8')).toBe('from Obsidian');
 });
 
+it('leaves a note in another encoding alone', async () => {
+  await vault.setEditable(true);
+  const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+  fs.writeFileSync(at('Old.md'), latin);
+  const { modified } = (await vault.read('Old.md'))!;
+  expect(await vault.write('Old.md', 'new', modified)).toEqual({ ok: false, reason: 'failed' });
+  expect(fs.readFileSync(at('Old.md')).equals(latin)).toBe(true);
+});
+
 it('makes notes and folders, and deletes to the Recycle Bin', async () => {
   await vault.setEditable(true);
   expect(await vault.create('Work', 'A/B [x]', 'note')).toMatchObject({ ok: true, file: 'Work/A_B  x.md' });

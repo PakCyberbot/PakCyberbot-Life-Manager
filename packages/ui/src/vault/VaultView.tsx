@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, ChevronsDownUp, ExternalLink, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, Image, Lock, LockOpen, Paperclip, Pencil, RefreshCw, Search, Trash2, Unplug, Vault as VaultIcon, X } from 'lucide-react';
 import clsx from 'clsx';
 import { askConfirm, getApi, showToast, type VaultStatus } from '@life-manager/core';
@@ -34,6 +34,8 @@ export function VaultView() {
   const [trail, setTrail] = useState<{ files: { file: string; heading?: string }[]; at: number }>({ files: [], at: -1 });
   const [naming, setNaming] = useState<'note' | 'folder' | null>(null);
   const at = trail.files[trail.at] ?? null;
+  /** Saves what is being typed right now; set while a note is open for editing. */
+  const saveNow = useRef<(() => Promise<void>) | null>(null);
 
   const refresh = useCallback(async () => {
     const next = await vault().status();
@@ -95,12 +97,14 @@ export function VaultView() {
 
   const disconnect = async () => {
     if (!(await askConfirm({ title: 'Stop showing this vault?', message: 'Its files stay exactly as they are. You can add it again at any time.', confirmLabel: 'Stop showing' }))) return;
+    await saveNow.current?.();
     await vault().forget();
     setListing(null);
     void refresh();
   };
   const toggleEditing = async (on: boolean) => {
     if (on && !(await askConfirm({ title: 'Allow editing?', message: 'What you type here is saved into the same files Obsidian uses.', confirmLabel: 'Allow editing' }))) return;
+    await saveNow.current?.();
     setStatus(await vault().setEditable(on));
   };
 
@@ -184,6 +188,7 @@ export function VaultView() {
             editable={status.editable}
             find={find}
             version={listing!}
+            saveNow={saveNow}
             onOpen={go}
             onTag={findTag}
             onGone={() => {
@@ -312,6 +317,7 @@ function FileRow({ file, depth, active, onOpen, where, inTree }: { file: string;
 // --- One note ---------------------------------------------------------------------------------
 
 type Loaded = { text: string; modified: number };
+type SaveNow = MutableRefObject<(() => Promise<void>) | null>;
 
 function VaultNote({
   file,
@@ -319,6 +325,7 @@ function VaultNote({
   editable,
   find,
   version,
+  saveNow,
   onOpen,
   onTag,
   onGone,
@@ -331,6 +338,7 @@ function VaultNote({
   find: (link: string, from: string) => string | null;
   /** Changes when the vault was looked through again. */
   version: object;
+  saveNow: SaveNow;
   onOpen: (file: string, heading?: string) => void;
   onTag: (tag: string) => void;
   onGone: () => void;
@@ -393,7 +401,7 @@ function VaultNote({
           <div className="mx-auto max-w-3xl">
             <h2 className="mb-4 break-words text-2xl font-bold tracking-tight">{vaultTitle(file)}</h2>
             {editing ? (
-              <NoteText file={file} note={note} onSaved={setNote} />
+              <NoteText file={file} note={note} onSaved={setNote} saveNow={saveNow} />
             ) : (
               <>
                 {properties.length > 0 && (
@@ -452,25 +460,36 @@ function VaultNote({
 }
 
 /** Saves while typing. If Obsidian or another computer changed the file meanwhile, asks instead. */
-function NoteText({ file, note, onSaved }: { file: string; note: Loaded; onSaved: (note: Loaded) => void }) {
+function NoteText({ file, note, onSaved, saveNow }: { file: string; note: Loaded; onSaved: (note: Loaded) => void; saveNow: SaveNow }) {
   const [text, setText] = useState(() => note.text.replace(/\r\n/g, '\n'));
   const [state, setState] = useState<'saved' | 'saving' | 'changed' | 'failed'>('saved');
   const modified = useRef(note.modified);
+  const stored = useRef(text);
   const latest = useRef(text);
   const blocked = useRef(false);
   const queue = useRef(Promise.resolve());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
-    return () => void (mounted.current = false);
+    saveNow.current = () => {
+      save(latest.current);
+      return queue.current;
+    };
+    return () => {
+      mounted.current = false;
+      saveNow.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const save = (value: string) => {
     queue.current = queue.current.then(async () => {
-      if (blocked.current && mounted.current) return;
+      // While the question is open nothing is written; leaving then keeps one copy, below.
+      if (blocked.current || value === stored.current) return;
       const result = await vault().write(file, value, modified.current);
       if (result.ok) {
         modified.current = result.modified;
+        stored.current = value;
         onSaved({ text: value, modified: result.modified });
         if (mounted.current) setState(latest.current === value ? 'saved' : 'saving');
       } else if (mounted.current) {
@@ -501,7 +520,8 @@ function NoteText({ file, note, onSaved }: { file: string; note: Loaded; onSaved
     if (!now) return setState('failed');
     modified.current = now.modified;
     blocked.current = false;
-    if (mine) return save(latest.current);
+    stored.current = now.text.replace(/\r\n/g, '\n');
+    if (mine && latest.current !== stored.current) return save(latest.current);
     latest.current = now.text.replace(/\r\n/g, '\n');
     setText(latest.current);
     setState('saved');

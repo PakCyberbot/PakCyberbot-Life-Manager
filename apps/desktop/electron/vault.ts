@@ -101,7 +101,8 @@ export function createVault(options: { get: () => VaultChoice; save: (choice: Pa
     try {
       const info = await fs.promises.stat(full).catch(() => null);
       if (!info || info.mtimeMs !== modified) return { ok: false, reason: 'changed' };
-      const old = await fs.promises.readFile(full, 'utf8');
+      // Throws for a file in another encoding, which saving as UTF-8 would damage.
+      const old = new TextDecoder('utf-8', { fatal: true }).decode(await fs.promises.readFile(full));
       const unix = text.replace(/\r\n/g, '\n');
       return { ok: true, file, modified: await replace(full, /\r\n/.test(old) ? unix.replace(/\n/g, '\r\n') : unix) };
     } catch (err) {

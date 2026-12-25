@@ -155,3 +155,36 @@ it('keeps text typed over a changed file when the note is left', async () => {
   expect(read('Home (from Life Manager).md')).toBe('mine');
   expect(read('Home.md')).toBe('theirs');
 });
+
+it('leaving while the question is open keeps exactly one copy', async () => {
+  const tree = await openVault();
+  fireEvent.click(within(tree).getByText('Home'));
+  await screen.findByText('Welcome');
+  fireEvent.click(screen.getByRole('switch'));
+  await confirm();
+  fireEvent.click(await screen.findByLabelText('Edit'));
+  fs.writeFileSync(path.join(dir, 'Home.md'), 'theirs');
+  fs.utimesSync(path.join(dir, 'Home.md'), new Date(), new Date(Date.now() + 5000));
+  fireEvent.change(screen.getByLabelText('Note text'), { target: { value: 'mine' } });
+  await screen.findByRole('alert', {}, { timeout: 3000 });
+  fireEvent.change(screen.getByLabelText('Note text'), { target: { value: 'mine, and more' } });
+  fireEvent.click(screen.getByLabelText('Read'));
+  await waitFor(() => expect(fs.existsSync(path.join(dir, 'Home (from Life Manager).md'))).toBe(true));
+  await new Promise((r) => setTimeout(r, 300));
+  expect(fs.readdirSync(dir).filter((f) => f.includes('from Life Manager'))).toHaveLength(1);
+  expect(read('Home (from Life Manager).md')).toBe('mine, and more');
+});
+
+it('switching to read-only right after typing still saves', async () => {
+  const tree = await openVault();
+  fireEvent.click(within(tree).getByText('Home'));
+  await screen.findByText('Welcome');
+  fireEvent.click(screen.getByRole('switch'));
+  await confirm();
+  fireEvent.click(await screen.findByLabelText('Edit'));
+  fireEvent.change(screen.getByLabelText('Note text'), { target: { value: 'quick' } });
+  fireEvent.click(screen.getByRole('switch'));
+  await waitFor(() => expect(screen.queryByLabelText('Note text')).toBeNull());
+  await waitFor(() => expect(read('Home.md')).toBe('quick'));
+  expect(fs.readdirSync(dir).filter((f) => f.includes('from Life Manager'))).toEqual([]);
+});
