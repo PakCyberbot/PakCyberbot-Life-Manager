@@ -11,6 +11,7 @@ import { Filesystem } from '@capacitor/filesystem';
 import { SQLiteConnection, CapacitorSQLite, type SQLiteDBConnection } from '@capacitor-community/sqlite';
 import { COLUMN_MIGRATIONS, EPHEMERAL_TABLES, SCHEMA_STATEMENTS, TRASH_DAYS } from './schema';
 import { planMerge, type MergeResult, type SqlReader } from './merge';
+import { fillPictures, inlinePictures, movePicturesOut, packPictures, picturesIn, picturesInUse, replacePicture, type PictureFolder } from './pictures';
 import { moveSecretsOut, SECRET_SETTING_KEYS, type SecretStore } from './secrets';
 
 const DB_NAME = 'life-manager';
@@ -72,8 +73,14 @@ export interface MobileDataStore {
   /** Merges another copy of the database into this one, row by row. `readOther` queries that copy
    * (see drive/readDatabase.ts). Calls `beforeApply` only if there is something to change. */
   mergeFrom(readOther: SqlReader, lastSyncAt: string | null, beforeApply?: () => Promise<void>): Promise<MergeResult>;
-  /** Old copies of API keys were just moved out of the database, so Drive's copy still has them. */
-  movedSecrets: boolean;
+  /** API keys or pictures were just moved out of the database, so Drive's copy still has them. */
+  cleanedOnOpen: boolean;
+  /** Names of the pictures the database refers to. */
+  picturesInUse(): Promise<Set<string>>;
+  /** Gives back the space of deleted rows. */
+  shrink(): Promise<void>;
+  /** Runs `copy` while the database file has its pictures inside, for handing the file out. */
+  withPicturesInside<T>(copy: () => Promise<T>): Promise<T>;
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
   /** The real on-device path of the native SQLite file (via SQLiteDBConnection.getUrl()) — the exact same
@@ -97,7 +104,7 @@ export interface MobileDataStore {
   close(): Promise<void>;
 }
 
-export async function createCapacitorDataStore(secrets: SecretStore): Promise<MobileDataStore> {
+export async function createCapacitorDataStore(secrets: SecretStore, pictures: PictureFolder): Promise<MobileDataStore> {
   const sqlite = new SQLiteConnection(CapacitorSQLite);
 
   const consistency = await sqlite.checkConnectionsConsistency();
@@ -315,7 +322,7 @@ export async function createCapacitorDataStore(secrets: SecretStore): Promise<Mo
   const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
   const allTables = (await db.query("SELECT name FROM sqlite_master WHERE type = 'table'")).values ?? [];
   for (const { name } of allTables as { name: string }[]) {
-    if (['settings', 'tombstones', 'android_metadata'].includes(name) || name.startsWith('sqlite_')) continue;
+    if (['settings', 'tombstones', 'pictures', 'android_metadata'].includes(name) || name.startsWith('sqlite_')) continue;
     const old = (await db.query(`SELECT id FROM ${name} WHERE deletedAt IS NOT NULL AND deletedAt < ?`, [cutoff])).values ?? [];
     for (const { id } of old as { id: string }[]) {
       await db.run(`DELETE FROM ${name} WHERE id = ?`, [id]);
@@ -324,11 +331,67 @@ export async function createCapacitorDataStore(secrets: SecretStore): Promise<Mo
   }
 
   const readOurs: SqlReader = async (sql, params = []) => (await db.query(sql, params as never[])).values ?? [];
-  const movedSecrets = await moveSecretsOut(readOurs, (sql, params) => db.run(sql, params as never[]), secrets);
-  if (movedSecrets) await db.execute('VACUUM', false); // not allowed inside a transaction
+  const run = (sql: string, params: unknown[]) => db.run(sql, params as never[]);
+  const vacuum = () => db.execute('VACUUM', false); // not allowed inside a transaction
+  const movedSecrets = await moveSecretsOut(readOurs, run, secrets);
+  const cleanedOnOpen = (await takePicturesOut()) || movedSecrets;
+  if (cleanedOnOpen) await vacuum();
+
+  async function takePicturesOut(): Promise<boolean> {
+    try {
+      return await movePicturesOut(readOurs, run, pictures);
+    } catch (err) {
+      console.error('[pictures] left in the database for now:', err); // for example a full disk
+      return false;
+    }
+  }
+
+  /** A value as it goes into the database. */
+  async function stored(value: unknown): Promise<unknown> {
+    let text = value;
+    for (const { uri, type, base64 } of inlinePictures(value)) {
+      try {
+        text = replacePicture(String(text), uri, await pictures.save(type, base64));
+      } catch (err) {
+        console.error('[pictures] kept in the database:', err);
+      }
+    }
+    return text;
+  }
+
+  /** Rows as the app sees them. */
+  async function readRows<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const rows = await readOurs(sql, params);
+    await Promise.all(
+      rows.map(async (row) => {
+        for (const [column, value] of Object.entries(row)) {
+          if (typeof value !== 'string' || !value.includes('img:')) continue;
+          const found = new Map<string, string | null>();
+          for (const name of picturesIn(value)) found.set(name, await pictures.read(name));
+          row[column] = fillPictures(value, (name) => found.get(name));
+        }
+      })
+    );
+    return rows as T[];
+  }
 
   return {
-    movedSecrets,
+    cleanedOnOpen,
+
+    picturesInUse: () => picturesInUse(readOurs),
+
+    shrink: async () => void (await vacuum()),
+
+    async withPicturesInside(copy) {
+      try {
+        await packPictures(readOurs, run, pictures);
+        return await copy();
+      } finally {
+        // If the app is closed before this, the next start empties the table.
+        await db.run('DROP TABLE IF EXISTS pictures', []);
+        await vacuum();
+      }
+    },
 
     async list<T>(table: string, where?: Record<string, unknown>): Promise<T[]> {
       let sql = `SELECT * FROM ${table} WHERE deletedAt IS NULL`;
@@ -338,19 +401,17 @@ export async function createCapacitorDataStore(secrets: SecretStore): Promise<Mo
         params.push(value);
       }
       sql += ' ORDER BY createdAt DESC';
-      const result = await db.query(sql, params as never[]);
-      return (result.values ?? []) as T[];
+      return readRows<T>(sql, params);
     },
 
     async get<T>(table: string, id: string): Promise<T | null> {
-      const result = await db.query(`SELECT * FROM ${table} WHERE id = ?`, [id]);
-      return ((result.values?.[0] as T) ?? null) as T | null;
+      return (await readRows<T>(`SELECT * FROM ${table} WHERE id = ?`, [id]))[0] ?? null;
     },
 
     async create<T extends Record<string, unknown>>(table: string, row: T): Promise<T> {
       const columns = Object.keys(row);
       const placeholders = columns.map(() => '?').join(', ');
-      await db.run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`, columns.map((c) => row[c]) as never[]);
+      await db.run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`, (await Promise.all(columns.map((c) => stored(row[c])))) as never[]);
       return row;
     },
 
@@ -358,7 +419,7 @@ export async function createCapacitorDataStore(secrets: SecretStore): Promise<Mo
       const columns = Object.keys(patch);
       if (columns.length === 0) return;
       const setClause = columns.map((c) => `${c} = ?`).join(', ');
-      await db.run(`UPDATE ${table} SET ${setClause} WHERE id = ?`, [...columns.map((c) => patch[c]), id] as never[]);
+      await db.run(`UPDATE ${table} SET ${setClause} WHERE id = ?`, [...(await Promise.all(columns.map((c) => stored(patch[c])))), id] as never[]);
     },
 
     async remove(table: string, id: string): Promise<void> {
@@ -371,8 +432,7 @@ export async function createCapacitorDataStore(secrets: SecretStore): Promise<Mo
     },
 
     async listDeleted<T>(table: string): Promise<T[]> {
-      const result = await db.query(`SELECT * FROM ${table} WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC`);
-      return (result.values ?? []) as T[];
+      return readRows<T>(`SELECT * FROM ${table} WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC`);
     },
 
     async restore(table: string, id: string): Promise<void> {
@@ -388,6 +448,7 @@ export async function createCapacitorDataStore(secrets: SecretStore): Promise<Mo
           plan.statements.map(({ sql, params }) => ({ statement: sql, values: params as never[] })),
           true
         );
+        await takePicturesOut(); // the other device may still have an older version of the app
       }
       return { changed: plan.statements.length, localAhead: plan.localAhead, replace: plan.replace };
     },

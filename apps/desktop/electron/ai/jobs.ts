@@ -14,6 +14,9 @@
 
 import { callAIWithFallback, parseLenientJson, type AiProviderId } from './providers';
 
+/** A site that never answers must not keep Refresh spinning. */
+const FETCH_TIMEOUT_MS = 20_000;
+
 export interface RawJob {
   title: string;
   company: string | null;
@@ -45,7 +48,7 @@ function decodeXmlEntities(s: string): string {
 
 async function fetchRemoteOk(keywords: string[]): Promise<RawJob[]> {
   try {
-    const res = await fetch('https://remoteok.com/api', { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const res = await fetch('https://remoteok.com/api', { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return [];
     const data = (await res.json()) as Array<Record<string, unknown>>;
     const jobs: RawJob[] = [];
@@ -73,7 +76,7 @@ async function fetchRemoteOk(keywords: string[]): Promise<RawJob[]> {
 async function fetchArbeitnow(keywords: string[]): Promise<RawJob[]> {
   try {
     const query = keywords[0] ? `?search=${encodeURIComponent(keywords[0])}` : '';
-    const res = await fetch(`https://www.arbeitnow.com/api/job-board-api${query}`);
+    const res = await fetch(`https://www.arbeitnow.com/api/job-board-api${query}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return [];
     const data = (await res.json()) as { data?: Array<Record<string, unknown>> };
     return (data.data ?? []).map((item) => ({
@@ -92,7 +95,7 @@ async function fetchArbeitnow(keywords: string[]): Promise<RawJob[]> {
 
 async function fetchWeWorkRemotely(keywords: string[]): Promise<RawJob[]> {
   try {
-    const res = await fetch('https://weworkremotely.com/remote-jobs.rss');
+    const res = await fetch('https://weworkremotely.com/remote-jobs.rss', { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return [];
     const xml = await res.text();
     const jobs: RawJob[] = [];
@@ -128,7 +131,7 @@ async function fetchWeWorkRemotely(keywords: string[]): Promise<RawJob[]> {
 async function fetchJobicy(keywords: string[]): Promise<RawJob[]> {
   try {
     const tag = keywords[0] ? `&tag=${encodeURIComponent(keywords[0])}` : '';
-    const res = await fetch(`https://jobicy.com/api/v2/remote-jobs?count=20${tag}`);
+    const res = await fetch(`https://jobicy.com/api/v2/remote-jobs?count=20${tag}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return [];
     const data = (await res.json()) as { jobs?: Array<Record<string, unknown>> };
     const jobs: RawJob[] = [];

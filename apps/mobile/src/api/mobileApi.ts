@@ -36,13 +36,14 @@ import type {
   NewsApi,
   NewsFetchResult,
   SettingsApi,
-  SystemApi,
-} from '@life-manager/core';
+  SystemApi, StorageApi } from '@life-manager/core';
 import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core';
 import { base64ToBytes } from '@life-manager/ui';
 import { DB_RECOVERY_NOTICE_KEY, type MobileDataStore } from '@life-manager/db/src/capacitorDriver';
-import { toLocalDateKey, type NewsCategory, type NewsItem } from '@life-manager/shared';
+import { toLocalDateKey, type NewsCategory, type NewsItem, unusedBookFiles, type Book, type BookLocalFile } from '@life-manager/shared';
 import { createMobileDriveSync, writeDriveSyncState } from '../drive/mobileDriveSync';
+import { pictureType, tidyPictures } from '@life-manager/db/src/pictures';
+import type { MobilePictures } from '../native/pictures';
 import { createMobileBackups, type MobileBackups } from './mobileBackups';
 import { LocalFileOpener } from '../native/localFileOpener';
 import { buildNewsQuery, fetchNewsForCategory, summarizeBlogDigest } from '../news/mobileNewsFetch';
@@ -158,7 +159,8 @@ async function fetchImageAsDataUri(imageUrl: string): Promise<string | null> {
     const buf = await res.arrayBuffer();
     if (buf.byteLength > MAX_PREVIEW_IMAGE_BYTES) return null;
 
-    const contentType = res.headers.get('content-type') ?? 'image/jpeg';
+    const type = pictureType(res.headers.get('content-type'));
+    if (!type) return null;
     const bytes = new Uint8Array(buf);
     // Building the binary string one byte at a time (the previous version's
     // `for (...) binary += String.fromCharCode(bytes[i])`) is O(n²) in effect for a large
@@ -170,7 +172,7 @@ async function fetchImageAsDataUri(imageUrl: string): Promise<string | null> {
     for (let i = 0; i < bytes.length; i += CHUNK) {
       binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
     }
-    return `data:${contentType};base64,${btoa(binary)}`;
+    return `data:${type};base64,${btoa(binary)}`;
   } catch {
     return null;
   }
@@ -428,15 +430,18 @@ function buildBackup(store: MobileDataStore, backups: MobileBackups): BackupApi 
       try {
         const dbFilePath = await store.getDatabaseFilePath();
         if (!dbFilePath) return { ok: false, error: 'Could not locate the database file on this device.' };
-        await store.checkpoint(); // recent changes can still be in a file next to it
         const name = `life-manager-backup-${toLocalDateKey(new Date())}`;
+        const fileName = `${name}.sqlite`;
+        const copied = await store.withPicturesInside(async () => {
+          await store.checkpoint(); // recent changes can still be in a file next to it
+          return Filesystem.copy({ from: dbFilePath, to: fileName, toDirectory: Directory.Cache });
+        });
         if (password) {
-          const { data } = await Filesystem.readFile({ path: dbFilePath });
+          const { data } = await Filesystem.readFile({ path: copied.uri });
+          await Filesystem.deleteFile({ path: copied.uri }).catch(() => {});
           const locked = await lockBackup(base64ToBytes(data as string), password);
           return await buildSystem().saveFile({ name: `${name}.${LOCKED_BACKUP_EXTENSION}`, base64: await readFileAsBase64(new Blob([locked])) });
         }
-        const fileName = `${name}.sqlite`;
-        const copied = await Filesystem.copy({ from: dbFilePath, to: fileName, toDirectory: Directory.Cache });
         await Share.share({ title: 'PakCyberbot Life Manager backup', url: copied.uri });
         return { ok: true, path: fileName };
       } catch (err) {
@@ -636,9 +641,42 @@ function buildAi(store: MobileDataStore): AiApi {
   };
 }
 
-export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
+function buildStorage(store: MobileDataStore, backups: MobileBackups, pictures: MobilePictures, markChanged: () => void): StorageApi {
+  const directory = Directory.Data;
+  const bookFiles = async () => (await Filesystem.readdir({ path: '', directory })).files.filter((f) => /\.pdf$/i.test(f.name));
+  const unusedPdfs = async () => {
+    const all = async <T,>(table: string) => [...(await store.list<T>(table)), ...(await store.listDeleted<T>(table))];
+    return unusedBookFiles(await bookFiles(), await all<Book>('books'), await all<BookLocalFile>('bookLocalFiles'));
+  };
+  const sum = (files: { size: number }[]) => files.reduce((total, f) => total + f.size, 0);
+  return {
+    async usage() {
+      await store.checkpoint();
+      const inUse = await store.picturesInUse();
+      const [images, books, copies] = [await pictures.list(), await bookFiles(), await backups.list()];
+      const { size } = await Filesystem.stat({ path: await store.getDatabaseFilePath() });
+      return {
+        parts: [
+          { id: 'database', bytes: size },
+          { id: 'pictures', bytes: sum(images), count: images.length },
+          { id: 'books', bytes: sum(books), count: books.length },
+          { id: 'backups', bytes: sum(copies), count: copies.length },
+        ],
+        unusedBytes: sum(images.filter((p) => !inUse.has(p.name))) + sum(await unusedPdfs()),
+      };
+    },
+    async cleanUp() {
+      await tidyPictures(pictures, await store.picturesInUse(), new Date(), 0);
+      for (const { name } of await unusedPdfs()) await Filesystem.deleteFile({ path: name, directory });
+      await store.shrink();
+      markChanged();
+    },
+  };
+}
+
+export function buildMobileApi(store: MobileDataStore, pictures: MobilePictures): LifeManagerApi {
   const backups = createMobileBackups(store);
-  const { engine, ...drive } = createMobileDriveSync(store, backups);
+  const { engine, ...drive } = createMobileDriveSync(store, backups, pictures);
   const markChanged = () => {
     engine.markChanged();
     rescheduleReminders();
@@ -651,6 +689,7 @@ export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
 
   void backups
     .createDailyIfDue()
+    .then(async () => void (await tidyPictures(pictures, await store.picturesInUse())))
     .catch((err) => console.warn('[backup] daily copy failed:', err))
     .finally(() => engine.start());
 
@@ -662,6 +701,7 @@ export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
     media,
     drive,
     backup: buildBackup(store, backups),
+    storage: buildStorage(store, backups, pictures, markChanged),
     news: buildNews(store, markChanged),
     entertainment,
     earningWays,

@@ -11,6 +11,9 @@
 
 import { callAIWithFallback, parseLenientJson, type AiProviderId } from './providers';
 
+/** A site that never answers must not keep Refresh spinning. */
+const FETCH_TIMEOUT_MS = 20_000;
+
 export interface RawNewsItem {
   title: string;
   url: string;
@@ -71,7 +74,7 @@ function parseFeedXml(xml: string, limit: number): RawNewsItem[] {
 
 async function fetchGoogleNewsRss(query: string, limit = 12): Promise<RawNewsItem[]> {
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) return [];
   return parseFeedXml(await res.text(), limit);
 }
@@ -82,6 +85,7 @@ async function fetchGoogleNewsRss(query: string, limit = 12): Promise<RawNewsIte
  * same reasoning as fetchWebPreview. */
 export async function fetchCustomRssFeed(feedUrl: string, limit = 20): Promise<RawNewsItem[]> {
   const res = await fetch(feedUrl, {
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' },
   });
   if (!res.ok) return [];
@@ -227,7 +231,7 @@ export async function summarizeBlogDigest(
 
   let html: string;
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' } });
+    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return { items: [] };
     html = await res.text();
   } catch {

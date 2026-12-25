@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import { createElectronDataStore } from './electronDriver';
 import { memorySecrets } from './secrets';
+import { memoryPictures } from './pictures';
+
+const noPictures = memoryPictures(() => '');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lm-secrets-'));
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -25,7 +28,7 @@ describe('secrets', () => {
     const file = path.join(dir, 'db.sqlite');
     const gemini = oldEncrypted('gemini-key');
     const token = oldEncrypted('someone-elses-token');
-    (await createElectronDataStore(file, memorySecrets())).close();
+    (await createElectronDataStore(file, memorySecrets(), noPictures)).close();
     const SQL = await initSqlJs();
     const db = new SQL.Database(fs.readFileSync(file));
     db.run("INSERT INTO settings (key, value) VALUES ('geminiApiKey', ?), ('googleRefreshToken', ?), ('currency', 'PKR')", [gemini, token]);
@@ -33,8 +36,8 @@ describe('secrets', () => {
 
     const secrets = memorySecrets();
     secrets.set('googleRefreshToken', ''); // signed out here: an old file must not sign back in
-    const store = await createElectronDataStore(file, secrets);
-    expect(store.movedSecrets).toBe(true);
+    const store = await createElectronDataStore(file, secrets, noPictures);
+    expect(store.cleanedOnOpen).toBe(true);
     expect(store.getSetting('geminiApiKey')).toBe('gemini-key');
     expect(store.getSetting('googleRefreshToken')).toBe('');
     expect(store.getSetting('currency')).toBe('PKR');
@@ -43,6 +46,6 @@ describe('secrets', () => {
 
     const bytes = fs.readFileSync(file).toString('latin1');
     for (const text of [gemini, token, 'openai-key', 'geminiApiKey', 'openaiApiKey']) expect(bytes).not.toContain(text);
-    expect((await createElectronDataStore(file, secrets)).movedSecrets).toBe(false);
+    expect((await createElectronDataStore(file, secrets, noPictures)).cleanedOnOpen).toBe(false);
   });
 });

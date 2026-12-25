@@ -254,12 +254,12 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 
 ## 10. Speed and maintenance
 
-- [x] **J1. Store images outside the database** 🔁 `L`: every small edit re-saves, and with Auto Sync re-uploads, the entire database including pictures
-- [x] **J2. Limit image size and download time on desktop** 🖥️ `S`: mobile already does both
-- [x] **J3. Storage page** 🔁 `S`: what's using space, plus "clean up deleted items"
+- [x] 🏁 **J1. Store images outside the database** 🔁 `L`: every small edit re-saves, and with Auto Sync re-uploads, the entire database including pictures
+- [x] 🏁 **J2. Limit image size and download time on desktop** 🖥️ `S`: mobile already does both
+- [x] 🏁 **J3. Storage page** 🔁 `S`: what's using space, plus "clean up deleted items"
 - [x] **J4. Update notice** 🔁 `S`: "Version X is available" with a download link
 - [x] **J5. Automatic updates** 🖥️ `M`
-- [x] **J6. Export to CSV or JSON** 🔁 `S`: savings, tasks and books
+- [x] 🏁 **J6. Export to CSV or JSON** 🔁 `S`: savings, tasks and books
 - [x] **J7. Automatic checks on GitHub** `S`: run the tests on every push. All 118 pass today
 - [x] **J8. Tests for sync, and screen tests** `M`: the riskiest code has the least coverage
 - [x] **J9. "Copy error details" button** 🔁 `S`: makes bug reports easier

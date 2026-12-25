@@ -31,6 +31,7 @@
     "../../packages/db/src/merge.ts",
     "../../packages/db/src/capacitorDriver.ts",
     "../../packages/db/src/secrets.ts",
+    "../../packages/db/src/pictures.ts",
     "../../packages/db/src/index.ts"
   ],
   // Same reasoning as apps/desktop/tsconfig.json's matching exclude — *.test.ts files use a

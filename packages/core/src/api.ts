@@ -4,7 +4,7 @@
 // and reusable once a mobile/web shell exists (they'd just implement the same shape
 // differently, e.g. calling into @capacitor-community/sqlite instead of IPC).
 
-import type { AiProviderId, BackupInfo, ToggleableSectionId } from '@life-manager/shared';
+import type { AiProviderId, BackupInfo, ToggleableSectionId, StorageUse } from '@life-manager/shared';
 import type { AiModel } from './ai/apiProviders';
 import type { SyncOutcome, SyncResolution, SyncState } from './sync/syncEngine';
 
@@ -207,6 +207,12 @@ export interface BackupApi {
   restore(id: string): Promise<BackupResult>;
 }
 
+export interface StorageApi {
+  usage(): Promise<StorageUse>;
+  /** Deletes pictures and app-kept PDFs that nothing refers to (Trash counts), and shrinks the database file. */
+  cleanUp(): Promise<void>;
+}
+
 export interface NewsFetchResult {
   ok: boolean;
   items?: unknown[];
@@ -357,6 +363,7 @@ export interface LifeManagerApi {
   media: MediaApi;
   drive: DriveApi;
   backup: BackupApi;
+  storage: StorageApi;
   news: NewsApi;
   entertainment: EntertainmentApi;
   earningWays: EarningWaysApi;

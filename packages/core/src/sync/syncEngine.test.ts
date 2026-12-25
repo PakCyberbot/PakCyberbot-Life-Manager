@@ -13,6 +13,7 @@ function fake(overrides: Partial<SyncAdapter> = {}, initial: DeviceSyncState = {
     findRemote: async () => ({ id: 'f', modifiedTime: '2026-01-02T00:00:00Z' }),
     mergeRemote: async () => (calls.push('merge'), { changed: 1, localAhead: false, replace: null }),
     upload: async () => (calls.push('upload'), { modifiedTime: '2026-01-03T00:00:00Z' }),
+    fetchPictures: async () => 0,
     replaceLocal: async () => void calls.push('replaceLocal'),
     backupRemote: async () => void calls.push('backupRemote'),
     markAsMaster: async () => void calls.push('markAsMaster'),

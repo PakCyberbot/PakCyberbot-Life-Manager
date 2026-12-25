@@ -5,6 +5,7 @@ import { createCapacitorDataStore } from '@life-manager/db/src/capacitorDriver';
 import { buildMobileApi } from './api/mobileApi';
 import { App } from './App';
 import { writeDriveSyncState } from './drive/mobileDriveSync';
+import { openPictures } from './native/pictures';
 import { openSecretStore } from './native/secretStore';
 import { setUpDeviceLock } from './native/deviceLock';
 import './index.css';
@@ -33,9 +34,10 @@ async function bootstrap() {
   // had gone wrong. Confirmed happening for real on a user's own device. Never let that happen
   // silently again — any failure here has to reach the screen as something actionable.
   try {
-    const store = await createCapacitorDataStore(await openSecretStore());
-    if (store.movedSecrets) writeDriveSyncState({ dirty: true }); // replace Drive's copy, which still has them
-    window.api = buildMobileApi(store);
+    const pictures = await openPictures();
+    const store = await createCapacitorDataStore(await openSecretStore(), pictures);
+    if (store.cleanedOnOpen) writeDriveSyncState({ dirty: true });
+    window.api = buildMobileApi(store, pictures);
     setUpDeviceLock();
 
     root.render(

@@ -28,6 +28,7 @@
     "../../packages/db/src/merge.ts",
     "../../packages/db/src/electronDriver.ts",
     "../../packages/db/src/secrets.ts",
+    "../../packages/db/src/pictures.ts",
     "../../packages/db/src/index.ts"
   ],
   // *.test.ts files use the "@test-utils/*" alias (vitest.config.mts's own resolve.alias,

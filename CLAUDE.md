@@ -219,6 +219,16 @@ Plain `fetch` calls against the Drive v3 REST API and Google's OAuth token endpo
 - `moveSecretsOut()` runs at every start and takes old copies out of the database (updates, restored old backups), followed by a `VACUUM`: without it deleted rows stay readable in the file.
 - They don't sync, so the phone has its own `AiKeysCard`.
 
+### Pictures
+
+- **Big pictures are files, not database text.** `packages/db/src/pictures.ts` (tested) holds the rules: both drivers swap a `data:` picture for `img:<hash>.<type>` when saving, and put it back when reading. Screens and stores only ever see `data:` addresses, so nothing outside the drivers needs to know. This keeps every save and sync small.
+- Files are in `pictures/` next to the desktop database and in the phone's `Directory.Data`, named by their contents, so they never change and are never stored twice.
+- A picture that hasn't arrived reads as `null` (or stays an `img:` name inside a mind map's JSON, so saving the map doesn't lose it).
+- `movePicturesOut()` runs at start and after each merge: an older version of the app still writes pictures into the database. It must never change `updatedAt`.
+- **Sync** (`pictureSync.ts`): Drive's `Pictures` folder. Pictures go up before the database that names them, and missing ones are fetched after a merge.
+- **An exported file has its pictures inside**, in a `pictures` table that the next start empties into the folder. Automatic backups don't: they rely on unused pictures being kept for 60 days (`tidyPictures`).
+- Settings → Storage (`StorageCard`, `storage` in the api) shows sizes, and its clean-up deletes pictures and app-kept PDFs that no row refers to, Trash included.
+
 ### Exporting and importing the data file
 
 Export asks for an optional password. A locked file (`.lifebackup`, `packages/core/src/backupFile.ts`, AES-256-GCM) opens on both apps. Importing one answers `needsPassword`, then `unlockImport(password)` is called. Imported files are checked for SQLite's 16-byte header before anything is replaced, a backup is made first, and the app restarts.

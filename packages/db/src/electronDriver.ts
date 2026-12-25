@@ -17,6 +17,7 @@ import initSqlJs, { type Database } from 'sql.js';
 import { COLUMN_MIGRATIONS, EPHEMERAL_TABLES, SCHEMA_STATEMENTS, TRASH_DAYS } from './schema';
 import { planMerge, type MergeResult, type SqlReader } from './merge';
 import type { DataStore } from './DataStore';
+import { fillPictures, inlinePictures, movePicturesOut, packPictures, picturesInUse, replacePicture, type SyncPictureFolder } from './pictures';
 import { moveSecretsOut, SECRET_SETTING_KEYS, type SecretStore } from './secrets';
 
 const SAVE_DEBOUNCE_MS = 250;
@@ -104,8 +105,14 @@ function seedDefaultDaySchedules(db: Database, tableId: string) {
  *   (hard-deleted and reinserted on refresh) rather than an ever-growing
  *   history, so it doesn't go through the soft-delete generic `remove()`. */
 export interface ElectronDataStore extends DataStore {
-  /** Old copies of API keys were just moved out of the database, so Drive's copy still has them. */
-  movedSecrets: boolean;
+  /** API keys or pictures were just moved out of the database, so Drive's copy still has them. */
+  cleanedOnOpen: boolean;
+  /** Names of the pictures the database refers to. */
+  picturesInUse(): Promise<Set<string>>;
+  /** Gives back the space of deleted rows, and saves. */
+  shrink(): void;
+  /** The whole database with its pictures inside, as a file to hand out. */
+  exportComplete(): Promise<Uint8Array>;
   getSetting(key: string): string | null;
   /** A promise only for a secret: it's done once that is safely stored. */
   setSetting(key: string, value: string): void | Promise<void>;
@@ -170,7 +177,7 @@ export function replaceFile(from: string, to: string): void {
   }
 }
 
-export async function createElectronDataStore(dbFilePath: string, secrets: SecretStore): Promise<ElectronDataStore> {
+export async function createElectronDataStore(dbFilePath: string, secrets: SecretStore, pictures: SyncPictureFolder): Promise<ElectronDataStore> {
   const SQL = await initSqlJs();
 
   const isFreshDb = !fs.existsSync(dbFilePath);
@@ -285,7 +292,7 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
     const now = new Date();
     const cutoff = new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString();
     for (const { name } of queryAll<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) {
-      if (name === 'settings' || name === 'tombstones' || name.startsWith('sqlite_')) continue;
+      if (['settings', 'tombstones', 'pictures'].includes(name) || name.startsWith('sqlite_')) continue;
       for (const { id } of queryAll<{ id: string }>(`SELECT id FROM ${name} WHERE deletedAt IS NOT NULL AND deletedAt < ?`, [cutoff])) {
         db.run(`DELETE FROM ${name} WHERE id = ?`, [id]);
         recordTombstone(name, id, now.toISOString());
@@ -294,14 +301,66 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
   }
 
   const readOurs: SqlReader = async (sql, params) => queryAll(sql, params);
-  const movedSecrets = await moveSecretsOut(readOurs, (sql, params) => void db.run(sql, params as never), secrets);
-  if (movedSecrets) {
+  const run = (sql: string, params: unknown[]) => void db.run(sql, params as never);
+  const movedSecrets = await moveSecretsOut(readOurs, run, secrets);
+  const cleanedOnOpen = (await takePicturesOut()) || movedSecrets;
+  if (cleanedOnOpen) {
     db.run('VACUUM');
     writeToDisk();
   }
 
+  async function takePicturesOut(): Promise<boolean> {
+    try {
+      return await movePicturesOut(readOurs, run, pictures);
+    } catch (err) {
+      console.error('[pictures] left in the database for now:', err); // for example a full disk
+      return false;
+    }
+  }
+
+  /** A value as it goes into the database. */
+  function stored(value: unknown): unknown {
+    let text = value;
+    for (const { uri, type, base64 } of inlinePictures(value)) {
+      try {
+        text = replacePicture(String(text), uri, pictures.save(type, base64));
+      } catch (err) {
+        console.error('[pictures] kept in the database:', err);
+      }
+    }
+    return text;
+  }
+
+  /** Rows as the app sees them. */
+  function readRows<T>(sql: string, params?: unknown[]): T[] {
+    const rows = queryAll<Record<string, unknown>>(sql, params);
+    for (const row of rows) {
+      for (const [column, value] of Object.entries(row)) {
+        if (typeof value === 'string' && value.includes('img:')) row[column] = fillPictures(value, (name) => pictures.read(name));
+      }
+    }
+    return rows as T[];
+  }
+
   return {
-    movedSecrets,
+    cleanedOnOpen,
+
+    picturesInUse: () => picturesInUse(readOurs),
+
+    shrink() {
+      db.run('VACUUM');
+      flush();
+    },
+
+    async exportComplete() {
+      const copy = new SQL.Database(db.export());
+      try {
+        await packPictures(readOurs, (sql, params) => void copy.run(sql, params as never), pictures);
+        return copy.export();
+      } finally {
+        copy.close();
+      }
+    },
 
     list<T>(table: string, where?: Record<string, unknown>): T[] {
       let sql = `SELECT * FROM ${table} WHERE deletedAt IS NULL`;
@@ -311,11 +370,11 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
         params.push(value);
       }
       sql += ' ORDER BY createdAt DESC';
-      return queryAll<T>(sql, params);
+      return readRows<T>(sql, params);
     },
 
     get<T>(table: string, id: string): T | null {
-      return queryAll<T>(`SELECT * FROM ${table} WHERE id = ?`, [id])[0] ?? null;
+      return readRows<T>(`SELECT * FROM ${table} WHERE id = ?`, [id])[0] ?? null;
     },
 
     create<T extends Record<string, unknown>>(table: string, row: T): T {
@@ -323,7 +382,7 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
       const placeholders = columns.map(() => '?').join(', ');
       db.run(
         `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`,
-        columns.map((c) => row[c] as never)
+        columns.map((c) => stored(row[c]) as never)
       );
       persist();
       return row;
@@ -334,7 +393,7 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
       if (columns.length === 0) return;
       const setClause = columns.map((c) => `${c} = ?`).join(', ');
       db.run(`UPDATE ${table} SET ${setClause} WHERE id = ?`, [
-        ...columns.map((c) => patch[c] as never),
+        ...columns.map((c) => stored(patch[c]) as never),
         id as never,
       ]);
       persist();
@@ -352,7 +411,7 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
     },
 
     listDeleted<T>(table: string): T[] {
-      return queryAll<T>(`SELECT * FROM ${table} WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC`);
+      return readRows<T>(`SELECT * FROM ${table} WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC`);
     },
 
     restore(table: string, id: string): void {
@@ -382,6 +441,7 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
             db.run('ROLLBACK');
             throw err;
           }
+          await takePicturesOut(); // the other device may still have an older version of the app
           flush();
         }
         return { changed: plan.statements.length, localAhead: plan.localAhead, replace: plan.replace };

@@ -73,6 +73,8 @@ export interface SyncAdapter {
   backupRemote(file: RemoteFile): Promise<void>;
   /** Marks this device's data as the master copy, see DATA_EPOCH_KEY in packages/db's merge.ts. */
   markAsMaster(): Promise<void>;
+  /** Gets pictures the database refers to that aren't here yet. Returns how many arrived. */
+  fetchPictures(): Promise<number>;
   /** Merged rows have landed in the live database: anything showing data should reload it. */
   onDataChanged(): void;
   onStateChange(state: SyncState): void;
@@ -180,6 +182,7 @@ export function createSyncEngine(adapter: SyncAdapter) {
       if (result.changed > 0) adapter.onDataChanged();
       mustUpload = mustUpload || result.localAhead;
     }
+    if (remote && (await adapter.fetchPictures()) > 0) adapter.onDataChanged();
 
     if (mustUpload) await uploadNow(remote, startedAt, changesAtStart);
     else finish(startedAt, changesAtStart);
@@ -207,7 +210,12 @@ export function createSyncEngine(adapter: SyncAdapter) {
 
     /** Call once at startup. Returns immediately; the first sync happens in the background. */
     start() {
-      void autoSync();
+      void (async () => {
+        await autoSync();
+        // After a manual pull with Auto Sync off, the pictures still have to come.
+        if ((await isActive()) || !(await adapter.isConnected())) return;
+        if ((await adapter.fetchPictures()) > 0) adapter.onDataChanged();
+      })().catch(() => {}); // the next sync tries again
       if (!poll) poll = setInterval(() => void this.poke(), POLL_MS);
     },
 

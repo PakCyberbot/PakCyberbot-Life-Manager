@@ -5,12 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElectronDataStore, looksLikeSqlite, replaceFile, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
-import { toLocalDateKey } from '@life-manager/shared';
+import { toLocalDateKey, unusedBookFiles, type Book, type BookLocalFile, type StorageUse } from '@life-manager/shared';
 import type { DeviceSettings, OpenRequest } from '@life-manager/core/src/api';
 import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-manager/core/src/sync/syncEngine';
 import { createDriveSync, writeDriveSyncState } from './driveSync';
 import { createBackups, type Backups } from './backups';
 import { openSecretStore } from './secretStore';
+import { createPictures, type DesktopPictures } from './pictures';
+import { pictureType, tidyPictures } from '@life-manager/db/src/pictures';
 import type { SecretStore } from '@life-manager/db/src/secrets';
 import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core/src/backupFile';
 import { createDeviceSettings } from './deviceSettings';
@@ -81,9 +83,14 @@ function restartWithoutSaving() {
 
 /** Opens the database. If the file is damaged, sets it aside (never deletes it) and falls back to
  * the newest local backup that opens, so the app always starts. */
-async function openStore(dbPath: string, backups: Backups, secrets: SecretStore): Promise<{ store: ElectronDataStore; notice: string | null }> {
+async function openStore(
+  dbPath: string,
+  backups: Backups,
+  secrets: SecretStore,
+  pictures: DesktopPictures
+): Promise<{ store: ElectronDataStore; notice: string | null }> {
   try {
-    return { store: await createElectronDataStore(dbPath, secrets), notice: null };
+    return { store: await createElectronDataStore(dbPath, secrets, pictures), notice: null };
   } catch (err) {
     console.error('[main] could not open the database:', err);
   }
@@ -92,7 +99,7 @@ async function openStore(dbPath: string, backups: Backups, secrets: SecretStore)
   for (const backup of backups.list()) {
     try {
       fs.copyFileSync(backups.pathOf(backup.id)!, dbPath);
-      const restored = await createElectronDataStore(dbPath, secrets);
+      const restored = await createElectronDataStore(dbPath, secrets, pictures);
       return {
         store: restored,
         notice: `Your data file was damaged, so the backup from ${new Date(backup.createdAt).toLocaleString()} was opened instead. The damaged file was kept: ${damagedPath}`,
@@ -102,7 +109,7 @@ async function openStore(dbPath: string, backups: Backups, secrets: SecretStore)
     }
   }
   return {
-    store: await createElectronDataStore(dbPath, secrets),
+    store: await createElectronDataStore(dbPath, secrets, pictures),
     notice: `Your data file was damaged and there was no backup to open, so the app started empty. The damaged file was kept: ${damagedPath}. If you use Google Drive sync, reconnect it in Settings to get your data back.`,
   };
 }
@@ -418,8 +425,9 @@ async function fetchImageAsDataUri(imageUrl: string): Promise<string | null> {
     if (!imgRes.ok || Number(imgRes.headers.get('content-length') ?? 0) > MAX_PREVIEW_IMAGE_BYTES) return null;
     const buf = Buffer.from(await imgRes.arrayBuffer());
     if (buf.length > MAX_PREVIEW_IMAGE_BYTES) return null;
-    const contentType = imgRes.headers.get('content-type') ?? 'image/jpeg';
-    return `data:${contentType};base64,${buf.toString('base64')}`;
+    const type = pictureType(imgRes.headers.get('content-type'));
+    if (!type) return null;
+    return `data:${type};base64,${buf.toString('base64')}`;
   } catch {
     return null;
   }
@@ -622,9 +630,10 @@ app.whenReady().then(async () => {
   if (!isOnlyInstance) return;
   const dbPath = path.join(app.getPath('userData'), 'life-manager.sqlite');
   const backups = createBackups(dbPath);
-  const opened = await openStore(dbPath, backups, await openSecretStore(path.join(app.getPath('userData'), 'secrets.json')));
+  const pictures = createPictures(path.join(app.getPath('userData'), 'pictures'));
+  const opened = await openStore(dbPath, backups, await openSecretStore(path.join(app.getPath('userData'), 'secrets.json')), pictures);
   store = opened.store;
-  if (store.movedSecrets) writeDriveSyncState({ dirty: true }); // replace Drive's copy, which still has them
+  if (store.cleanedOnOpen) writeDriveSyncState({ dirty: true });
 
   // --- Automatic backups ---
   // One copy a day. Checked hourly too, for a computer that stays on for weeks.
@@ -632,6 +641,7 @@ app.whenReady().then(async () => {
     try {
       store!.flush();
       backups.createDailyIfDue();
+      void store!.picturesInUse().then((inUse) => tidyPictures(pictures, inUse));
     } catch (err) {
       console.error('[main] daily backup failed:', err);
     }
@@ -643,7 +653,7 @@ app.whenReady().then(async () => {
   // Runs entirely in the background, after the window is up: starting the app never waits for the
   // internet. Changes merged from another device are announced so open screens can reload.
   let onMerged = () => {};
-  const driveSync = createDriveSync(store, backups);
+  const driveSync = createDriveSync(store, backups, pictures);
   const engine = createSyncEngine(
     driveSync.createAdapter(dbPath, {
       onDataChanged: () => {
@@ -1073,9 +1083,8 @@ app.whenReady().then(async () => {
     const result = await askSave(options);
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
     try {
-      store!.flush(); // guarantee the copy reflects the very latest state, not whatever the debounced autosave last wrote
-      if (password) fs.writeFileSync(result.filePath, await lockBackup(fs.readFileSync(dbPath), password));
-      else fs.copyFileSync(dbPath, result.filePath);
+      const bytes = await store!.exportComplete();
+      fs.writeFileSync(result.filePath, password ? await lockBackup(bytes, password) : bytes);
       return { ok: true, path: result.filePath };
     } catch (err) {
       return { ok: false, error: String(err) };
@@ -1132,6 +1141,35 @@ app.whenReady().then(async () => {
     writeDriveSyncState({ dirty: true, needsDecision: true });
     restartWithoutSaving();
   }
+
+  // --- Storage ---
+  const booksDir = path.join(app.getPath('userData'), 'Books');
+  const bookFiles = () =>
+    fs.existsSync(booksDir) ? fs.readdirSync(booksDir).map((name) => ({ name, size: fs.statSync(path.join(booksDir, name)).size })) : [];
+  const unusedPdfs = () => {
+    const all = <T,>(table: string) => [...store!.list<T>(table), ...store!.listDeleted<T>(table)];
+    return unusedBookFiles(bookFiles(), all<Book>('books'), all<BookLocalFile>('bookLocalFiles'));
+  };
+  const sum = (files: { size: number }[]) => files.reduce((total, f) => total + f.size, 0);
+  ipcMain.handle('storage:usage', async (): Promise<StorageUse> => {
+    const inUse = await store!.picturesInUse();
+    const [images, books, copies] = [pictures.list(), bookFiles(), backups.list()];
+    return {
+      parts: [
+        { id: 'database', bytes: fs.statSync(dbPath).size },
+        { id: 'pictures', bytes: sum(images), count: images.length },
+        { id: 'books', bytes: sum(books), count: books.length },
+        { id: 'backups', bytes: sum(copies), count: copies.length },
+      ],
+      unusedBytes: sum(images.filter((p) => !inUse.has(p.name))) + sum(unusedPdfs()),
+    };
+  });
+  ipcMain.handle('storage:cleanUp', async () => {
+    await tidyPictures(pictures, await store!.picturesInUse(), new Date(), 0);
+    for (const { name } of unusedPdfs()) fs.rmSync(path.join(booksDir, name), { force: true });
+    store!.shrink();
+    engine.markChanged();
+  });
 
   ipcMain.handle('backup:list', () => backups.list());
   ipcMain.handle('backup:create', () => {

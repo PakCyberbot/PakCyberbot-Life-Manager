@@ -39,6 +39,7 @@ import { SampleDataCard } from '../components/settings/SampleDataCard';
 import { RemindersCard } from '../components/settings/RemindersCard';
 import { AiProvidersCard } from '../components/settings/AiProvidersCard';
 import { BackupCard } from '../components/settings/BackupCard';
+import { ExportListCard, StorageCard } from '../components/settings/StorageCard';
 import { TrashCard } from '../components/settings/TrashCard';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
 import { renderQuoteMarkdown } from '../lib/quoteMarkdown';
@@ -239,6 +240,8 @@ export function SettingsScreen() {
         </>
       ),
     },
+    { tab: 'data', words: 'export list spreadsheet csv json excel savings tasks books', card: <ExportListCard /> },
+    { tab: 'data', words: 'storage space size clean up pictures deleted', card: <StorageCard /> },
     {
       tab: 'data',
       words: 'trash deleted restore undo',

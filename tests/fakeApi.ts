@@ -81,6 +81,7 @@ export function createFakeApi(): LifeManagerApi {
     media: new Proxy({}, { get: (_t, p) => notImplemented(`media.${String(p)}`) }) as LifeManagerApi['media'],
     drive: new Proxy({}, { get: (_t, p) => notImplemented(`drive.${String(p)}`) }) as LifeManagerApi['drive'],
     backup: new Proxy({}, { get: (_t, p) => notImplemented(`backup.${String(p)}`) }) as LifeManagerApi['backup'],
+    storage: new Proxy({}, { get: (_t, p) => notImplemented(`storage.${String(p)}`) }) as LifeManagerApi['storage'],
     news: new Proxy({}, { get: (_t, p) => notImplemented(`news.${String(p)}`) }) as LifeManagerApi['news'],
     entertainment: new Proxy({}, { get: (_t, p) => notImplemented(`entertainment.${String(p)}`) }) as LifeManagerApi['entertainment'],
     earningWays: new Proxy({}, { get: (_t, p) => notImplemented(`earningWays.${String(p)}`) }) as LifeManagerApi['earningWays'],

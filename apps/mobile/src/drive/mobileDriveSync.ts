@@ -25,6 +25,7 @@ import { CapacitorHttp, type HttpOptions, type HttpResponse } from '@capacitor/c
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { FileTransfer } from '@capacitor/file-transfer';
 import {
+  createPictureSync,
   createSyncEngine,
   SyncError,
   type DeviceSyncState,
@@ -38,6 +39,8 @@ import {
 } from '@life-manager/core';
 import { DATA_EPOCH_KEY } from '@life-manager/db/src/merge';
 import type { MobileDataStore } from '@life-manager/db/src/capacitorDriver';
+import { isPictureName } from '@life-manager/db/src/pictures';
+import type { MobilePictures } from '../native/pictures';
 import type { MobileBackups } from '../api/mobileBackups';
 import { LoopbackAuth } from '../native/loopbackAuth';
 import { base64ToBytes } from '@life-manager/ui';
@@ -45,6 +48,7 @@ import { openDatabaseFile } from './readDatabase';
 
 const SCOPES = 'https://www.googleapis.com/auth/drive.file openid email';
 const DRIVE_FOLDER_NAME = 'PakCyberbot Life Manager';
+const PICTURES_FOLDER_NAME = 'Pictures';
 const DB_FILE_NAME = 'life-manager.sqlite';
 const OAUTH_TIMEOUT_MS = 120_000;
 
@@ -122,7 +126,7 @@ export function writeDriveSyncState(patch: DeviceSyncState): void {
   }
 }
 
-export function createMobileDriveSync(store: MobileDataStore, backups: MobileBackups): DriveApi & { engine: SyncEngine } {
+export function createMobileDriveSync(store: MobileDataStore, backups: MobileBackups, pictures: MobilePictures): DriveApi & { engine: SyncEngine } {
   let stateListeners: Array<(state: SyncState) => void> = [];
   let dataListeners: Array<() => void> = [];
 
@@ -178,6 +182,7 @@ export function createMobileDriveSync(store: MobileDataStore, backups: MobileBac
     await store.setSetting('googleConnectedEmail', '');
     // The next account's Drive has its own history. Comparing against this one's could hide changes.
     writeDriveSyncState({ driveFileModifiedTime: undefined, lastSyncedAt: undefined });
+    pictureSync.forget();
     void engine.refresh();
   }
 
@@ -289,9 +294,9 @@ export function createMobileDriveSync(store: MobileDataStore, backups: MobileBac
     });
   }
 
-  async function findOrCreateFolder(accessToken: string): Promise<string> {
+  async function findOrCreateFolder(accessToken: string, name = DRIVE_FOLDER_NAME, parentId?: string): Promise<string> {
     const q = encodeURIComponent(
-      `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+      `name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false${parentId ? ` and '${parentId}' in parents` : ''}`
     );
     const listRes = await request({
       url: `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`,
@@ -299,15 +304,100 @@ export function createMobileDriveSync(store: MobileDataStore, backups: MobileBac
     });
     const listData = (listRes.data ?? {}) as { files?: { id: string }[] };
     if (listData.files?.length) return listData.files[0].id;
+    return createFile(accessToken, {
+      name,
+      mimeType: 'application/vnd.google-apps.folder',
+      ...(parentId ? { parents: [parentId] } : {}),
+    });
+  }
 
-    const createRes = await request({
+  /** Makes an empty file or a folder in Drive and returns its id. */
+  async function createFile(accessToken: string, metadata: object): Promise<string> {
+    const res = await request({
       url: 'https://www.googleapis.com/drive/v3/files',
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      data: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+      data: JSON.stringify(metadata),
     });
-    return (createRes.data as { id: string }).id;
+    const id = (res.data as { id?: string } | undefined)?.id;
+    if (!id) throw new SyncError('other', 'Could not create the Drive file.');
+    return id;
   }
+
+  /** Sends a file's contents to an existing Drive file, returning Drive's answer. */
+  async function sendContents(accessToken: string, fileId: string, path: string): Promise<string | undefined> {
+    let result: Awaited<ReturnType<typeof FileTransfer.uploadFile>>;
+    try {
+      result = await FileTransfer.uploadFile({
+        url: `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,modifiedTime`,
+        path,
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/octet-stream' },
+        connectTimeout: 30_000,
+        readTimeout: 30_000,
+      });
+    } catch {
+      throw new SyncError('offline', OFFLINE_MESSAGE);
+    }
+    const code = Number(result.responseCode);
+    if (code < 200 || code >= 300) throw errorForStatus(code, result.response);
+    return result.response;
+  }
+
+  const picturesFolder = async (accessToken: string) =>
+    findOrCreateFolder(accessToken, PICTURES_FOLDER_NAME, await findOrCreateFolder(accessToken));
+
+  const pictureSync = createPictureSync({
+    inUse: () => store.picturesInUse(),
+    onDevice: async () => new Set((await pictures.list()).map((p) => p.name)),
+    readRemoved: async () => pictures.readNotes().removed ?? [],
+    clearRemoved: async () => pictures.writeNotes({ ...pictures.readNotes(), removed: [] }),
+    async list() {
+      const accessToken = await getAccessToken();
+      const q = encodeURIComponent(`'${await picturesFolder(accessToken)}' in parents and trashed=false`);
+      const found = new Map<string, string>();
+      let page = '';
+      do {
+        const res = await request({
+          url: `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&pageSize=1000&fields=nextPageToken,files(id,name,size)${page && `&pageToken=${encodeURIComponent(page)}`}`,
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const data = (res.data ?? {}) as { files?: { id: string; name: string; size?: string }[]; nextPageToken?: string };
+        // An empty one is an upload that was cut off: it counts as not there.
+        for (const { id, name, size } of data.files ?? []) if (isPictureName(name) && Number(size) > 0) found.set(name, id);
+        page = data.nextPageToken ?? '';
+      } while (page);
+      return found;
+    },
+    async upload(name) {
+      const accessToken = await getAccessToken();
+      const fileId = await createFile(accessToken, { name, parents: [await picturesFolder(accessToken)] });
+      await sendContents(accessToken, fileId, await pictures.pathOf(name));
+    },
+    async download(id, name) {
+      const accessToken = await getAccessToken();
+      const temp = `${await pictures.pathOf(name)}.download`;
+      try {
+        await FileTransfer.downloadFile({
+          url: `https://www.googleapis.com/drive/v3/files/${id}?alt=media`,
+          path: temp,
+          headers: { Authorization: `Bearer ${accessToken}` },
+          connectTimeout: 30_000,
+          readTimeout: 30_000,
+        });
+        const { data } = await Filesystem.readFile({ path: temp });
+        return (await pictures.save(name.slice(65), String(data))) === name;
+      } catch {
+        throw new SyncError('offline', OFFLINE_MESSAGE);
+      } finally {
+        await discard(temp);
+      }
+    },
+    async remove(id) {
+      const accessToken = await getAccessToken();
+      await request({ url: `https://www.googleapis.com/drive/v3/files/${id}`, method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` } });
+    },
+  });
 
   async function findRemote(): Promise<RemoteFile | null> {
     const accessToken = await getAccessToken();
@@ -328,44 +418,19 @@ export function createMobileDriveSync(store: MobileDataStore, backups: MobileBac
   }
 
   async function upload(existing: RemoteFile | null): Promise<{ modifiedTime?: string }> {
+    await pictureSync.send();
     const accessToken = await getAccessToken();
     const dbFilePath = await databasePath();
 
     // The native connection stays open and writes to a side file (WAL) first. Without this, the
     // newest changes could be missing from the file about to be uploaded.
     await store.checkpoint();
-    let fileId = existing?.id ?? null;
-
     // Drive's uploadType=media endpoint only sets file *content*, so a brand new file needs its
     // name and folder created first.
-    if (!fileId) {
-      const createRes = await request({
-        url: 'https://www.googleapis.com/drive/v3/files',
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        data: JSON.stringify({ name: DB_FILE_NAME, parents: [await findOrCreateFolder(accessToken)] }),
-      });
-      fileId = (createRes.data as { id?: string } | undefined)?.id ?? null;
-      if (!fileId) throw new SyncError('other', 'Could not create the Drive file.');
-    }
-
-    let result: Awaited<ReturnType<typeof FileTransfer.uploadFile>>;
+    const fileId = existing?.id ?? (await createFile(accessToken, { name: DB_FILE_NAME, parents: [await findOrCreateFolder(accessToken)] }));
+    const answer = await sendContents(accessToken, fileId, dbFilePath);
     try {
-      result = await FileTransfer.uploadFile({
-        url: `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,modifiedTime`,
-        path: dbFilePath,
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/octet-stream' },
-        connectTimeout: 30_000,
-        readTimeout: 30_000,
-      });
-    } catch {
-      throw new SyncError('offline', OFFLINE_MESSAGE);
-    }
-    const code = Number(result.responseCode);
-    if (code < 200 || code >= 300) throw errorForStatus(code, result.response);
-    try {
-      return JSON.parse(result.response ?? '{}') as { modifiedTime?: string };
+      return JSON.parse(answer ?? '{}') as { modifiedTime?: string };
     } catch {
       return {}; // uploaded fine; the next check just treats Drive's copy as "maybe newer"
     }
@@ -454,6 +519,7 @@ export function createMobileDriveSync(store: MobileDataStore, backups: MobileBac
         await discard(tempPath);
       }
     },
+    fetchPictures: () => pictureSync.fetch(),
     async replaceLocal(file) {
       const tempPath = await download(file);
       await backups.create('before-pull');

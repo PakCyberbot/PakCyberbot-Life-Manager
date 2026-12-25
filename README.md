@@ -34,7 +34,8 @@ A local-first, cross-platform personal life management app — goals (with tasks
 - **Your keys stay put** — API keys and the Google sign-in are protected by Windows or Android on each device, and are never in Drive copies or backups. Exported backups can be locked with a password
 - **AI provider** — Gemini, OpenAI or Anthropic with your own API key; **Ollama** for a private, free model on your own computer; or, on desktop, a command-line tool you're already signed in to (Claude Code, Codex, opencode). Pick the model for each one from a live list, and a second provider for when the first fails. "Check now" in Settings shows whether it's working
 - **Google Drive sync** — connect your own Drive and turn on **Auto Sync**: changes from your computer and phone are combined row by row, in the background, so editing on both never loses either. A small badge shows whether you're synced, offline or need to sign in again. In the rare case it can't decide, it asks, and keeps a backup of the other version
-- **Backups and Trash** — automatic daily backups you can restore from Settings, plus export/import as a plain file. Every delete can be undone, and stays in Trash for 30 days
+- **Backups and Trash** — automatic daily backups you can restore from Settings, plus export/import as a plain file. Every delete can be undone, and stays in Trash for 30 days. Settings shows what is using space and can clean up
+- **Your lists as files** — export savings, tasks or books as a spreadsheet (CSV) or JSON
 - Light / dark / system theme, opens maximized by default; date/time fields open their calendar/clock picker on a click anywhere in the field
 
 ## Getting started

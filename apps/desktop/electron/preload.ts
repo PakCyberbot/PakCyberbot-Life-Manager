@@ -75,6 +75,10 @@ const api: LifeManagerApi = {
       return () => ipcRenderer.removeListener('drive:dataChanged', listener);
     },
   },
+  storage: {
+    usage: () => ipcRenderer.invoke('storage:usage'),
+    cleanUp: () => ipcRenderer.invoke('storage:cleanUp'),
+  },
   backup: {
     exportDatabase: (password) => ipcRenderer.invoke('db:export', password),
     importDatabase: () => ipcRenderer.invoke('db:import'),

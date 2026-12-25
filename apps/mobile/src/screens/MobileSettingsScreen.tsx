@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppLockCard, Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, AiKeysCard, BackupCard, DriveSyncCard, RemindersCard, TrashCard, buzz, VIBRATION_OFF_KEY } from '@life-manager/ui';
+import { AppLockCard, Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, AiKeysCard, BackupCard, ExportListCard, StorageCard, DriveSyncCard, RemindersCard, TrashCard, buzz, VIBRATION_OFF_KEY } from '@life-manager/ui';
 import { getApi, useSettingsStore } from '@life-manager/core';
 import type { ClockStyle, ClockTimeFormat } from '@life-manager/core';
 import { ExternalLink } from 'lucide-react';
@@ -32,6 +32,8 @@ export function MobileSettingsScreen({ onNavigate }: { onNavigate: (s: MobileScr
         <SampleDataCard />
         <BackupCard />
         <DriveSyncCard />
+        <ExportListCard />
+        <StorageCard />
         <TrashCard />
         <HelpCard />
       </div>

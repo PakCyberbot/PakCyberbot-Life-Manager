@@ -17,11 +17,15 @@ import path from 'node:path';
 import { looksLikeSqlite, replaceFile, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
 import { DATA_EPOCH_KEY } from '@life-manager/db/src/merge';
 import { SyncError, type DeviceSyncState, type RemoteFile, type SyncAdapter, type SyncState } from '@life-manager/core/src/sync/syncEngine';
+import { createPictureSync } from '@life-manager/core/src/sync/pictureSync';
+import { isPictureName } from '@life-manager/db/src/pictures';
 import type { Backups } from './backups';
+import type { DesktopPictures } from './pictures';
 
 const SCOPES = 'https://www.googleapis.com/auth/drive.file openid email';
 const DRIVE_FOLDER_NAME = 'PakCyberbot Life Manager';
 const BOOKS_FOLDER_NAME = 'Books';
+const PICTURES_FOLDER_NAME = 'Pictures';
 const DB_FILE_NAME = 'life-manager.sqlite';
 const OAUTH_TIMEOUT_MS = 120_000;
 
@@ -99,7 +103,7 @@ async function request(url: string, init: RequestInit = {}, timeoutMs = 20_000):
 
 const TRANSFER_TIMEOUT_MS = 5 * 60_000;
 
-export function createDriveSync(store: ElectronDataStore, backups: Backups) {
+export function createDriveSync(store: ElectronDataStore, backups: Backups, pictures: DesktopPictures) {
   function credentials() {
     return {
       clientId: store.getSetting('googleClientId'),
@@ -152,6 +156,7 @@ export function createDriveSync(store: ElectronDataStore, backups: Backups) {
     store.setSetting('googleConnectedEmail', '');
     // The next account's Drive has its own history. Comparing against this one's could hide changes.
     writeDriveSyncState({ driveFileModifiedTime: undefined, lastSyncedAt: undefined });
+    pictureSync.forget();
   }
 
   /** Runs the installed-app OAuth loopback flow (RFC 8252): open the system
@@ -321,6 +326,49 @@ export function createDriveSync(store: ElectronDataStore, backups: Backups) {
     return createData.id;
   }
 
+  const picturesFolder = async (accessToken: string) =>
+    findOrCreateSubfolder(accessToken, PICTURES_FOLDER_NAME, await findOrCreateFolder(accessToken));
+
+  const pictureSync = createPictureSync({
+    inUse: () => store.picturesInUse(),
+    onDevice: async () => new Set(pictures.list().map((p) => p.name)),
+    readRemoved: async () => pictures.readNotes().removed ?? [],
+    clearRemoved: async () => pictures.writeNotes({ ...pictures.readNotes(), removed: [] }),
+    async list() {
+      const accessToken = await getAccessToken();
+      const q = encodeURIComponent(`'${await picturesFolder(accessToken)}' in parents and trashed=false`);
+      const found = new Map<string, string>();
+      let page = '';
+      do {
+        const res = await request(
+          `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&pageSize=1000&fields=nextPageToken,files(id,name)${page && `&pageToken=${encodeURIComponent(page)}`}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const data = (await res.json()) as { files?: { id: string; name: string }[]; nextPageToken?: string };
+        for (const { id, name } of data.files ?? []) if (isPictureName(name)) found.set(name, id);
+        page = data.nextPageToken ?? '';
+      } while (page);
+      return found;
+    },
+    async upload(name) {
+      const accessToken = await getAccessToken();
+      const metadata = { name, parents: [await picturesFolder(accessToken)] };
+      await uploadMultipart(accessToken, null, metadata, 'application/octet-stream', fs.readFileSync(pictures.pathOf(name)));
+    },
+    async download(id, name) {
+      const res = await request(
+        `https://www.googleapis.com/drive/v3/files/${id}?alt=media`,
+        { headers: { Authorization: `Bearer ${await getAccessToken()}` } },
+        TRANSFER_TIMEOUT_MS
+      );
+      const base64 = Buffer.from(await res.arrayBuffer()).toString('base64');
+      return pictures.save(name.slice(65), base64) === name;
+    },
+    async remove(id) {
+      await request(`https://www.googleapis.com/drive/v3/files/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await getAccessToken()}` } });
+    },
+  });
+
   async function findRemote(): Promise<RemoteFile | null> {
     const accessToken = await getAccessToken();
     const folderId = await findOrCreateFolder(accessToken);
@@ -333,6 +381,7 @@ export function createDriveSync(store: ElectronDataStore, backups: Backups) {
   }
 
   async function upload(dbFilePath: string, existing: RemoteFile | null): Promise<{ modifiedTime?: string }> {
+    await pictureSync.send();
     const accessToken = await getAccessToken();
     store.flush(); // saves are delayed by a moment; what's uploaded has to include the latest change
     const metadata = existing ? {} : { name: DB_FILE_NAME, parents: [await findOrCreateFolder(accessToken)] };
@@ -449,6 +498,7 @@ export function createDriveSync(store: ElectronDataStore, backups: Backups) {
           backups.create('before-sync');
         });
       },
+      fetchPictures: () => pictureSync.fetch(),
       async replaceLocal(file) {
         const bytes = await download(file);
         store.flush();
