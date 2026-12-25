@@ -59,6 +59,9 @@ export interface OpenRequest {
   quickAdd?: boolean;
 }
 
+/** `path` is relative to the folder, with `/`; for a single file it's its name. */
+export type FilesRead = { ok: true; isFolder: boolean; files: { path: string; base64: string }[] } | { ok: false; reason: 'missing' | 'too-big' };
+
 /** Main-process only capabilities: filesystem, native dialogs, launching external apps. */
 export interface SystemApi {
   hostname(): Promise<string>;
@@ -70,6 +73,11 @@ export interface SystemApi {
   /** Files and folders added on another computer that are on this one too (Google Drive, OneDrive…):
    * their path → where they are here. Ones that aren't here are left out. */
   findLocalPaths(paths: string[]): Promise<Record<string, string>>;
+  /** A file, or everything inside a folder, unless it's more than `maxBytes` together. */
+  readFiles(path: string, maxBytes: number): Promise<FilesRead>;
+  /** Saves a file that came with an imported mind map in the app's own folder: `books`, or
+   * `maps/<id>`. Answers its path, or null if it can't be saved or isn't safe to. */
+  keepFile(file: { folder: string; path: string[]; base64: string }): Promise<string | null>;
   /** null where there's no such thing (the phone). */
   getDeviceSettings(): Promise<DeviceSettings | null>;
   setDeviceSettings(patch: Partial<DeviceSettings>): Promise<DeviceSettings>;

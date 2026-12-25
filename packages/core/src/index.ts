@@ -39,5 +39,7 @@ export * from './stores/useAiStatusStore';
 export * from './reminderData';
 export * from './stores/libraryStores';
 export * from './article';
+export * from './mindMapZip';
+export { fromBase64, toBase64 } from './bytes';
 export { hasBiometrics, MIN_PIN_LENGTH, setBiometrics, useLockStore, type Biometrics } from './appLock';
 export { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, MIN_BACKUP_PASSWORD, unlockBackup } from './backupFile';

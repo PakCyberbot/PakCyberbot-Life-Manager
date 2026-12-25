@@ -859,3 +859,4 @@ export * from './aiHelp';
 export * from './storage';
 export * from './version';
 export * from './localPaths';
+export * from './safeFiles';

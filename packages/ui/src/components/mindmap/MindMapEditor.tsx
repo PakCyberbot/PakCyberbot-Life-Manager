@@ -226,6 +226,7 @@ export function MindMapEditor({
   onOpenReference,
   allowLocalPaths = false,
   exportName,
+  onExportAll,
   readOnly = false,
   className,
 }: {
@@ -242,6 +243,8 @@ export function MindMapEditor({
   allowLocalPaths?: boolean;
   /** The file name for exporting as a picture or PDF; without it there's no export button. */
   exportName?: string;
+  /** Saves the map with every picture and file on it. */
+  onExportAll?: () => void;
   className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1719,7 +1722,7 @@ export function MindMapEditor({
             <Workflow size={16} />
           </ToolButton>
           {exportName !== undefined && (
-            <ToolButton active={panel === 'export'} title="Save as a picture or PDF" disabled={isEmpty || !!exporting} onClick={() => setPanel((p) => (p === 'export' ? null : 'export'))}>
+            <ToolButton active={panel === 'export'} title="Export: picture, PDF, or everything" disabled={isEmpty || !!exporting} onClick={() => setPanel((p) => (p === 'export' ? null : 'export'))}>
               <Download size={16} />
             </ToolButton>
           )}
@@ -1738,6 +1741,18 @@ export function MindMapEditor({
                 {kind === 'png' ? 'Picture (PNG)' : 'PDF'}
               </button>
             ))}
+            {onExportAll && (
+              <button
+                className="h-8 rounded-lg px-3 text-xs font-medium text-muted hover:bg-border/50 hover:text-foreground"
+                title="With all its pictures and files, to keep or to import into another Life Manager"
+                onClick={() => {
+                  setPanel(null);
+                  onExportAll();
+                }}
+              >
+                Everything (ZIP)
+              </button>
+            )}
           </div>
         )}
 

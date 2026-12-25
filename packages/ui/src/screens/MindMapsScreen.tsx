@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Copy, Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Copy, Download, FileUp, Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
   getApi,
+  packMindMap,
+  showToast,
+  unpackMindMap,
   useFileManagerStore,
   useLocalPathsStore,
   useMindMapsStore,
@@ -67,6 +70,27 @@ async function openReferenceOnDesktop(node: MindMapNode, onNavigate: (s: ScreenI
   }
 }
 
+const listed = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '));
+
+async function exportAll(id: string) {
+  const map = useMindMapsStore.getState().maps.find((m) => m.id === id);
+  if (!map) return;
+  showToast('Packing the map with its files…');
+  // Lets that show before the work holds up the window.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    const { name, base64, left } = await packMindMap(map);
+    const result = await getApi().system.saveFile({ name, base64 });
+    if (result.cancelled) return;
+    if (!result.ok) return showToast(result.error ?? "The file couldn't be saved.", { tone: 'error' });
+    if (left.length) showToast(`Saved, but without ${listed(left)}.`, { tone: 'error' });
+    else showToast('Saved the map with everything on it.', { tone: 'success' });
+  } catch (err) {
+    console.error('[mind maps] export:', err);
+    showToast("The map couldn't be exported.", { tone: 'error' });
+  }
+}
+
 /** The map a reference card navigated away from — coming back to Mind Maps reopens it directly
  * instead of dropping you on the list, so "check that goal, come back" stays one round trip. */
 let returnToMapId: string | null = null;
@@ -102,6 +126,24 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
 
   const openMap = maps.find((m) => m.id === openId) ?? null;
 
+  const importInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const { map, left, addedToLibrary } = await unpackMindMap(new Uint8Array(await file.arrayBuffer()));
+      setOpenId(map.id);
+      const added = addedToLibrary ? ` ${addedToLibrary} item${addedToLibrary === 1 ? '' : 's'} added to your Library.` : '';
+      if (left.length) showToast(`Imported “${map.title}” without ${listed(left)}.${added}`, { tone: 'error' });
+      else showToast(`Imported “${map.title}”.${added}`, { tone: 'success' });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "That file couldn't be imported.", { tone: 'error' });
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const [choosing, setChoosing] = useState(false);
   const createAndOpen = () => setChoosing(true);
   const createFrom = async (template?: (typeof MIND_MAP_TEMPLATES)[number]) => {
@@ -117,10 +159,27 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
           <h1 className="text-2xl font-semibold tracking-tight">Mind Maps</h1>
           <p className="mt-1 text-sm text-muted">Free-form canvases for developing ideas — text, images, connections, and drawing.</p>
         </div>
-        <Button onClick={createAndOpen}>
-          <Plus size={16} />
-          New mind map
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          <Button variant="outline" disabled={importing} title="Open a mind map someone exported as a ZIP" onClick={() => importInput.current?.click()}>
+            <FileUp size={16} />
+            {importing ? 'Importing…' : 'Import'}
+          </Button>
+          <input
+            ref={importInput}
+            type="file"
+            accept=".zip"
+            hidden
+            aria-label="Mind map file"
+            onChange={(e) => {
+              void importFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <Button onClick={createAndOpen}>
+            <Plus size={16} />
+            New mind map
+          </Button>
+        </div>
       </div>
 
       {maps.length > 6 && (
@@ -152,6 +211,7 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
               onOpen={() => setOpenId(m.id)}
               onRename={() => setRenaming(m)}
               onDuplicate={() => duplicateMap(m.id)}
+              onExport={() => void exportAll(m.id)}
               onDelete={() => setDeleting(m)}
             />
           ))}
@@ -205,12 +265,14 @@ function MindMapCard({
   onOpen,
   onRename,
   onDuplicate,
+  onExport,
   onDelete,
 }: {
   map: MindMap;
   onOpen: () => void;
   onRename: () => void;
   onDuplicate: () => void;
+  onExport: () => void;
   onDelete: () => void;
 }) {
   const counts = useMemo(() => {
@@ -237,6 +299,9 @@ function MindMapCard({
           </button>
           <button onClick={onDuplicate} title="Duplicate" className="text-muted hover:text-foreground">
             <Copy size={13} />
+          </button>
+          <button onClick={onExport} title="Export with all its files" className="text-muted hover:text-foreground">
+            <Download size={13} />
           </button>
           <button onClick={onDelete} title="Delete" className="text-muted hover:text-red-500">
             <Trash2 size={13} />
@@ -364,6 +429,10 @@ function MindMapWorkspace({
         onOpenReference={onOpenReference}
         allowLocalPaths
         exportName={title}
+        onExportAll={async () => {
+          await flush();
+          await exportAll(map.id);
+        }}
         className="min-h-0 flex-1"
       />
     </div>

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElectronDataStore, looksLikeSqlite, replaceFile, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
-import { toLocalDateKey, unusedBookFiles, type Book, type BookLocalFile, type StorageUse } from '@life-manager/shared';
+import { toLocalDateKey, unusedBookFiles, type Book, type BookLocalFile, type MindMap, type StorageUse } from '@life-manager/shared';
 import type { DeviceSettings, OpenRequest } from '@life-manager/core/src/api';
 import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-manager/core/src/sync/syncEngine';
 import { createDriveSync, writeDriveSyncState } from './driveSync';
@@ -17,6 +17,7 @@ import { pictureType, tidyPictures } from '@life-manager/db/src/pictures';
 import type { SecretStore } from '@life-manager/db/src/secrets';
 import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core/src/backupFile';
 import { createDeviceSettings } from './deviceSettings';
+import { keepFile, readFiles, unusedMapFolders } from './files';
 import { findLocalPaths } from './localPaths';
 import { createReminders } from './reminders';
 import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
@@ -780,6 +781,8 @@ app.whenReady().then(async () => {
     }
   });
   ipcMain.handle('system:findLocalPaths', (_e, paths: string[]) => findLocalPaths(paths));
+  ipcMain.handle('system:readFiles', (_e, target: string, maxBytes: number) => readFiles(target, maxBytes));
+  ipcMain.handle('system:keepFile', (_e, file: { folder: string; path: string[]; base64: string }) => keepFile(app.getPath('userData'), file));
   ipcMain.handle('system:detectPdfReader', () => detectPdfReader());
   ipcMain.handle('system:openBookInApp', (_e, input) => openBookInAppWindow(input));
   ipcMain.handle('system:openBookExternally', (_e, input) => openBookExternally(input));
@@ -1168,6 +1171,7 @@ app.whenReady().then(async () => {
     const all = <T,>(table: string) => [...store!.list<T>(table), ...store!.listDeleted<T>(table)];
     return unusedBookFiles(bookFiles(), all<Book>('books'), all<BookLocalFile>('bookLocalFiles'));
   };
+  const unusedMapFiles = () => unusedMapFolders(app.getPath('userData'), [...store!.list<MindMap>('mindMaps'), ...store!.listDeleted<MindMap>('mindMaps')]);
   const sum = (files: { size: number }[]) => files.reduce((total, f) => total + f.size, 0);
   ipcMain.handle('storage:usage', async (): Promise<StorageUse> => {
     const inUse = await store!.picturesInUse();
@@ -1179,12 +1183,13 @@ app.whenReady().then(async () => {
         { id: 'books', bytes: sum(books), count: books.length },
         { id: 'backups', bytes: sum(copies), count: copies.length },
       ],
-      unusedBytes: sum(images.filter((p) => !inUse.has(p.name))) + sum(unusedPdfs()),
+      unusedBytes: sum(images.filter((p) => !inUse.has(p.name))) + sum(unusedPdfs()) + sum(unusedMapFiles()),
     };
   });
   ipcMain.handle('storage:cleanUp', async () => {
     await tidyPictures(pictures, await store!.picturesInUse(), new Date(), 0);
     for (const { name } of unusedPdfs()) fs.rmSync(path.join(booksDir, name), { force: true });
+    for (const folder of unusedMapFiles()) fs.rmSync(folder.path, { recursive: true, force: true });
     store!.shrink();
     engine.markChanged();
   });
