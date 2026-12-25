@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, ThemeToggle, Switch, Button, Field, Select, Textarea, BackupCard, DriveSyncCard, TrashCard } from '@life-manager/ui';
+import { Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, BackupCard, DriveSyncCard, TrashCard } from '@life-manager/ui';
 import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
 import type { ClockStyle, ClockTimeFormat } from '@life-manager/core';
 import { Bell, ExternalLink } from 'lucide-react';
 import { SectionHeader } from '../components/SectionHeader';
-import type { MobileScreenId } from '../navigation';
+import { MOBILE_SECTIONS, type MobileScreenId } from '../navigation';
 import {
   cancelTimeTableNotifications,
   scheduleTimeTableNotifications,
@@ -26,20 +26,70 @@ export function MobileSettingsScreen({ onNavigate }: { onNavigate: (s: MobileScr
             <CardTitle>Appearance</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <ThemeToggle />
+            <ThemePicker />
+            <PrivacyField />
             <ClockStyleField />
           </CardContent>
         </Card>
 
+        <BottomBarCard />
         <TimeTableNotificationsCard />
         <CalendarNotificationsCard />
         <BlogDigestPromptCard />
+        <SampleDataCard />
         <BackupCard />
         <DriveSyncCard />
         <TrashCard />
         <HelpCard />
       </div>
     </div>
+  );
+}
+
+function PrivacyField() {
+  const { prefs, setPref } = useSettingsStore();
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="text-sm">
+        Privacy mode
+        <span className="block text-xs text-muted">Covers money and health numbers.</span>
+      </p>
+      <Switch checked={prefs.privacyMode} onChange={(on) => void setPref('privacyMode', on)} label="Privacy mode" />
+    </div>
+  );
+}
+
+const MAX_TABS = 3;
+
+function BottomBarCard() {
+  const { prefs, setPref, enabledSections } = useSettingsStore();
+  const chosen = prefs.mobileTabs;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Bottom bar</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm text-muted">Pick up to {MAX_TABS} sections to keep between Today and More.</p>
+        <div className="flex flex-wrap gap-2">
+          {MOBILE_SECTIONS.filter((id) => enabledSections[id] !== false).map((id) => {
+            const { label, icon: Icon } = sectionMeta(id);
+            const on = chosen.includes(id);
+            return (
+              <button
+                key={id}
+                aria-pressed={on}
+                disabled={!on && chosen.length >= MAX_TABS}
+                onClick={() => void setPref('mobileTabs', on ? chosen.filter((c) => c !== id) : [...chosen, id])}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium disabled:opacity-40 ${on ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted'}`}
+              >
+                <Icon size={14} /> {label}
+              </button>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

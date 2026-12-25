@@ -42,7 +42,7 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
 
       <Card className="mb-5 p-5 text-center">
         <p className="text-xs text-muted">Total savings</p>
-        <p className="mt-1 text-3xl font-semibold tracking-tight text-accentMoney">{formatCurrency(total, currency)}</p>
+        <p className="mt-1 text-3xl font-semibold tracking-tight text-accentMoney"><span className="private">{formatCurrency(total, currency)}</span></p>
       </Card>
 
       <div className="mb-2 flex items-center justify-between">
@@ -109,7 +109,7 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
                 <div className="flex items-center gap-2">
                   <p className={`text-sm font-medium ${e.type === 'add' ? 'text-emerald-500' : 'text-red-500'}`}>
                     {e.type === 'add' ? '+' : '-'}
-                    {formatCurrency(e.amount, currency)}
+                    <span className="private">{formatCurrency(e.amount, currency)}</span>
                   </p>
                   {editMode && (
                     <>
@@ -159,7 +159,7 @@ function WishlistRow({
         <p className="text-xs capitalize text-muted">{w.category}</p>
       </div>
       <div className="shrink-0 text-right">
-        {w.estimatedCost != null && <p className="text-sm font-medium">{formatCurrency(w.estimatedCost, currency)}</p>}
+        {w.estimatedCost != null && <p className="text-sm font-medium"><span className="private">{formatCurrency(w.estimatedCost, currency)}</span></p>}
         {editMode ? (
           <select
             value={w.status}
@@ -178,10 +178,10 @@ function WishlistRow({
       </div>
       {editMode && (
         <div className="flex shrink-0 flex-col gap-1.5">
-          <button onClick={onEdit} className="text-muted active:text-foreground">
+          <button aria-label="Edit" title="Edit" onClick={onEdit} className="text-muted active:text-foreground">
             <Pencil size={14} />
           </button>
-          <button onClick={onRemove} className="text-muted active:text-red-500">
+          <button aria-label="Delete" title="Delete" onClick={onRemove} className="text-muted active:text-red-500">
             <Trash2 size={14} />
           </button>
         </div>

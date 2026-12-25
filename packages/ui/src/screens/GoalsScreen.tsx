@@ -336,7 +336,7 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
           </div>
           {goalGroups.map(({ label, goals: group }) => {
             const grid = (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                 {group.map((g) => (
                   <GoalCard key={g.id} goal={g} onOpen={() => setDetailGoal(g)} />
                 ))}
@@ -943,7 +943,7 @@ function GoalDetailDialog({
                         {subtasks.filter((t) => t.status === 'done').length}/{subtasks.length}
                       </span>
                     )}
-                    <button onClick={() => removeMilestone(goal.id, m.id)} className="text-muted hover:text-red-500">
+                    <button aria-label="Delete" title="Delete" onClick={() => removeMilestone(goal.id, m.id)} className="text-muted hover:text-red-500">
                       <Trash2 size={13} />
                     </button>
                   </div>
@@ -1044,7 +1044,7 @@ function GoalDetailDialog({
                     <button onClick={() => setEditingTask(t)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
                       <Pencil size={13} />
                     </button>
-                    <button onClick={() => removeTask(t.id)} className="shrink-0 text-muted hover:text-red-500">
+                    <button aria-label="Delete" title="Delete" onClick={() => removeTask(t.id)} className="shrink-0 text-muted hover:text-red-500">
                       <Trash2 size={13} />
                     </button>
                   </div>

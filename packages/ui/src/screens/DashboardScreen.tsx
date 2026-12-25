@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Clock,
   ExternalLink,
+  LayoutGrid,
   LayoutList,
   Newspaper,
   Quote as QuoteIcon,
@@ -28,7 +29,7 @@ import {
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, upcomingOccurrences, type NewsItem } from '@life-manager/shared';
+import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, upcomingOccurrences, type NewsItem, type ToggleableSectionId } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -37,6 +38,9 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { QuoteText } from '../components/ui/QuoteText';
 import { TimeTableClock } from '../components/timetable/ClockView';
 import { LiveRotatingClock } from '../components/timetable/LiveRotatingClock';
+import { CardBoard, type BoardCard } from '../components/dashboard/CardBoard';
+import { useTrendsCard } from '../components/ui/Charts';
+import { TodayPanel } from '../components/dashboard/TodayPanel';
 import type { ScreenId } from '../navigation';
 import { eventColor } from '../components/calendar/eventColors';
 import clsx from 'clsx';
@@ -58,6 +62,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     clockStyle,
     clockTimeFormat,
     dashboardTimeTableView,
+    enabledSections,
     setDashboardTimeTableView,
     loaded: settingsLoaded,
     load: loadSettings,
@@ -75,6 +80,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     loaded: newsLoaded,
   } = useNewsStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
+  const [customizing, setCustomizing] = useState(false);
 
   useEffect(() => {
     if (!goalsLoaded) fetchGoals();
@@ -189,34 +195,15 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     onNavigate('goals');
   };
 
-  return (
-    <div className="space-y-8">
-      <div>
-        <p className="text-sm text-muted">
-          {greetingFor(today.getHours())} — {today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Here's where things stand.</h1>
-      </div>
-
-      {currentQuote && (
-        <Card className="flex items-start gap-3 border-none bg-gradient-to-br from-accentLibrary/10 via-surface to-surface p-5">
-          <QuoteIcon size={18} className="mt-0.5 shrink-0 text-accentLibrary" />
-          <div className="min-w-0 flex-1">
-            <QuoteText text={currentQuote.text} quoted className="text-sm italic leading-relaxed text-foreground/90" />
-            {currentQuote.author && <p className="mt-1.5 text-xs text-muted">— {currentQuote.author}</p>}
-          </div>
-          {quotes.length > 1 && (
-            <button
-              onClick={() => setQuoteIndex((i) => i + 1)}
-              title="Show another quote"
-              className="shrink-0 rounded-lg p-1.5 text-muted transition-colors hover:bg-background hover:text-foreground"
-            >
-              <Shuffle size={14} />
-            </button>
-          )}
-        </Card>
-      )}
-
+  const on = (id: ToggleableSectionId) => enabledSections[id] !== false;
+  const trends = useTrendsCard();
+  const cards: BoardCard[] = [
+    { id: 'today', title: 'Today', wide: true, content: <TodayPanel onNavigate={onNavigate} /> },
+    {
+      id: 'stats',
+      title: 'Numbers',
+      wide: true,
+      content: (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           icon={<Target size={16} />}
@@ -238,64 +225,22 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
           icon={<Wallet size={16} />}
           accent="text-accentMoney bg-accentMoney/10"
           label="Total savings"
-          value={formatCurrency(totalSavings, defaultCurrency)}
-          sub={`${netThisMonth >= 0 ? '+' : ''}${formatCurrency(netThisMonth, defaultCurrency)} this month`}
+          value={<span className="private">{formatCurrency(totalSavings, defaultCurrency)}</span>}
+          sub={<><span className="private">{netThisMonth >= 0 ? '+' : ''}{formatCurrency(netThisMonth, defaultCurrency)}</span> this month</>}
           onClick={() => onNavigate('money')}
         />
       </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Goals in motion</CardTitle>
-            <Badge tone="goals">{activeGoals.length}</Badge>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {activeGoals.length === 0 ? (
-              <EmptyState title="No active goals yet" description="Set your first target to see progress here." />
-            ) : (
-              activeGoals.slice(0, 4).map((g) => (
-                <div key={g.id}>
-                  <div className="mb-1.5 flex items-center justify-between text-sm">
-                    <span className="font-medium">{g.title}</span>
-                    <span className="text-muted">{g.progressPct}%</span>
-                  </div>
-                  <ProgressBar value={g.progressPct} toneClassName="bg-accentGoals" />
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>What's next</CardTitle>
-            <Badge tone="calendar">{upcomingEvents.length}</Badge>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {upcomingEvents.length === 0 ? (
-              <EmptyState title="Nothing on the calendar" description="Add an event to plan ahead." />
-            ) : (
-              upcomingEvents.slice(0, 4).map(({ event: e, ...o }) => (
-                <div key={e.id} className="flex items-center gap-3 rounded-xl bg-background px-3 py-2.5">
-                  <div className={clsx('h-2 w-2 shrink-0 rounded-full', eventColor(e.color).className)} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{e.title}</p>
-                    <p className="text-xs text-muted">
-                      {relativeDayLabel(toLocalDateKey(o.start), new Date())} · {occurrenceTimeLabel({ event: e, ...o })}
-                    </p>
-                  </div>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
+      ),
+    },
+    {
+      id: 'timeTable',
+      title: "Today's Time Table",
+      tall: 2,
+      content: on('timeTable') ? (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-1.5">
-            <CalendarClock size={15} className="text-accentCalendar" />
+            <CalendarClock size={15} className="text-accentTimeTable" />
             Today's Time Table — {DAY_NAMES[todayDayOfWeek]}
           </CardTitle>
           <div className="flex items-center gap-2">
@@ -321,7 +266,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
                 <Watch size={13} /> Clock
               </button>
             </div>
-            <button onClick={() => onNavigate('timeTable')} className="text-xs font-medium text-accentCalendar hover:underline">
+            <button onClick={() => onNavigate('timeTable')} className="text-xs font-medium text-accentTimeTable hover:underline">
               Full Time Table →
             </button>
           </div>
@@ -393,12 +338,95 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
           )}
         </CardContent>
       </Card>
-
-      {importantNews.length > 0 && (
+      ) : null,
+    },
+    {
+      id: 'goals',
+      title: 'Goals in motion',
+      content: on('goals') ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Goals in motion</CardTitle>
+            <Badge tone="goals">{activeGoals.length}</Badge>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {activeGoals.length === 0 ? (
+              <EmptyState title="No active goals yet" description="Set your first target to see progress here." />
+            ) : (
+              activeGoals.slice(0, 4).map((g) => (
+                <div key={g.id}>
+                  <div className="mb-1.5 flex items-center justify-between text-sm">
+                    <span className="font-medium">{g.title}</span>
+                    <span className="text-muted">{g.progressPct}%</span>
+                  </div>
+                  <ProgressBar value={g.progressPct} toneClassName="bg-accentGoals" />
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      ) : null,
+    },
+    {
+      id: 'events',
+      title: 'Coming up',
+      content: on('calendar') ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Coming up</CardTitle>
+            <Badge tone="calendar">{upcomingEvents.length}</Badge>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {upcomingEvents.length === 0 ? (
+              <EmptyState title="Nothing on the calendar" description="Add an event to plan ahead." />
+            ) : (
+              upcomingEvents.slice(0, 4).map(({ event: e, ...o }) => (
+                <div key={e.id} className="flex items-center gap-3 rounded-xl bg-background px-3 py-2.5">
+                  <div className={clsx('h-2 w-2 shrink-0 rounded-full', eventColor(e.color).className)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{e.title}</p>
+                    <p className="text-xs text-muted">
+                      {relativeDayLabel(toLocalDateKey(o.start), new Date())} · {occurrenceTimeLabel({ event: e, ...o })}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      ) : null,
+    },
+    { id: 'trends', title: 'Trends', wide: true, content: trends },
+    {
+      id: 'quote',
+      title: 'Life quote',
+      content: currentQuote ? (
+        <Card className="flex items-start gap-3 border-none bg-gradient-to-br from-accentLibrary/10 via-surface to-surface p-5">
+          <QuoteIcon size={18} className="mt-0.5 shrink-0 text-accentLibrary" />
+          <div className="min-w-0 flex-1">
+            <QuoteText text={currentQuote.text} quoted className="text-sm italic leading-relaxed text-foreground/90" />
+            {currentQuote.author && <p className="mt-1.5 text-xs text-muted">— {currentQuote.author}</p>}
+          </div>
+          {quotes.length > 1 && (
+            <button
+              onClick={() => setQuoteIndex((i) => i + 1)}
+              title="Show another quote"
+              className="shrink-0 rounded-lg p-1.5 text-muted transition-colors hover:bg-background hover:text-foreground"
+            >
+              <Shuffle size={14} />
+            </button>
+          )}
+        </Card>
+      ) : null,
+    },
+    {
+      id: 'news',
+      title: 'Important News',
+      content: on('news') && importantNews.length > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
-              <Newspaper size={15} className="text-accentLibrary" />
+              <Newspaper size={15} className="text-accentNews" />
               Important News
             </CardTitle>
             <div className="flex items-center gap-2">
@@ -410,7 +438,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
               >
                 <RefreshCw size={13} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
               </button>
-              <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+              <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentNews hover:underline">
                 All News & Updates →
               </button>
             </div>
@@ -432,19 +460,17 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
             ))}
           </CardContent>
         </Card>
-      )}
-
-      {/* Shown whenever at least one blog category exists, even before it's ever been fetched —
-          the only way to see "you have blogs, click Refresh to pull in an AI summary" at all,
-          rather than this whole card silently not existing until something happens to already be
-          cached. Real gap found live: the card used to only render once blogUpdatesByCategory had
-          items, so a Dashboard that had never triggered a blog refresh showed nothing here and had
-          no way to — not even a button — to get that first AI summary. */}
-      {newsCategories.some((c) => c.type === 'blog') && (
+      ) : null,
+    },
+    {
+      id: 'blogs',
+      title: 'Blog Updates',
+      // Shown even before anything was fetched: its Refresh button is how the first summary arrives.
+      content: on('news') && newsCategories.some((c) => c.type === 'blog') ? (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
-              <Newspaper size={15} className="text-accentLibrary" />
+              <Newspaper size={15} className="text-accentNews" />
               Blog Updates
             </CardTitle>
             <div className="flex items-center gap-2">
@@ -457,7 +483,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
                 <RefreshCw size={13} className={anyNewsRefreshing ? 'animate-spin' : undefined} />
                 {anyNewsRefreshing ? 'Fetching…' : 'Refresh'}
               </button>
-              <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentLibrary hover:underline">
+              <button onClick={() => onNavigate('news')} className="text-xs font-medium text-accentNews hover:underline">
                 All News & Updates →
               </button>
             </div>
@@ -487,7 +513,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{item.title}</p>
                         {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentNews">
                           {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
                         </p>
                       </div>
@@ -498,7 +524,24 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
             )}
           </CardContent>
         </Card>
-      )}
+      ) : null,
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-sm text-muted">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greetingFor(today.getHours())}</h1>
+        </div>
+        {!customizing && (
+          <Button size="sm" variant="ghost" className="text-muted" onClick={() => setCustomizing(true)}>
+            <LayoutGrid size={14} /> Customize
+          </Button>
+        )}
+      </div>
+      <CardBoard cards={cards} prefKey="dashboard" columns editing={customizing} onDone={() => setCustomizing(false)} />
     </div>
   );
 }
@@ -514,8 +557,8 @@ function StatCard({
   icon: ReactNode;
   accent: string;
   label: string;
-  value: string;
-  sub: string;
+  value: ReactNode;
+  sub: ReactNode;
   onClick: () => void;
 }) {
   return (

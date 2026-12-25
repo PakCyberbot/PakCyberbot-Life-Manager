@@ -1,28 +1,21 @@
-import { useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Banknote,
   BookOpen,
   Briefcase,
-  CalendarClock,
-  CalendarDays,
   CheckCircle2,
   Clapperboard,
   ExternalLink,
   FolderOpen,
-  FolderTree,
-  HeartPulse,
   LayoutGrid,
   Library,
-  Network,
   Newspaper,
   Plus,
   Quote as QuoteIcon,
   RefreshCw,
+  Search,
   Sparkles,
-  Target,
   Trash2,
-  Wallet,
   Wand2,
 } from 'lucide-react';
 import {
@@ -36,14 +29,17 @@ import {
   type ClockStyle,
   type ClockTimeFormat,
 } from '@life-manager/core';
-import { TOGGLEABLE_SECTIONS, type AiProviderId, type JobSearch, type ToggleableSectionId } from '@life-manager/shared';
+import { TOGGLEABLE_SECTIONS, type AiProviderId, type JobSearch } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { ThemeToggle } from '../theme/ThemeToggle';
+import { ThemePicker } from '../theme/ThemePicker';
+import { useRemembered } from '../lib/useRemembered';
+import { SECTIONS } from '../sections';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Switch } from '../components/ui/Switch';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { DriveSyncCard } from '../components/settings/DriveSyncCard';
+import { SampleDataCard } from '../components/settings/SampleDataCard';
 import { BackupCard } from '../components/settings/BackupCard';
 import { TrashCard } from '../components/settings/TrashCard';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
@@ -53,7 +49,18 @@ import { renderQuoteMarkdown } from '../lib/quoteMarkdown';
 import rootPackage from '../../../../package.json';
 import clsx from 'clsx';
 
+const SETTINGS_TABS = [
+  { id: 'general', label: 'General' },
+  { id: 'data', label: 'Sync & Backup' },
+  { id: 'ai', label: 'AI' },
+  { id: 'news', label: 'News & Jobs' },
+  { id: 'library', label: 'Library' },
+] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number]['id'];
+
 export function SettingsScreen() {
+  const [tab, setTab] = useRemembered<SettingsTab>('settings', 'general', SETTINGS_TABS.map((t) => t.id));
+  const [query, setQuery] = useState('');
   const {
     readerPath,
     readerType,
@@ -92,22 +99,17 @@ export function SettingsScreen() {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-muted">How the app looks, syncs, backs up and uses AI.</p>
-      </div>
-
+  const cards: { tab: SettingsTab; words: string; card: ReactNode }[] = [
+    {
+      tab: 'general',
+      words: 'theme dark light black hacker accent colour color zoom clock 24-hour time format',
+      card: (
       <Card>
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted">Light, dark, or match your system.</p>
-            <ThemeToggle />
-          </div>
+          <ThemePicker />
           <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
             <div>
               <p className="text-sm font-medium">Window zoom</p>
@@ -151,7 +153,12 @@ export function SettingsScreen() {
           </div>
         </CardContent>
       </Card>
-
+      ),
+    },
+    {
+      tab: 'general',
+      words: 'currency pkr usd money',
+      card: (
       <Card>
         <CardHeader>
           <CardTitle>Currency</CardTitle>
@@ -174,11 +181,106 @@ export function SettingsScreen() {
           </div>
         </CardContent>
       </Card>
-
-      <SectionsCard />
-
-      <QuotesCard />
-
+      ),
+    },
+    {
+      tab: 'general',
+      words: 'sections hide show modules',
+      card: (
+        <SectionsCard />
+      ),
+    },
+    {
+      tab: 'general',
+      words: 'life quotes',
+      card: (
+        <QuotesCard />
+      ),
+    },
+    {
+      tab: 'general',
+      words: 'bug report help feedback',
+      card: (
+      <Card>
+        <CardHeader>
+          <CardTitle>Help &amp; feedback</CardTitle>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted">Found a bug, or something behaving oddly? Open an issue on GitHub.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => getApi().system.openExternal('https://github.com/PakCyberbot/PakCyberbot-Life-Manager/issues')}
+          >
+            <ExternalLink size={14} /> Report a bug
+          </Button>
+        </CardContent>
+      </Card>
+      ),
+    },
+    {
+      tab: 'data',
+      words: 'google drive sync auto connect',
+      card: (
+        <DriveSyncCard />
+      ),
+    },
+    {
+      tab: 'data',
+      words: 'backups restore export import sample data',
+      card: (
+        <>
+          <SampleDataCard />
+          <BackupCard />
+        </>
+      ),
+    },
+    {
+      tab: 'data',
+      words: 'trash deleted restore undo',
+      card: (
+        <TrashCard />
+      ),
+    },
+    {
+      tab: 'ai',
+      words: 'ai provider api key gemini openai anthropic claude codex opencode model',
+      card: (
+        <AiProvidersCard />
+      ),
+    },
+    {
+      tab: 'ai',
+      words: 'entertainment verdict criteria prompt',
+      card: (
+        <EntertainmentPromptCard />
+      ),
+    },
+    {
+      tab: 'news',
+      words: 'news categories rss feed blog',
+      card: (
+        <NewsCategoriesCard />
+      ),
+    },
+    {
+      tab: 'news',
+      words: 'blog digest prompt',
+      card: (
+        <BlogDigestPromptCard />
+      ),
+    },
+    {
+      tab: 'news',
+      words: 'job searches keywords',
+      card: (
+        <JobSearchesCard />
+      ),
+    },
+    {
+      tab: 'library',
+      words: 'pdf reader adobe foxit external',
+      card: (
       <Card>
         <CardHeader>
           <CardTitle>External PDF reader (optional)</CardTitle>
@@ -218,38 +320,43 @@ export function SettingsScreen() {
           </div>
         </CardContent>
       </Card>
+      ),
+    },
+  ];
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = cards.filter((c) => (words.length ? words.every((w) => c.words.includes(w)) : c.tab === tab));
 
-      <DriveSyncCard />
-
-      <BackupCard />
-
-      <TrashCard />
-
-      <AiProvidersCard />
-
-      <NewsCategoriesCard />
-
-      <JobSearchesCard />
-
-      <EntertainmentPromptCard />
-
-      <BlogDigestPromptCard />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Help &amp; feedback</CardTitle>
-        </CardHeader>
-        <CardContent className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted">Found a bug, or something behaving oddly? Open an issue on GitHub.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => getApi().system.openExternal('https://github.com/PakCyberbot/PakCyberbot-Life-Manager/issues')}
-          >
-            <ExternalLink size={14} /> Report a bug
-          </Button>
-        </CardContent>
-      </Card>
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <div className="relative w-64">
+          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search settings" aria-label="Search settings" className="!pl-8" />
+        </div>
+      </div>
+      {words.length === 0 && (
+        <div role="tablist" className="flex flex-wrap gap-1 border-b border-border">
+          {SETTINGS_TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={clsx(
+                '-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
+                tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted hover:text-foreground'
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.length === 0 && <p className="text-sm text-muted">No setting matches “{query}”.</p>}
+      {shown.map((c) => (
+        <Fragment key={c.words}>{c.card}</Fragment>
+      ))}
 
       <p className="text-center text-xs text-muted">PakCyberbot Life Manager · v{rootPackage.version} (desktop, local-first)</p>
     </div>
@@ -296,7 +403,7 @@ function QuotesCard() {
                 <p className="italic leading-snug">"{renderQuoteMarkdown(q.text)}"</p>
                 {q.author && <p className="mt-0.5 text-xs text-muted">— {q.author}</p>}
               </div>
-              <button onClick={() => removeQuote(q.id)} className="mt-0.5 shrink-0 text-muted hover:text-red-500">
+              <button aria-label="Delete" title="Delete" onClick={() => removeQuote(q.id)} className="mt-0.5 shrink-0 text-muted hover:text-red-500">
                 <Trash2 size={13} />
               </button>
             </div>
@@ -770,7 +877,7 @@ function JobSearchRow({
           onBlur={() => onUpdate(search.id, { label })}
           className="flex-1 font-medium"
         />
-        <button onClick={() => onRemove(search.id)} className="shrink-0 text-muted hover:text-red-500">
+        <button aria-label="Delete" title="Delete" onClick={() => onRemove(search.id)} className="shrink-0 text-muted hover:text-red-500">
           <Trash2 size={13} />
         </button>
       </div>
@@ -794,21 +901,6 @@ function JobSearchRow({
 // Sections — show/hide any module from the sidebar
 // ---------------------------------------------------------------------------
 
-const SECTION_META: Record<ToggleableSectionId, { label: string; icon: typeof Target }> = {
-  goals: { label: 'Goals', icon: Target },
-  calendar: { label: 'Calendar', icon: CalendarDays },
-  timeTable: { label: 'Time Table', icon: CalendarClock },
-  money: { label: 'Savings', icon: Wallet },
-  library: { label: 'Library', icon: Library },
-  news: { label: 'News & Updates', icon: Newspaper },
-  entertainment: { label: 'Entertainment', icon: Clapperboard },
-  earningWays: { label: 'Earning Ways', icon: Banknote },
-  jobs: { label: 'Jobs', icon: Briefcase },
-  fileManager: { label: 'File Manager', icon: FolderTree },
-  health: { label: 'Health', icon: HeartPulse },
-  mindMaps: { label: 'Mind Maps', icon: Network },
-};
-
 function SectionsCard() {
   const { enabledSections, setSectionEnabled } = useSettingsStore();
 
@@ -825,7 +917,7 @@ function SectionsCard() {
         </p>
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {TOGGLEABLE_SECTIONS.map((id) => {
-            const { label, icon: Icon } = SECTION_META[id];
+            const { label, icon: Icon } = SECTIONS[id];
             return (
               <div key={id} className="flex items-center justify-between gap-2 rounded-lg bg-background px-3 py-2">
                 <span className="flex items-center gap-2 text-sm">

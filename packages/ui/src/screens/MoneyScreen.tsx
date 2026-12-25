@@ -19,6 +19,7 @@ import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { EntryDialog } from '../components/money/EntryDialog';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
+import { useSavingsChart, useSpendingChart } from '../components/ui/Charts';
 import clsx from 'clsx';
 
 const CATEGORY_META: Record<WishlistCategory, { label: string; icon: typeof ShoppingBag }> = {
@@ -60,6 +61,9 @@ export function MoneyScreen() {
   const needs = useMemo(() => wishlist.filter((w) => w.priority === 'need'), [wishlist]);
   const wants = useMemo(() => wishlist.filter((w) => w.priority === 'want'), [wishlist]);
 
+  const savingsChart = useSavingsChart();
+  const spendingChart = useSpendingChart();
+
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
@@ -82,17 +86,34 @@ export function MoneyScreen() {
           <p className="flex items-center gap-1.5 text-xs text-muted">
             <Wallet size={13} /> Total savings
           </p>
-          <p className="mt-1 text-2xl font-semibold">{formatCurrency(total, defaultCurrency)}</p>
+          <p className="mt-1 text-2xl font-semibold"><span className="private">{formatCurrency(total, defaultCurrency)}</span></p>
         </Card>
         <Card className="p-5">
           <p className="text-xs text-muted">Added this month</p>
-          <p className="mt-1 text-2xl font-semibold text-emerald-500">{formatCurrency(addedThisMonth, defaultCurrency)}</p>
+          <p className="mt-1 text-2xl font-semibold text-emerald-500"><span className="private">{formatCurrency(addedThisMonth, defaultCurrency)}</span></p>
         </Card>
         <Card className="p-5">
           <p className="text-xs text-muted">Spent this month</p>
-          <p className="mt-1 text-2xl font-semibold text-red-500">{formatCurrency(spentThisMonth, defaultCurrency)}</p>
+          <p className="mt-1 text-2xl font-semibold text-red-500"><span className="private">{formatCurrency(spentThisMonth, defaultCurrency)}</span></p>
         </Card>
       </div>
+
+      {(savingsChart || spendingChart) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {savingsChart && (
+            <Card className="p-5">
+              <p className="mb-2 text-sm font-semibold">Savings over time</p>
+              {savingsChart}
+            </Card>
+          )}
+          {spendingChart && (
+            <Card className="p-5">
+              <p className="mb-2 text-sm font-semibold">Spending by month</p>
+              {spendingChart}
+            </Card>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <HistoryCard entries={entries} currency={defaultCurrency} onEdit={(entry) => setEntryForm({ entry })} onRemove={removeEntry} />
@@ -101,7 +122,9 @@ export function MoneyScreen() {
           <CardHeader>
             <CardTitle>Wishlist</CardTitle>
             <Badge tone="money">
-              {activeWishlist.length} planned · {formatCurrency(wishlistTotal, defaultCurrency)}
+              <span>
+                {activeWishlist.length} planned · <span className="private">{formatCurrency(wishlistTotal, defaultCurrency)}</span>
+              </span>
             </Badge>
           </CardHeader>
           <CardContent>
@@ -191,7 +214,7 @@ function HistoryCard({
     <Card>
       <CardHeader>
         <CardTitle>History</CardTitle>
-        {filtered && <span className="text-xs text-muted">Net {formatCurrency(computeTotalSavings(found), currency)}</span>}
+        {filtered && <span className="text-xs text-muted">Net <span className="private">{formatCurrency(computeTotalSavings(found), currency)}</span></span>}
       </CardHeader>
       <CardContent className="space-y-1.5">
         {entries.length > 0 && (
@@ -222,7 +245,7 @@ function HistoryCard({
               </div>
               <span className={e.type === 'expense' ? 'font-medium text-red-500' : 'font-medium text-emerald-500'}>
                 {e.type === 'expense' ? '-' : '+'}
-                {formatCurrency(e.amount, currency)}
+                <span className="private">{formatCurrency(e.amount, currency)}</span>
               </span>
               <button onClick={() => onEdit(e)} title="Edit" className="text-muted hover:text-foreground">
                 <Pencil size={13} />
@@ -270,7 +293,7 @@ function WishlistRow({
         <p className={clsx('truncate text-sm font-medium', w.status === 'done' && 'line-through')}>{w.title}</p>
         <p className="truncate text-xs text-muted">
           {label}
-          {w.estimatedCost != null ? ` · ${formatCurrency(w.estimatedCost, defaultCurrency)}` : ''}
+          {w.estimatedCost != null && <> · <span className="private">{formatCurrency(w.estimatedCost, defaultCurrency)}</span></>}
           {w.notes ? ` · ${w.notes}` : ''}
         </p>
       </div>
@@ -281,10 +304,10 @@ function WishlistRow({
           <option value="cancelled">Cancelled</option>
         </Select>
       </div>
-      <button onClick={onEdit} className="shrink-0 text-muted hover:text-foreground">
+      <button aria-label="Edit" title="Edit" onClick={onEdit} className="shrink-0 text-muted hover:text-foreground">
         <Pencil size={13} />
       </button>
-      <button onClick={onRemove} className="shrink-0 text-muted hover:text-red-500">
+      <button aria-label="Delete" title="Delete" onClick={onRemove} className="shrink-0 text-muted hover:text-red-500">
         <Trash2 size={13} />
       </button>
     </div>

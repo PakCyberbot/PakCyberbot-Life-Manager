@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
-import { AppFeedback, Button, closeTopDialog, Dialog, ErrorBoundary, ThemeProvider } from '@life-manager/ui';
+import { AppFeedback, Button, closeTopDialog, Dialog, ErrorBoundary, ThemeProvider, Welcome } from '@life-manager/ui';
 import { MobileShell } from './layout/MobileShell';
-import type { MobileScreenId } from './navigation';
+import { MOBILE_SECTIONS, type MobileScreenId } from './navigation';
 import { scheduleTimeTableNotifications, TIME_TABLE_NOTIFICATIONS_SETTING_KEY } from './notifications/timeTableNotifications';
 import { scheduleCalendarNotifications, CALENDAR_NOTIFICATIONS_SETTING_KEY } from './notifications/calendarNotifications';
 import { useShareIntentCapture } from './native/useShareIntentCapture';
@@ -22,23 +22,9 @@ import { HealthView } from './screens/readonly/HealthView';
 import { NewsView } from './screens/readonly/NewsView';
 import { MindMapsView } from './screens/MindMapsView';
 
-// Every "section" screen reached via the More menu (readonly/*View.tsx plus Settings) already
-// sends its own in-app back arrow to 'more' — SectionHeader's onBack={() => onNavigate('more')}
-// is spelled out identically in each of them. This mirrors that same target for the hardware
-// button, so the two ways of going back agree; only 'dashboard'/'library'/'more' themselves (the
-// three bottom-tab screens) aren't reached that way, and get their own rule below.
-const SECTION_SCREENS: ReadonlySet<MobileScreenId> = new Set([
-  'goals',
-  'calendar',
-  'money',
-  'entertainment',
-  'earningWays',
-  'jobs',
-  'health',
-  'news',
-  'mindMaps',
-  'settings',
-]);
+function backTarget(screen: MobileScreenId): MobileScreenId {
+  return screen === 'more' || useSettingsStore.getState().prefs.mobileTabs.includes(screen) ? 'dashboard' : 'more';
+}
 
 export function App() {
   const [screen, setScreen] = useState<MobileScreenId>('dashboard');
@@ -64,13 +50,9 @@ export function App() {
     const listenerPromise = CapacitorApp.addListener('backButton', () => {
       if (closeTopDialog() || runBackHandlers()) return;
       const current = screenRef.current;
-      if (SECTION_SCREENS.has(current)) {
-        setScreen('more');
-      } else if (current === 'library' || current === 'more') {
-        setScreen('dashboard');
-      } else {
-        void CapacitorApp.exitApp();
-      }
+      // Bottom-bar screens go back to Today, the rest to More, and Today itself leaves the app.
+      if (current === 'dashboard') void CapacitorApp.exitApp();
+      else setScreen(backTarget(current));
     });
     return () => {
       void listenerPromise.then((handle) => handle.remove());
@@ -109,6 +91,9 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, calendarLoaded, events]);
 
+  // Every section's own back arrow asks for 'more'; one with its own tab came from Today instead.
+  const openFromSection = (to: MobileScreenId) => setScreen(to === 'more' ? backTarget(screen) : to);
+
   return (
     <ThemeProvider>
       <MobileShell screen={screen} onNavigate={setScreen}>
@@ -117,17 +102,18 @@ export function App() {
         {screen === 'library' && <MobileLibraryScreen />}
         {screen === 'more' && <MoreScreen onNavigate={setScreen} />}
         {screen === 'settings' && <MobileSettingsScreen onNavigate={setScreen} />}
-        {screen === 'goals' && <GoalsView onNavigate={setScreen} />}
-        {screen === 'calendar' && <CalendarView onNavigate={setScreen} />}
-        {screen === 'money' && <SavingsView onNavigate={setScreen} />}
-        {screen === 'entertainment' && <EntertainmentView onNavigate={setScreen} />}
-        {screen === 'earningWays' && <EarningWaysView onNavigate={setScreen} />}
-        {screen === 'jobs' && <JobsView onNavigate={setScreen} />}
-        {screen === 'health' && <HealthView onNavigate={setScreen} />}
-        {screen === 'news' && <NewsView onNavigate={setScreen} />}
-        {screen === 'mindMaps' && <MindMapsView onNavigate={setScreen} />}
+        {screen === 'goals' && <GoalsView onNavigate={openFromSection} />}
+        {screen === 'calendar' && <CalendarView onNavigate={openFromSection} />}
+        {screen === 'money' && <SavingsView onNavigate={openFromSection} />}
+        {screen === 'entertainment' && <EntertainmentView onNavigate={openFromSection} />}
+        {screen === 'earningWays' && <EarningWaysView onNavigate={openFromSection} />}
+        {screen === 'jobs' && <JobsView onNavigate={openFromSection} />}
+        {screen === 'health' && <HealthView onNavigate={openFromSection} />}
+        {screen === 'news' && <NewsView onNavigate={openFromSection} />}
+        {screen === 'mindMaps' && <MindMapsView onNavigate={openFromSection} />}
         </ErrorBoundary>
       </MobileShell>
+      <Welcome sections={MOBILE_SECTIONS} onOpenSettings={() => setScreen('settings')} />
       <AppFeedback />
       <Dialog
         open={!!pendingWebLinkShare}

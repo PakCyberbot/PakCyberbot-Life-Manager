@@ -143,7 +143,7 @@ function CategoryRow({
           {category.type.replace('-', ' ')}
         </Badge>
         {(category.type === 'custom' || category.type === 'blog' || category.type === 'rss') && (
-          <button onClick={() => onRemove(category.id)} className="text-muted hover:text-red-500">
+          <button aria-label="Delete" title="Delete" onClick={() => onRemove(category.id)} className="text-muted hover:text-red-500">
             <Trash2 size={13} />
           </button>
         )}

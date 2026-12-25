@@ -92,7 +92,7 @@ export function Dialog({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 !m-0 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={() => void requestClose()} />
       <div
         ref={panelRef}
@@ -102,7 +102,7 @@ export function Dialog({
         tabIndex={-1}
         onInput={() => (edited.current = true)}
         className={clsx(
-          'relative z-10 max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl outline-none',
+          'animate-pop relative z-10 max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-xl outline-none',
           className
         )}
       >

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ExternalLink, LayoutList, Newspaper, Quote as QuoteIcon, RefreshCw, Shuffle, Watch } from 'lucide-react';
 import {
   getApi,
@@ -15,7 +15,7 @@ import {
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, isSameMonth, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, upcomingOccurrences, type NewsItem } from '@life-manager/shared';
+import { DAY_NAMES, formatCurrency, formatDate, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, upcomingOccurrences, type NewsItem, type ToggleableSectionId } from '@life-manager/shared';
 import {
   Card,
   CardContent,
@@ -30,6 +30,10 @@ import {
   EmptyState,
   eventColor,
   SyncBadge,
+  CardBoard,
+  TodayPanel,
+  useTrendsCard,
+  type BoardCard,
 } from '@life-manager/ui';
 import type { MobileScreenId } from '../navigation';
 import clsx from 'clsx';
@@ -54,6 +58,7 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     clockStyle,
     clockTimeFormat,
     dashboardTimeTableView,
+    enabledSections,
     setDashboardTimeTableView,
     loaded: settingsLoaded,
     load: loadSettings,
@@ -71,6 +76,7 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     loaded: newsLoaded,
   } = useNewsStore();
   const [quoteIndex, setQuoteIndex] = useState(0);
+  const [customizing, setCustomizing] = useState(false);
 
   useEffect(() => {
     if (!goalsLoaded) fetchGoals();
@@ -132,10 +138,6 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
 
   const activeGoals = useMemo(() => goals.filter((g) => g.status === 'active'), [goals]);
   const upcomingEvents = useMemo(() => upcomingOccurrences(events, new Date()), [events]);
-  const netThisMonth = useMemo(
-    () => savingsEntries.filter((e) => isSameMonth(e.date, today)).reduce((sum, e) => sum + (e.type === 'expense' ? -e.amount : e.amount), 0),
-    [savingsEntries]
-  );
   const totalSavings = useMemo(() => computeTotalSavings(savingsEntries), [savingsEntries]);
   const todaySchedule = useMemo(
     () => schedules.find((s) => s.dayOfWeek === todayDayOfWeek && s.tableId === activeTableId),
@@ -161,96 +163,30 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
     onNavigate('goals');
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="relative">
-        <div className="absolute -top-1 right-0">
-          <SyncBadge compact onOpenSettings={() => onNavigate('settings')} />
-        </div>
-        <p className="pr-10 text-sm text-muted">
-          {greetingFor(today.getHours())} — {today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-        </p>
-        <h1 className="mt-1 text-xl font-semibold tracking-tight">Here's where things stand.</h1>
-      </div>
-
-      {currentQuote && (
-        <Card className="flex items-start gap-3 border-none bg-gradient-to-br from-accentLibrary/10 via-surface to-surface p-4">
-          <QuoteIcon size={16} className="mt-0.5 shrink-0 text-accentLibrary" />
-          <div className="min-w-0 flex-1">
-            <QuoteText text={currentQuote.text} quoted className="text-sm italic leading-relaxed text-foreground/90" />
-            {currentQuote.author && <p className="mt-1.5 text-xs text-muted">— {currentQuote.author}</p>}
-          </div>
-          {quotes.length > 1 && (
-            <button onClick={() => setQuoteIndex((i) => i + 1)} className="shrink-0 rounded-lg p-1.5 text-muted active:bg-background">
-              <Shuffle size={14} />
-            </button>
-          )}
-        </Card>
-      )}
-
+  const trends = useTrendsCard();
+  const on = (id: ToggleableSectionId) => enabledSections[id] !== false;
+  const cards: BoardCard[] = [
+    { id: 'today', title: 'Today', content: <TodayPanel onNavigate={(s) => onNavigate(s === 'timeTable' ? 'dashboard' : s)} /> },
+    {
+      id: 'stats',
+      title: "Numbers",
+      content: (
       <div className="grid grid-cols-3 gap-2.5">
         <StatChip label="Goals" value={String(activeGoals.length)} onClick={() => onNavigate('goals')} />
         <StatChip label="Events" value={String(upcomingEvents.length)} onClick={() => onNavigate('calendar')} />
-        <StatChip label="Savings" value={formatCurrency(totalSavings, currency)} small onClick={() => onNavigate('money')} />
+        <StatChip label="Savings" value={<span className="private">{formatCurrency(totalSavings, currency)}</span>} small onClick={() => onNavigate('money')} />
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Goals in motion</CardTitle>
-          <Badge tone="goals">{activeGoals.length}</Badge>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {activeGoals.length === 0 ? (
-            <p className="text-xs text-muted">No active goals yet.</p>
-          ) : (
-            activeGoals.slice(0, 3).map((g) => (
-              <div key={g.id}>
-                <div className="mb-1 flex items-center justify-between text-sm">
-                  <span className="truncate font-medium">{g.title}</span>
-                  <span className="shrink-0 text-muted">{g.progressPct}%</span>
-                </div>
-                <ProgressBar value={g.progressPct} toneClassName="bg-accentGoals" />
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>What's next</CardTitle>
-          <Badge tone="calendar">{upcomingEvents.length}</Badge>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {upcomingEvents.length === 0 ? (
-            <p className="text-xs text-muted">Nothing on the calendar.</p>
-          ) : (
-            upcomingEvents.slice(0, 3).map(({ event: e, ...o }) => (
-              <div key={e.id} className="flex items-center gap-2.5 rounded-xl bg-background px-3 py-2">
-                <div className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', eventColor(e.color).className)} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{e.title}</p>
-                  <p className="text-xs text-muted">
-                    {relativeDayLabel(toLocalDateKey(o.start), new Date())} · {occurrenceTimeLabel({ event: e, ...o })}
-                  </p>
-                </div>
-              </div>
-            ))
-          )}
-          {netThisMonth !== 0 && (
-            <p className="pt-1 text-xs text-muted">
-              {netThisMonth >= 0 ? '+' : ''}
-              {formatCurrency(netThisMonth, currency)} this month
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
+      ),
+    },
+    {
+      id: 'timeTable',
+      title: "Today's Time Table",
+      content: on('timeTable') ? (
       <Card>
         <CardHeader>
           <CardTitle>Today's Time Table — {DAY_NAMES[todayDayOfWeek]}</CardTitle>
           <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
-            <button
+            <button aria-label="List view" title="List view"
               onClick={() => setDashboardTimeTableView('list')}
               className={clsx(
                 'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
@@ -259,7 +195,7 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
             >
               <LayoutList size={12} />
             </button>
-            <button
+            <button aria-label="Clock view" title="Clock view"
               onClick={() => setDashboardTimeTableView('clock')}
               className={clsx(
                 'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
@@ -330,15 +266,94 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
           )}
         </CardContent>
       </Card>
-
-      {importantNews.length > 0 && (
+      ) : null,
+    },
+    {
+      id: 'goals',
+      title: "Goals in motion",
+      content: on('goals') ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Goals in motion</CardTitle>
+          <Badge tone="goals">{activeGoals.length}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {activeGoals.length === 0 ? (
+            <p className="text-xs text-muted">No active goals yet.</p>
+          ) : (
+            activeGoals.slice(0, 3).map((g) => (
+              <div key={g.id}>
+                <div className="mb-1 flex items-center justify-between text-sm">
+                  <span className="truncate font-medium">{g.title}</span>
+                  <span className="shrink-0 text-muted">{g.progressPct}%</span>
+                </div>
+                <ProgressBar value={g.progressPct} toneClassName="bg-accentGoals" />
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+      ) : null,
+    },
+    {
+      id: 'events',
+      title: "Coming up",
+      content: on('calendar') ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Coming up</CardTitle>
+          <Badge tone="calendar">{upcomingEvents.length}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {upcomingEvents.length === 0 ? (
+            <p className="text-xs text-muted">Nothing on the calendar.</p>
+          ) : (
+            upcomingEvents.slice(0, 3).map(({ event: e, ...o }) => (
+              <div key={e.id} className="flex items-center gap-2.5 rounded-xl bg-background px-3 py-2">
+                <div className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', eventColor(e.color).className)} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{e.title}</p>
+                  <p className="text-xs text-muted">
+                    {relativeDayLabel(toLocalDateKey(o.start), new Date())} · {occurrenceTimeLabel({ event: e, ...o })}
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+      ) : null,
+    },
+    { id: 'trends', title: 'Trends', content: trends },
+    {
+      id: 'quote',
+      title: "Life quote",
+      content: currentQuote ? (
+        <Card className="flex items-start gap-3 border-none bg-gradient-to-br from-accentLibrary/10 via-surface to-surface p-4">
+          <QuoteIcon size={16} className="mt-0.5 shrink-0 text-accentLibrary" />
+          <div className="min-w-0 flex-1">
+            <QuoteText text={currentQuote.text} quoted className="text-sm italic leading-relaxed text-foreground/90" />
+            {currentQuote.author && <p className="mt-1.5 text-xs text-muted">— {currentQuote.author}</p>}
+          </div>
+          {quotes.length > 1 && (
+            <button aria-label="Show another quote" title="Show another quote" onClick={() => setQuoteIndex((i) => i + 1)} className="shrink-0 rounded-lg p-1.5 text-muted active:bg-background">
+              <Shuffle size={14} />
+            </button>
+          )}
+        </Card>
+      ) : null,
+    },
+    {
+      id: 'news',
+      title: "Important News",
+      content: on('news') && importantNews.length > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
-              <Newspaper size={15} className="text-accentLibrary" />
+              <Newspaper size={15} className="text-accentNews" />
               Important News
             </CardTitle>
-            <button
+            <button aria-label="Refresh" title="Refresh"
               onClick={() => refreshAllNews()}
               disabled={anyNewsRefreshing}
               className="rounded-lg p-1.5 text-muted active:bg-background disabled:opacity-50"
@@ -363,20 +378,19 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
             ))}
           </CardContent>
         </Card>
-      )}
-
-      {/* Shown whenever at least one blog category exists, even before anything's been fetched —
-          otherwise there's no way to even see a Refresh button for a blog that's never been
-          summarized yet. See desktop DashboardScreen.tsx's identical note for the real gap this
-          fixes. */}
-      {newsCategories.some((c) => c.type === 'blog') && (
+      ) : null,
+    },
+    {
+      id: 'blogs',
+      title: "Blog Updates",
+      content: on('news') && newsCategories.some((c) => c.type === 'blog') ? (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-1.5">
-              <Newspaper size={15} className="text-accentLibrary" />
+              <Newspaper size={15} className="text-accentNews" />
               Blog Updates
             </CardTitle>
-            <button
+            <button aria-label="Refresh" title="Refresh"
               onClick={() => refreshAllNews()}
               disabled={anyNewsRefreshing}
               className="rounded-lg p-1.5 text-muted active:bg-background disabled:opacity-50"
@@ -409,7 +423,7 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{item.title}</p>
                         {item.summary && <p className="truncate text-xs text-muted">{item.summary}</p>}
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentLibrary">
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-accentNews">
                           {item.source} · Read more <ExternalLink size={11} className="shrink-0" />
                         </p>
                       </div>
@@ -420,12 +434,30 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
             )}
           </CardContent>
         </Card>
+      ) : null,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+          <h1 className="mt-0.5 text-xl font-semibold tracking-tight">{greetingFor(today.getHours())}</h1>
+        </div>
+        <SyncBadge compact onOpenSettings={() => onNavigate('settings')} />
+      </div>
+      <CardBoard cards={cards} prefKey="dashboardMobile" editing={customizing} onDone={() => setCustomizing(false)} />
+      {!customizing && (
+        <Button variant="ghost" className="w-full text-muted" onClick={() => setCustomizing(true)}>
+          Customize this page
+        </Button>
       )}
     </div>
   );
 }
 
-function StatChip({ label, value, small, onClick }: { label: string; value: string; small?: boolean; onClick: () => void }) {
+function StatChip({ label, value, small, onClick }: { label: string; value: ReactNode; small?: boolean; onClick: () => void }) {
   return (
     <button onClick={onClick} className="rounded-xl border border-border bg-surface p-3 text-left active:bg-background">
       <p className="text-[11px] text-muted">{label}</p>

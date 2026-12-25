@@ -1673,7 +1673,7 @@ export function MindMapEditor({
               onClick={() => setTool('select')}
               disabled={draftCount === 0}
               title="Group everything drawn into one object (Esc)"
-              className="flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-white disabled:opacity-40"
+              className="flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-onPrimary disabled:opacity-40"
             >
               <Check size={14} /> Done drawing
             </button>
@@ -2243,7 +2243,7 @@ function MindMapNodeView({
           <span
             data-handle="connect"
             title="Drag to branch out (or tap to add a connected idea)"
-            className="absolute flex items-center justify-center rounded-full bg-primary text-white shadow"
+            className="absolute flex items-center justify-center rounded-full bg-primary text-onPrimary shadow"
             style={{
               width: handleSize * 1.5,
               height: handleSize * 1.5,

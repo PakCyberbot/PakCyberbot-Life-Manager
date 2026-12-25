@@ -58,10 +58,10 @@ export interface Task extends BaseRow {
   dueDate?: string | null;
   priority: TaskPriority;
   status: TaskStatus;
-  /** Optional — a task with no goal is a "quick task" (see GoalsScreen's Quick Tasks section),
-   * assignable into a goal (and optionally one of its milestones) at any point later. */
   /** When it was last marked done; null while open, or if finished before this was recorded. */
   completedAt?: string | null;
+  /** Optional — a task with no goal is a "quick task" (see GoalsScreen's Quick Tasks section),
+   * assignable into a goal (and optionally one of its milestones) at any point later. */
   linkedGoalId?: ID | null;
   /** Nests this task under one specific milestone of linkedGoalId (rather than the goal directly).
    * Only meaningful when linkedGoalId is also set. Milestone-linked tasks contribute to that goal's
@@ -563,7 +563,8 @@ export function minutesBetween(start: string, end: string): number {
 export function formatMinutes(totalMinutes: number): string {
   const h = Math.floor(totalMinutes / 60);
   const m = totalMinutes % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
 // ---------------------------------------------------------------------------
@@ -813,3 +814,6 @@ export type ToggleableSectionId = (typeof TOGGLEABLE_SECTIONS)[number];
 export * from './backups';
 export * from './calendar';
 export * from './health';
+export * from './today';
+export * from './quickParse';
+export * from './charts';

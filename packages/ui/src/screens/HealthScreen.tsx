@@ -35,6 +35,8 @@ import { AppointmentDialog, ExerciseDialog, FoodDialog, latestUnit, MetricDialog
 import { Input } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
+import { useRemembered } from '../lib/useRemembered';
+import { useWeightChart } from '../components/ui/Charts';
 import clsx from 'clsx';
 
 type Tab = 'exercise' | 'doctor' | 'food' | 'metrics';
@@ -56,7 +58,7 @@ const CATEGORY_ICON: Record<ExerciseCategory, typeof Dumbbell> = {
 export function HealthScreen() {
   const { exercises, appointments, foods, metrics, fetchAll, loaded } = useHealthStore();
   const currency = useSettingsStore((s) => s.currency);
-  const [tab, setTab] = useState<Tab>('exercise');
+  const [tab, setTab] = useRemembered<Tab>('health', 'exercise');
   const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -127,7 +129,7 @@ export function HealthScreen() {
           icon={<Scale size={16} />}
           accent="text-accentTasks bg-accentTasks/10"
           label="Latest weight"
-          value={latestMetric ? `${latestMetric.weight} ${latestMetric.unit}` : 'None'}
+          value={latestMetric ? <span className="private">{latestMetric.weight} {latestMetric.unit}</span> : 'None'}
           sub={latestMetric ? formatDate(latestMetric.date) : 'Log your first entry'}
           onClick={() => setTab('metrics')}
         />
@@ -176,7 +178,7 @@ function OverviewCard({
   icon: ReactNode;
   accent: string;
   label: string;
-  value: string;
+  value: ReactNode;
   sub: string;
   onClick: () => void;
 }) {
@@ -423,7 +425,7 @@ function FoodTab({ onEmptyAdd, currency }: { onEmptyAdd: () => void; currency: s
                   {food.price != null ? ` · ${formatCurrency(food.price, currency)}` : ''}
                 </p>
               </div>
-              <button onClick={() => removeFood(food.id)} className="shrink-0 text-muted hover:text-red-500">
+              <button aria-label="Delete" title="Delete" onClick={() => removeFood(food.id)} className="shrink-0 text-muted hover:text-red-500">
                 <Trash2 size={14} />
               </button>
             </div>
@@ -461,6 +463,7 @@ function FoodTab({ onEmptyAdd, currency }: { onEmptyAdd: () => void; currency: s
 function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
   const { metrics, removeMetric, weightTargetKg, setWeightTarget } = useHealthStore();
   const [editing, setEditing] = useState<BodyMetric | null>(null);
+  const chart = useWeightChart();
   const sorted = [...metrics].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const unit = latestUnit(metrics);
   const target = weightTargetKg ? Number(fromKg(weightTargetKg, unit).toFixed(1)) : null;
@@ -502,6 +505,7 @@ function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
           />
         ) : (
           <div className="space-y-1.5">
+            {chart && <div className="pb-3">{chart}</div>}
             {sorted.map((metric, i) => {
               const prev = sorted[i + 1];
               const change = prev ? weightChange(metric, prev, weightTargetKg) : null;
@@ -512,7 +516,7 @@ function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">
-                      {metric.weight} {metric.unit}
+                      <span className="private">{metric.weight} {metric.unit}</span>
                     </p>
                     <p className="truncate text-xs text-muted">
                       {formatDate(metric.date)}
@@ -528,7 +532,7 @@ function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
                       )}
                     >
                       {change.delta < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />}
-                      {Math.abs(change.delta).toFixed(1)} {metric.unit}
+                      <span className="private">{Math.abs(change.delta).toFixed(1)} {metric.unit}</span>
                     </span>
                   )}
                   <button onClick={() => setEditing(metric)} title="Edit" className="shrink-0 text-muted hover:text-foreground">

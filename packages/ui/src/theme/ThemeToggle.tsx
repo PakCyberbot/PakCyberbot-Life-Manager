@@ -20,7 +20,7 @@ export function ThemeToggle() {
           aria-label={label}
           className={clsx(
             'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
-            preference === value ? 'bg-surface text-primary shadow-sm' : 'text-muted hover:text-foreground'
+            preference === value || (value === 'dark' && (preference === 'black' || preference === 'hacker')) ? 'bg-surface text-primary shadow-sm' : 'text-muted hover:text-foreground'
           )}
         >
           <Icon size={14} />

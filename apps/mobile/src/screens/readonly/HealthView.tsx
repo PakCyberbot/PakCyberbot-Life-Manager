@@ -71,7 +71,7 @@ export function HealthView({ onNavigate }: { onNavigate: (s: MobileScreenId) => 
               <h2 className="mb-2 text-sm font-semibold text-muted">Latest weight</h2>
               <Card className="p-3">
                 <p className="text-lg font-semibold">
-                  {latestMetric.weight} {latestMetric.unit}
+                  <span className="private">{latestMetric.weight} {latestMetric.unit}</span>
                 </p>
                 <p className="text-xs text-muted">{formatDate(latestMetric.date)}</p>
               </Card>

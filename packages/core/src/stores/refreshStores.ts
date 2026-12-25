@@ -51,7 +51,6 @@ export async function refreshLoadedStores(): Promise<void> {
     await s.fetchSearches();
     await Promise.all(Object.keys(s.listingsBySearch).map((id) => s.fetchCachedListings(id)));
   });
-  const milestones = useMilestonesStore.getState();
-  for (const goalId of Object.keys(milestones.byGoalId)) jobs.push(milestones.fetchForGoal(goalId));
+  jobs.push(useMilestonesStore.getState().fetchAll());
   await Promise.all(jobs);
 }

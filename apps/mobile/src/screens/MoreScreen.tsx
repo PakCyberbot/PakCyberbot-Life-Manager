@@ -1,77 +1,76 @@
-import {
-  Banknote,
-  Briefcase,
-  CalendarDays,
-  ChevronRight,
-  Clapperboard,
-  HeartPulse,
-  Network,
-  Newspaper,
-  Settings as SettingsIcon,
-  Target,
-  Wallet,
-} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronRight, Search } from 'lucide-react';
+import clsx from 'clsx';
 import { useSettingsStore } from '@life-manager/core';
-import type { ToggleableSectionId } from '@life-manager/shared';
-import { Card } from '@life-manager/ui';
-import type { MobileScreenId, ReadOnlySectionId } from '../navigation';
+import { arrangeSections, Card, Input, searchEntries, sectionMeta, useSearchEntries } from '@life-manager/ui';
+import { isMobileSection, type MobileScreenId } from '../navigation';
 
-const SECTIONS: { id: ReadOnlySectionId; label: string; icon: typeof Target; accent: string }[] = [
-  { id: 'goals', label: 'Goals', icon: Target, accent: 'text-accentGoals bg-accentGoals/10' },
-  { id: 'mindMaps', label: 'Mind Maps', icon: Network, accent: 'text-accentGoals bg-accentGoals/10' },
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays, accent: 'text-accentCalendar bg-accentCalendar/10' },
-  { id: 'money', label: 'Savings', icon: Wallet, accent: 'text-accentMoney bg-accentMoney/10' },
-  { id: 'entertainment', label: 'Entertainment', icon: Clapperboard, accent: 'text-accentLibrary bg-accentLibrary/10' },
-  { id: 'earningWays', label: 'Earning Ways', icon: Banknote, accent: 'text-accentMoney bg-accentMoney/10' },
-  { id: 'jobs', label: 'Jobs', icon: Briefcase, accent: 'text-accentTasks bg-accentTasks/10' },
-  { id: 'health', label: 'Health', icon: HeartPulse, accent: 'text-accentHealth bg-accentHealth/10' },
-  { id: 'news', label: 'News & Updates', icon: Newspaper, accent: 'text-accentCalendar bg-accentCalendar/10' },
-];
-
-// Everything here is view-only — same data as desktop (once Drive sync lands
-// in Phase 2), no add/edit/refresh actions. Respects enabledSections since
-// that setting syncs the same as everything else in the DB.
 export function MoreScreen({ onNavigate }: { onNavigate: (s: MobileScreenId) => void }) {
-  const enabledSections = useSettingsStore((s) => s.enabledSections);
+  const { enabledSections, prefs } = useSettingsStore();
+  const [query, setQuery] = useState('');
+  const entries = useSearchEntries();
+  const found = useMemo(() => searchEntries(entries.filter((e) => isMobileSection(e.section)), query), [entries, query]);
+  const groups = arrangeSections(prefs.sidebar.order, prefs.sidebar.groupOf)
+    .map((g) => ({ ...g, ids: g.ids.filter(isMobileSection).filter((id) => enabledSections[id] !== false && !prefs.mobileTabs.includes(id)) }))
+    .filter((g) => g.ids.length > 0);
+
+  const row = (id: Exclude<MobileScreenId, 'more'>) => {
+    const { label, icon: Icon, text, tint } = sectionMeta(id);
+    return (
+      <button key={id} onClick={() => onNavigate(id)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-background">
+        <span className={clsx('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', text, tint)}>
+          <Icon size={17} />
+        </span>
+        <span className="flex-1 text-sm font-medium">{label}</span>
+        <ChevronRight size={16} className="text-muted" />
+      </button>
+    );
+  };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">More</h1>
-        <p className="mt-1 text-sm text-muted">Everything else — mostly a quick look, with Goals and Savings editable.</p>
+    <div className="space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight">More</h1>
+      <div className="relative">
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search everything" aria-label="Search everything" className="!py-2.5 !pl-9" />
       </div>
-
-      <Card className="divide-y divide-border overflow-hidden">
-        {SECTIONS.filter((s) => enabledSections[s.id as ToggleableSectionId] !== false).map((section) => {
-          const Icon = section.icon;
-          return (
-            <button
-              key={section.id}
-              onClick={() => onNavigate(section.id)}
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-background"
-            >
-              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${section.accent}`}>
-                <Icon size={16} />
-              </div>
-              <span className="flex-1 text-sm font-medium">{section.label}</span>
-              <ChevronRight size={16} className="text-muted" />
-            </button>
-          );
-        })}
-      </Card>
-
-      <Card className="overflow-hidden">
-        <button
-          onClick={() => onNavigate('settings')}
-          className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-background"
-        >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/15 text-muted">
-            <SettingsIcon size={16} />
-          </div>
-          <span className="flex-1 text-sm font-medium">Settings</span>
-          <ChevronRight size={16} className="text-muted" />
-        </button>
-      </Card>
+      {query.trim() ? (
+        found.length === 0 ? (
+          <p className="text-sm text-muted">Nothing matches “{query.trim()}”.</p>
+        ) : (
+          <Card className="divide-y divide-border overflow-hidden">
+            {found.map((e) => {
+              const Icon = e.icon;
+              return (
+                <button
+                  key={e.key}
+                  onClick={() => {
+                    e.focus?.();
+                    onNavigate(e.section as MobileScreenId);
+                  }}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-background"
+                >
+                  <Icon size={17} className={clsx('shrink-0', e.tone)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{e.title}</span>
+                    <span className="block truncate text-xs text-muted">{e.detail}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </Card>
+        )
+      ) : (
+        <>
+          {groups.map(({ group, ids }) => (
+            <section key={group}>
+              <h2 className="mb-1.5 px-1 text-xs text-muted">{group}</h2>
+              <Card className="divide-y divide-border overflow-hidden">{ids.map(row)}</Card>
+            </section>
+          ))}
+          <Card className="overflow-hidden">{row('settings')}</Card>
+        </>
+      )}
     </div>
   );
 }

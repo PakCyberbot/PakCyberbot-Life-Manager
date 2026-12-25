@@ -6,7 +6,7 @@ import { create } from 'zustand';
 // so it only fires once per navigation.
 
 export interface LibraryFocusTarget {
-  type: 'book' | 'video';
+  type: 'book' | 'video' | 'webLink';
   id: string;
 }
 
@@ -22,6 +22,9 @@ interface UiFocusState {
   eventFocus: string | null;
   setEventFocus: (eventId: string) => void;
   clearEventFocus: () => void;
+  /** A mind map id — Mind Maps opens it. */
+  mindMapFocus: string | null;
+  setMindMapFocus: (mapId: string | null) => void;
 }
 
 export const useUiFocusStore = create<UiFocusState>((set) => ({
@@ -34,4 +37,6 @@ export const useUiFocusStore = create<UiFocusState>((set) => ({
   eventFocus: null,
   setEventFocus: (eventId) => set({ eventFocus: eventId }),
   clearEventFocus: () => set({ eventFocus: null }),
+  mindMapFocus: null,
+  setMindMapFocus: (mapId) => set({ mindMapFocus: mapId }),
 }));

@@ -96,7 +96,7 @@ export function renderMindMapMarkdown(text: string): ReactNode {
               <span
                 className={clsx(
                   'mt-[0.2em] flex h-[0.95em] w-[0.95em] shrink-0 items-center justify-center rounded-[3px] border text-[0.7em] leading-none',
-                  it.checked ? 'border-primary bg-primary text-white' : 'border-muted'
+                  it.checked ? 'border-primary bg-primary text-onPrimary' : 'border-muted'
                 )}
               >
                 {it.checked ? '✓' : ''}

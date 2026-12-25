@@ -14,7 +14,7 @@ import type { ScreenId } from '../navigation';
 import clsx from 'clsx';
 
 const SLOT_COLORS: { value: string; className: string }[] = [
-  { value: 'blue', className: 'bg-accentCalendar' },
+  { value: 'blue', className: 'bg-accentTimeTable' },
   { value: 'violet', className: 'bg-accentGoals' },
   { value: 'amber', className: 'bg-accentTasks' },
   { value: 'emerald', className: 'bg-accentMoney' },
@@ -22,7 +22,7 @@ const SLOT_COLORS: { value: string; className: string }[] = [
 ];
 
 function colorClass(color: string) {
-  return SLOT_COLORS.find((c) => c.value === color)?.className ?? 'bg-accentCalendar';
+  return SLOT_COLORS.find((c) => c.value === color)?.className ?? 'bg-accentTimeTable';
 }
 
 type View = 'list' | 'clock';
@@ -117,7 +117,7 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
             onClick={() => setDayOfWeek(i)}
             className={clsx(
               'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-              i === dayOfWeek ? 'bg-primary text-white shadow-sm' : 'bg-surface text-muted hover:text-foreground'
+              i === dayOfWeek ? 'bg-primary text-onPrimary shadow-sm' : 'bg-surface text-muted hover:text-foreground'
             )}
           >
             {name.slice(0, 3)}
@@ -250,7 +250,7 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
                       <button onClick={() => setEditingSlot(slot)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
                         <Pencil size={13} />
                       </button>
-                      <button onClick={() => removeSlot(slot.id)} className="shrink-0 text-muted hover:text-red-500">
+                      <button aria-label="Delete" title="Delete" onClick={() => removeSlot(slot.id)} className="shrink-0 text-muted hover:text-red-500">
                         <Trash2 size={13} />
                       </button>
                     </div>
@@ -390,7 +390,7 @@ function TimeTablesDialog({
                     }}
                     className="h-8 flex-1 text-sm"
                   />
-                  <button
+                  <button aria-label="Save" title="Save"
                     onClick={() => {
                       if (renameValue.trim()) onRename(t.id, renameValue.trim());
                       setRenamingId(null);

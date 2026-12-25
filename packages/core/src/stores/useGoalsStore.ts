@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Goal, type Milestone, type Task } from '@life-manager/shared';
 import { getApi } from '../api';
-import { announceDeleted } from './useFeedbackStore';
+import { announceDeleted, celebrate } from './useFeedbackStore';
 // Two-way import with useTasksStore (through useMilestonesStore): only ever used inside functions.
 import { useTasksStore } from './useTasksStore';
 
@@ -68,9 +68,12 @@ export const useGoalsStore = create<GoalsState>((set, get) => ({
   },
 
   async updateGoal(id, patch) {
+    const before = get().goals.find((g) => g.id === id);
+    const justFinished = !!before && patch.status === 'completed' && before.status !== 'completed';
     const updatedAt = nowIso();
     await getApi().db.update('goals', id, { ...patch, updatedAt });
     set({ goals: get().goals.map((g) => (g.id === id ? { ...g, ...patch, updatedAt } : g)) });
+    if (justFinished) celebrate(`Goal finished: ${before.title}`);
   },
 
   async removeGoal(id, taskChoice) {

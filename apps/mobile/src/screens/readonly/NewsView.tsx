@@ -48,7 +48,7 @@ export function NewsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => vo
                     </button>
                     <div className="flex items-center justify-between gap-1 p-2">
                       <p className="truncate text-xs font-medium">{c.name}</p>
-                      <button
+                      <button aria-label="Refresh" title="Refresh"
                         onClick={() => refreshCategory(c.id)}
                         disabled={!!loadingByCategory[c.id]}
                         className="shrink-0 text-muted active:text-accentLibrary"
@@ -70,7 +70,7 @@ export function NewsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => vo
                 <Badge tone="library" className="capitalize">
                   {c.type.replace('-', ' ')}
                 </Badge>
-                <button
+                <button aria-label="Refresh" title="Refresh"
                   onClick={() => refreshCategory(c.id)}
                   disabled={!!loadingByCategory[c.id]}
                   className="shrink-0 rounded-md p-1 text-muted active:bg-surface active:text-accentLibrary"
@@ -87,7 +87,7 @@ export function NewsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => vo
                     <Card key={item.id}>
                       <CardHeader className="items-start p-3.5 pb-2">
                         <CardTitle className="pr-2 text-sm leading-snug">{item.title}</CardTitle>
-                        <button onClick={() => getApi().system.openExternal(item.url)} className="shrink-0 text-muted">
+                        <button aria-label="Open" title="Open" onClick={() => getApi().system.openExternal(item.url)} className="shrink-0 text-muted">
                           <ExternalLink size={14} />
                         </button>
                       </CardHeader>

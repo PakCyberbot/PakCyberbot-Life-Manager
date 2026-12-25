@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react';
-import { getApi, showToast, useFeedbackStore, useSyncStore, type SyncResolution } from '@life-manager/core';
+import { getApi, showToast, useFeedbackStore, useSettingsStore, useSyncStore, type SyncResolution } from '@life-manager/core';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { QuickAddHost } from '../quick/QuickAddDialog';
+import { Celebration } from './Celebration';
 import { Toaster } from './Toaster';
 
 /** Mounted once by each app: messages, yes/no questions, the sync conflict dialog, and anything
  * that went wrong while starting up. */
 export function AppFeedback() {
   const [notice, setNotice] = useState<string | null>(null);
+  const privacyMode = useSettingsStore((s) => s.prefs.privacyMode);
+
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-privacy', privacyMode);
+  }, [privacyMode]);
 
   useEffect(() => {
     void useSyncStore.getState().init();
@@ -16,6 +23,7 @@ export function AppFeedback() {
 
   return (
     <>
+      <QuickAddHost />
       <SyncConflictDialog />
       <Dialog open={!!notice} onClose={() => setNotice(null)} title="Your data was recovered">
         <p className="break-words text-sm">{notice}</p>
@@ -24,6 +32,7 @@ export function AppFeedback() {
         </div>
       </Dialog>
       <ConfirmHost />
+      <Celebration />
       <Toaster />
     </>
   );

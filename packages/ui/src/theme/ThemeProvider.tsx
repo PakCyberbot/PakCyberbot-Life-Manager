@@ -1,48 +1,63 @@
+import './theme.css';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 
-export type ThemePreference = 'light' | 'dark' | 'system';
+export type ThemePreference = 'light' | 'dark' | 'system' | 'black' | 'hacker';
+export type AccentColor = 'green' | 'blue' | 'violet' | 'rose' | 'orange' | 'teal';
 
 interface ThemeContextValue {
   preference: ThemePreference;
   resolved: 'light' | 'dark';
+  accent: AccentColor;
   setPreference: (pref: ThemePreference) => void;
+  setAccent: (accent: AccentColor) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const STORAGE_KEY = 'life-manager:theme';
+// Per device on purpose, so a phone can be black while the desktop is light.
+const THEME_KEY = 'life-manager:theme';
+const ACCENT_KEY = 'life-manager:accent';
 
-function getSystemTheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined') return 'light';
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
+const systemQuery = () => window.matchMedia('(prefers-color-scheme: dark)');
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreferenceState] = useState<ThemePreference>(() => {
-    if (typeof window === 'undefined') return 'system';
-    return (localStorage.getItem(STORAGE_KEY) as ThemePreference | null) ?? 'system';
-  });
-  const [systemTheme, setSystemTheme] = useState(getSystemTheme);
+  const [preference, setPreferenceState] = useState(() => (localStorage.getItem(THEME_KEY) as ThemePreference | null) ?? 'system');
+  const [accent, setAccentState] = useState(() => (localStorage.getItem(ACCENT_KEY) as AccentColor | null) ?? 'green');
+  const [systemDark, setSystemDark] = useState(() => systemQuery().matches);
 
   useEffect(() => {
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const listener = () => setSystemTheme(getSystemTheme());
-    mql.addEventListener('change', listener);
-    return () => mql.removeEventListener('change', listener);
+    const query = systemQuery();
+    const listener = () => setSystemDark(query.matches);
+    query.addEventListener('change', listener);
+    return () => query.removeEventListener('change', listener);
   }, []);
 
-  const resolved = preference === 'system' ? systemTheme : preference;
+  const resolved = preference === 'light' || (preference === 'system' && !systemDark) ? 'light' : 'dark';
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', resolved === 'dark');
-  }, [resolved]);
+    const root = document.documentElement;
+    root.classList.toggle('dark', resolved === 'dark');
+    root.dataset.theme = preference;
+    // Hacker green brings its own colour.
+    root.dataset.accent = preference === 'hacker' ? 'green' : accent;
+  }, [resolved, preference, accent]);
 
-  const setPreference = (pref: ThemePreference) => {
-    setPreferenceState(pref);
-    localStorage.setItem(STORAGE_KEY, pref);
-  };
-
-  const value = useMemo(() => ({ preference, resolved, setPreference }), [preference, resolved]);
+  const value = useMemo(
+    () => ({
+      preference,
+      resolved: resolved as 'light' | 'dark',
+      accent,
+      setPreference: (pref: ThemePreference) => {
+        setPreferenceState(pref);
+        localStorage.setItem(THEME_KEY, pref);
+      },
+      setAccent: (next: AccentColor) => {
+        setAccentState(next);
+        localStorage.setItem(ACCENT_KEY, next);
+      },
+    }),
+    [preference, resolved, accent]
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

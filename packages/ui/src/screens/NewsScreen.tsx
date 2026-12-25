@@ -147,11 +147,11 @@ function BlogCard({ category, loading, onRefresh }: { category: NewsCategory; lo
         {category.previewImage ? (
           <img src={category.previewImage} alt="" className="h-full w-full object-cover" />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-accentLibrary/25 to-transparent">
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-accentNews/25 to-transparent">
             {category.previewFavicon ? (
               <img src={category.previewFavicon} alt="" className="h-8 w-8" />
             ) : (
-              <Globe size={24} className="text-accentLibrary" />
+              <Globe size={24} className="text-accentNews" />
             )}
           </div>
         )}
@@ -247,7 +247,7 @@ function CategorySection({
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
             {items.map((item) => (
               <button
                 key={item.id}

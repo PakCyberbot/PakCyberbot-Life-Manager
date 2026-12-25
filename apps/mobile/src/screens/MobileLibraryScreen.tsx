@@ -127,7 +127,7 @@ export function MobileLibraryScreen() {
   // fires once per navigation. Same pattern as desktop's LibraryScreen.
   useEffect(() => {
     if (!libraryFocus) return;
-    setTab(libraryFocus.type === 'book' ? 'books' : 'videos');
+    setTab(libraryFocus.type === 'book' ? 'books' : libraryFocus.type === 'video' ? 'videos' : 'webLinks');
     setHighlightId(libraryFocus.id);
     clearLibraryFocus();
   }, [libraryFocus, clearLibraryFocus]);
@@ -224,6 +224,7 @@ export function MobileLibraryScreen() {
           <WebLinksList
             webLinks={filteredWebLinks}
             onEmptyAdd={() => setAddOpen(true)}
+            highlightId={highlightId}
             editMode={editMode}
             onEdit={setEditingWebLink}
           />
@@ -336,7 +337,7 @@ function BooksList({
                 )}
               </div>
               {editMode && (
-                <button onClick={() => onRemove(b.id)} className="shrink-0 text-muted active:text-red-500">
+                <button aria-label="Delete" title="Delete" onClick={() => onRemove(b.id)} className="shrink-0 text-muted active:text-red-500">
                   <Trash2 size={13} />
                 </button>
               )}
@@ -407,10 +408,10 @@ function VideosList({
           </div>
           {editMode && (
             <div className="flex shrink-0 flex-col gap-2 self-start">
-              <button onClick={() => onEdit(v)} className="text-muted active:text-foreground">
+              <button aria-label="Edit" title="Edit" onClick={() => onEdit(v)} className="text-muted active:text-foreground">
                 <Pencil size={13} />
               </button>
-              <button onClick={() => removeVideo(v.id)} className="text-muted active:text-red-500">
+              <button aria-label="Delete" title="Delete" onClick={() => removeVideo(v.id)} className="text-muted active:text-red-500">
                 <Trash2 size={14} />
               </button>
             </div>
@@ -424,11 +425,13 @@ function VideosList({
 function WebLinksList({
   webLinks,
   onEmptyAdd,
+  highlightId,
   editMode,
   onEdit,
 }: {
   webLinks: WebLink[];
   onEmptyAdd: () => void;
+  highlightId: string | null;
   editMode: boolean;
   onEdit: (webLink: WebLink) => void;
 }) {
@@ -450,7 +453,11 @@ function WebLinksList({
   return (
     <div className="space-y-2.5">
       {webLinks.map((link) => (
-        <Card key={link.id} className="flex gap-3 p-2.5">
+        <Card
+          key={link.id}
+          id={`library-${link.id}`}
+          className={clsx('flex gap-3 p-2.5 transition-shadow', highlightId === link.id && 'ring-2 ring-accentLibrary')}
+        >
           <button onClick={() => getApi().system.openExternal(link.url)} className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg bg-background">
             {link.previewImage ? (
               <img src={link.previewImage} alt="" className="h-full w-full object-cover" />
@@ -483,10 +490,10 @@ function WebLinksList({
           </div>
           {editMode && (
             <div className="flex shrink-0 flex-col gap-2 self-start">
-              <button onClick={() => onEdit(link)} className="text-muted active:text-foreground">
+              <button aria-label="Edit" title="Edit" onClick={() => onEdit(link)} className="text-muted active:text-foreground">
                 <Pencil size={13} />
               </button>
-              <button onClick={() => removeWebLink(link.id)} className="text-muted active:text-red-500">
+              <button aria-label="Delete" title="Delete" onClick={() => removeWebLink(link.id)} className="text-muted active:text-red-500">
                 <Trash2 size={14} />
               </button>
             </div>

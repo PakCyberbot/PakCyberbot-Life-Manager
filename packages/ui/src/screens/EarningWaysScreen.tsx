@@ -70,7 +70,7 @@ export function EarningWaysScreen() {
       {suggestions.length > 0 && (
         <Card className="space-y-3 p-4">
           <div className="flex items-center gap-2">
-            <Lightbulb size={16} className="text-accentMoney" />
+            <Lightbulb size={16} className="text-accentEarning" />
             <p className="text-sm font-semibold">AI suggestions</p>
           </div>
           <div className="space-y-2">
@@ -104,7 +104,7 @@ export function EarningWaysScreen() {
               <button onClick={() => setDetailItem(item)} className="text-left">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-sm font-semibold leading-snug">{item.title}</p>
-                  {item.source === 'ai' && <Sparkles size={13} className="mt-0.5 shrink-0 text-accentMoney" />}
+                  {item.source === 'ai' && <Sparkles size={13} className="mt-0.5 shrink-0 text-accentEarning" />}
                 </div>
                 <p className="mt-0.5 text-xs capitalize text-muted">{item.category}</p>
                 {item.notes && <p className="mt-1.5 line-clamp-2 text-xs text-muted">{item.notes}</p>}
@@ -125,7 +125,7 @@ export function EarningWaysScreen() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge tone={STATUS_TONE[item.status]}>{item.guideOverview ? 'Guide ready' : 'No guide yet'}</Badge>
-                  <button onClick={() => removeItem(item.id)} className="text-muted hover:text-red-500">
+                  <button aria-label="Delete" title="Delete" onClick={() => removeItem(item.id)} className="text-muted hover:text-red-500">
                     <Trash2 size={13} />
                   </button>
                 </div>
@@ -159,7 +159,7 @@ function SuggestionRow({
         </div>
         <p className="mt-0.5 text-xs text-muted">{suggestion.rationale}</p>
       </div>
-      <button onClick={onAdd} title="Add to my list" className="shrink-0 text-accentMoney hover:opacity-80">
+      <button onClick={onAdd} title="Add to my list" className="shrink-0 text-accentEarning hover:opacity-80">
         <CheckCircle2 size={18} />
       </button>
       <button onClick={onDismiss} title="Dismiss" className="shrink-0 text-muted hover:text-red-500">
@@ -259,7 +259,7 @@ function EarningWayDetailDialog({ item, onClose }: { item: EarningWay; onClose: 
 
         {pending ? (
           <div className="flex items-center gap-2 rounded-lg bg-background px-3 py-3 text-sm text-muted">
-            <Sparkles size={14} className="animate-pulse text-accentMoney" />
+            <Sparkles size={14} className="animate-pulse text-accentEarning" />
             Writing the guide…
           </div>
         ) : live.guideOverview ? (

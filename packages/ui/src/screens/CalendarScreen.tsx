@@ -25,6 +25,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { EventDialog } from '../components/calendar/EventDialog';
 import { eventColor } from '../components/calendar/eventColors';
+import { useRemembered } from '../lib/useRemembered';
 import clsx from 'clsx';
 
 type Tab = 'upcoming' | 'archived';
@@ -36,7 +37,7 @@ export function CalendarScreen() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   /** The event form: an event being edited, or null for a new one, and the day it was opened from. */
   const [eventForm, setEventForm] = useState<{ event: CalendarEvent | null; day: Date } | null>(null);
-  const [tab, setTab] = useState<Tab>('upcoming');
+  const [tab, setTab] = useRemembered<Tab>('calendar', 'upcoming', ['upcoming', 'archived']);
   const [birthdayDialogOpen, setBirthdayDialogOpen] = useState(false);
   const [editingBirthday, setEditingBirthday] = useState<Birthday | null>(null);
 
@@ -184,7 +185,7 @@ export function CalendarScreen() {
                   <span
                     className={clsx(
                       'flex h-6 w-6 items-center justify-center rounded-full text-xs transition-colors',
-                      isToday && 'bg-primary font-semibold text-white ring-2 ring-primary/40 ring-offset-1 ring-offset-surface'
+                      isToday && 'bg-primary font-semibold text-onPrimary ring-2 ring-primary/40 ring-offset-1 ring-offset-surface'
                     )}
                   >
                     {date.getDate()}
@@ -236,7 +237,7 @@ export function CalendarScreen() {
           upcoming.length === 0 ? (
             <EmptyState icon={<CalendarClock size={28} />} title="No upcoming events" description="Click a day on the calendar above to add one." />
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
               {upcoming.map((o) => (
                 <EventCard key={o.event.id} occurrence={o} now={now} onEdit={() => openEditDialog(o.event, o.start)} onRemove={() => removeEvent(o.event.id)} />
               ))}
@@ -245,7 +246,7 @@ export function CalendarScreen() {
         ) : archived.length === 0 ? (
           <EmptyState icon={<CalendarCheck2 size={28} />} title="Nothing archived yet" description="Past events land here automatically once their date passes." />
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
             {archived.map((o) => (
               <EventCard key={o.event.id} occurrence={o} now={now} onEdit={() => openEditDialog(o.event)} onRemove={() => removeEvent(o.event.id)} />
             ))}
@@ -274,7 +275,7 @@ export function CalendarScreen() {
         {upcomingBirthdays.length === 0 ? (
           <p className="text-sm text-muted">No birthdays added yet.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {upcomingBirthdays.map((b) => {
               const occurrence = nextBirthdayOccurrence(b, now);
               const age = ageAtOccurrence(b, occurrence);

@@ -111,7 +111,7 @@ export function FileManagerScreen() {
             >
               <div className="flex w-full items-start justify-between">
                 <Folder size={22} className="text-accentTasks" />
-                <button
+                <button aria-label="Delete" title="Delete"
                   onClick={(e) => {
                     e.stopPropagation();
                     void removeCategory(c.id);
@@ -194,7 +194,7 @@ function LinkCard({
           <Monitor size={11} className="shrink-0" />
           {link.hostname}
         </span>
-        <button onClick={onRemove} className="shrink-0 text-muted opacity-0 hover:text-red-500 group-hover:opacity-100">
+        <button aria-label="Delete" title="Delete" onClick={onRemove} className="shrink-0 text-muted opacity-0 hover:text-red-500 group-hover:opacity-100">
           <Trash2 size={13} />
         </button>
       </div>

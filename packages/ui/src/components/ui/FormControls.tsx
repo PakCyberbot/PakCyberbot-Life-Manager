@@ -1,5 +1,9 @@
 import {
+  cloneElement,
+  isValidElement,
+  useId,
   type InputHTMLAttributes,
+  type ReactElement,
   type LabelHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -49,7 +53,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={clsx(fieldBase, 'appearance-none', className)} {...props}>
+    <select className={clsx(fieldBase, 'select-arrow appearance-none', className)} {...props}>
       {children}
     </select>
   );
@@ -64,9 +68,20 @@ export function Field({
   children: ReactNode;
   className?: string;
 }) {
-  return (
+  const id = useId();
+  // A single control is tied to its label, so clicking the label focuses it and screen readers say
+  // its name. Anything else is announced as a named group.
+  const control = isValidElement(children) && ([Input, Textarea, Select] as unknown[]).includes(children.type) ? (children as ReactElement<{ id?: string }>) : null;
+  return control ? (
     <div className={className}>
-      <Label>{label}</Label>
+      <Label htmlFor={control.props.id ?? id}>{label}</Label>
+      {cloneElement(control, { id: control.props.id ?? id })}
+    </div>
+  ) : (
+    <div className={className} role="group" aria-labelledby={id}>
+      <p id={id} className="mb-1.5 text-xs font-medium text-muted">
+        {label}
+      </p>
       {children}
     </div>
   );

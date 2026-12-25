@@ -16,7 +16,7 @@ export function SectionHeader({
 }) {
   return (
     <div className="mb-6 flex items-center gap-2">
-      <button
+      <button aria-label="Back" title="Back"
         onClick={onBack}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface"
       >

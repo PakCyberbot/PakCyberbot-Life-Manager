@@ -29,6 +29,8 @@ interface FeedbackState {
   toasts: ToastItem[];
   confirmRequest: (ConfirmRequest & { answer: (yes: boolean) => void }) | null;
   dismissToast: (id: string) => void;
+  /** Changes each time something is worth celebrating. */
+  celebration: string | null;
 }
 
 const MAX_TOASTS = 3;
@@ -36,12 +38,18 @@ const MAX_TOASTS = 3;
 export const useFeedbackStore = create<FeedbackState>((set, get) => ({
   toasts: [],
   confirmRequest: null,
+  celebration: null,
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 }));
 
 export function showToast(message: string, options: Partial<Omit<ToastItem, 'id' | 'message'>> = {}) {
   const toast: ToastItem = { id: newId(), message, tone: 'info', durationMs: 6000, ...options };
   useFeedbackStore.setState((s) => ({ toasts: [...s.toasts, toast].slice(-MAX_TOASTS) }));
+}
+
+export function celebrate(message: string) {
+  useFeedbackStore.setState({ celebration: newId() });
+  showToast(message, { tone: 'success' });
 }
 
 /** Call after moving a row to Trash. */

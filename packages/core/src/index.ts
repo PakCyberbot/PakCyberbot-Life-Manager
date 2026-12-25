@@ -1,4 +1,7 @@
 export * from './api';
+export * from './prefs';
+export * from './sampleData';
+export * from './stores/useQuickAddStore';
 export * from './sync/syncEngine';
 export * from './stores/useFeedbackStore';
 export * from './stores/refreshStores';

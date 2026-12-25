@@ -8,6 +8,8 @@ import { useTasksStore } from './useTasksStore';
 interface MilestonesState {
   byGoalId: Record<string, Milestone[]>;
   fetchForGoal: (goalId: string) => Promise<void>;
+  /** Every goal's milestones in one go. */
+  fetchAll: () => Promise<void>;
   addMilestone: (goalId: string, title: string, dueDate?: string | null) => Promise<void>;
   toggleMilestone: (goalId: string, id: string) => Promise<void>;
   updateMilestone: (goalId: string, id: string, patch: Partial<Pick<Milestone, 'title' | 'dueDate'>>) => Promise<void>;
@@ -47,6 +49,12 @@ export const useMilestonesStore = create<MilestonesState>((set, get) => ({
   async fetchForGoal(goalId) {
     const milestones = await getApi().db.list<Milestone>('milestones', { goalId });
     set({ byGoalId: { ...get().byGoalId, [goalId]: sortMilestones(milestones) } });
+  },
+
+  async fetchAll() {
+    const byGoalId: Record<string, Milestone[]> = Object.fromEntries(Object.keys(get().byGoalId).map((id) => [id, []]));
+    for (const m of sortMilestones(await getApi().db.list<Milestone>('milestones'))) (byGoalId[m.goalId] ??= []).push(m);
+    set({ byGoalId });
   },
 
   async addMilestone(goalId, title, dueDate) {

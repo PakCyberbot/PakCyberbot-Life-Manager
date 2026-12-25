@@ -186,6 +186,17 @@ Plain `fetch` calls against the Drive v3 REST API and Google's OAuth token endpo
 - **Per-device sync state must never live inside the synced database.** Desktop keeps it in `drive-sync-state.json` next to the database, mobile in `localStorage`. It once lived in the `settings` table, and since a pull overwrites that table the app pulled and relaunched forever.
 - After a merge the renderer reloads through `refreshLoadedStores()` (`refreshStores.ts`), with no relaunch. **A new store must be added there**, or merged data won't show until restart.
 
+### Look, layout and navigation
+
+- **Theme**: every colour, the font and all motion live in `packages/ui/src/theme/theme.css`, with the Tailwind names in `packages/ui/tailwind.preset.cjs`; both apps use them. Theme and accent are per device (`localStorage`). Text on `bg-primary` is `text-onPrimary`, never `text-white`. Chart marks use the separate `--color-chart-*` variables, checked for contrast on both backgrounds.
+- **Sections**: `packages/ui/src/sections.ts` is the one list of names, icons, colours and groups, for the sidebar, Settings, the phone's More page and search.
+- **Layout choices** (sidebar order, dashboard cards, phone tabs, privacy mode) are `Prefs` in `packages/core/src/prefs.ts`: `prefs.x` / `setPref('x', …)`, one JSON setting each, synced. Things only this device should remember use `useRemembered()`.
+- **Page animation is opacity only.** A transform on a screen's wrapper would trap its `fixed` popups inside it.
+- **Dashboard cards** are a `BoardCard[]` given to `CardBoard`; return `content: null` when there's nothing to show. "Today" is worked out by `buildToday()` in `packages/shared/src/today.ts`.
+- **Quick Add**: `openQuickAdd({ text, kind })` from anywhere; the text is read by `parseQuick()` (plain rules, tested).
+- **Search**: a new kind of item needs a line in `useSearchEntries.ts`, plus a focus target in `useUiFocusStore` if its section can open it directly.
+- **Privacy mode**: wrap any money or health number in `<span className="private">`; charts take `sensitive`.
+
 ### Backups, Trash, and talking to the user
 
 - **Backups**: `electron/backups.ts` / `mobileBackups.ts`, with shared naming and retention rules in `packages/shared/src/backups.ts`. Taken daily and before anything that replaces data. Desktop saves are atomic (temp file, then rename), and a damaged database file is recovered from the newest good backup at boot.
@@ -263,7 +274,7 @@ Started as a File-Manager-only `fileManagerEnabled` boolean, then generalized on
 
 Storage: one `disabledSections` setting, comma-separated ids that are *off* (everything absent from it defaults to on) — `useSettingsStore.setSectionEnabled()` reads/writes it. `Sidebar.tsx` filters `NAV_ITEMS` by `enabledSections[item.id] !== false` (note: `!== false`, not `=== true` — `dashboard` isn't a key in the map at all and must still pass). `App.tsx` watches `enabledSections` and bounces to Dashboard if the currently-active screen becomes disabled out from under it.
 
-**Adding a new toggleable module**: add its id to `TOGGLEABLE_SECTIONS` in `packages/shared`, an entry to `SECTION_META` in `SettingsScreen.tsx` (label + icon for the toggle list), and a `NAV_ITEMS` entry in `Sidebar.tsx` — three edits, no new settings key.
+**Adding a new toggleable module**: add its id to `TOGGLEABLE_SECTIONS` in `packages/shared`, an entry to `SECTIONS` in `packages/ui/src/sections.ts`, and its screen to `App.tsx` (and, for the phone, `MOBILE_SECTIONS` in `navigation.ts` plus its `App.tsx`).
 
 **Help & feedback card** (bottom of both `SettingsScreen.tsx` and mobile's `MobileSettingsScreen.tsx`): a single "Report a bug" button opening `https://github.com/PakCyberbot/PakCyberbot-Life-Manager/issues` via `system.openExternal` — no new IPC/API surface on either platform, since `openExternal` already existed for exactly this kind of outbound link. No in-app issue form; GitHub's own is the form.
 

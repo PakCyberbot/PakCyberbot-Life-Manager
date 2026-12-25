@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { TOGGLEABLE_SECTIONS, type ToggleableSectionId } from '@life-manager/shared';
 import { getApi } from '../api';
+import { DEFAULT_PREFS, PREF_KEYS, prefSettingKey, readPref, type Prefs } from '../prefs';
 
 export type ReaderType = 'adobe' | 'foxit' | 'custom';
 /** Which Time Table clock face to render wherever a clock view is shown — Classic (ClockView.tsx,
@@ -29,6 +30,8 @@ interface SettingsState {
   clockTimeFormat: ClockTimeFormat;
   /** Every section defaults to enabled; only what's explicitly turned off shows up here as false. */
   enabledSections: Record<ToggleableSectionId, boolean>;
+  prefs: Prefs;
+  setPref: <K extends keyof Prefs>(key: K, value: Prefs[K]) => Promise<void>;
   loaded: boolean;
   load: () => Promise<void>;
   setReader: (path: string, type: ReaderType) => Promise<void>;
@@ -53,6 +56,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   dashboardTimeTableView: 'clock',
   clockTimeFormat: '12h',
   enabledSections: allEnabled(),
+  prefs: DEFAULT_PREFS,
   loaded: false,
 
   async load() {
@@ -65,6 +69,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       getApi().settings.get('dashboardTimeTableView'),
       getApi().settings.get('timeTableClockTimeFormat'),
     ]);
+    const prefs = Object.fromEntries(
+      await Promise.all(PREF_KEYS.map(async (key) => [key, readPref(key, await getApi().settings.get(prefSettingKey(key)))]))
+    ) as unknown as Prefs;
     const disabled = new Set(
       (disabledRaw ?? '')
         .split(',')
@@ -83,8 +90,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       dashboardTimeTableView: dashboardTimeTableViewRaw === 'list' ? 'list' : 'clock',
       clockTimeFormat: clockTimeFormatRaw === '24h' ? '24h' : '12h',
       enabledSections,
+      prefs,
       loaded: true,
     });
+  },
+
+  async setPref(key, value) {
+    set({ prefs: { ...get().prefs, [key]: value } });
+    await getApi().settings.set(prefSettingKey(key), JSON.stringify(value));
   },
 
   async setReader(path, type) {

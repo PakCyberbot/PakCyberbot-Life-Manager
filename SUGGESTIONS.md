@@ -88,41 +88,41 @@ The database already supports most of these; only the screens are missing.
 
 ## 4. Design and feel
 
-- [x] **D1. A real "Today" dashboard** 🔁 `M`
+- [x] 🏁 **D1. A real "Today" dashboard** 🔁 `M`
   One page answering "what do I do now?": current time slot and what's next, tasks due or overdue, events, birthdays, exercises, appointments. The dashboard currently leaves out tasks, birthdays, exercises and appointments.
-- [x] **D2. Ctrl+K search and commands** 🖥️ `M`
+- [x] 🏁 **D2. Ctrl+K search and commands** 🖥️ `M`
   Find any goal, task, book, link, event or mind map, jump to any screen, or create something, all from the keyboard.
-- [x] **D3. Quick Add everywhere** 🔁 `M`
+- [x] 🏁 **D3. Quick Add everywhere** 🔁 `M`
   One "+" (Ctrl+N on desktop, a floating button on mobile) for a task, event, expense, link or note.
-- [x] **D4. Use the full screen** ✅ 🖥️ `M`
+- [x] 🏁 **D4. Use the full screen** ✅ 🖥️ `M`
   On a 1920 px monitor, content fills only about half the width. Add wider layouts and more columns.
-- [x] **D5. Better sidebar** 🖥️ `M`
+- [x] 🏁 **D5. Better sidebar** 🖥️ `M`
   Group the 13 items (Plan · Money · Learn · Life · Tools), collapse to icons, drag to reorder, pin favourites.
-- [x] **D6. Settings with tabs and search** ✅ 🖥️ `M`
+- [x] 🏁 **D6. Settings with tabs and search** ✅ 🖥️ `M`
   It's one page about six screens long. Split it: General · Sync & Backup · AI · News & Jobs · Library.
-- [x] **D7. Movable dashboard cards** 🖥️ `M`
+- [x] 🏁 **D7. Movable dashboard cards** 🖥️ `M`
   Choose, reorder and resize cards.
 - [x] 🏁 **D8. Show urgency** ✅ 🔁 `S`
   An overdue goal looks the same as any other. Use red for overdue, amber for soon, and plain words such as "6 days late".
-- [x] **D9. Charts** 🔁 `M`
+- [x] 🏁 **D9. Charts** 🔁 `M`
   Savings over time, spending by month, weight trend, tasks finished per week.
-- [x] **D10. Themes** 🔁 `M`
+- [x] 🏁 **D10. Themes** 🔁 `M`
   Choose an accent colour, plus a pure black (AMOLED) theme and a PakCyberbot "hacker green" theme.
-- [x] **D11. One colour per section** 🔁 `S`
+- [x] 🏁 **D11. One colour per section** 🔁 `S`
   Thirteen sections share six colours, so Savings, Earning Ways and the main buttons all look green.
-- [x] **D12. Arrows on dropdowns** ✅ 🔁 `S`
+- [x] 🏁 **D12. Arrows on dropdowns** ✅ 🔁 `S`
   They look like plain text boxes. Wishlist rows also show the status twice.
-- [x] **D13. Consistent messages** 🔁 `S`
+- [x] 🏁 **D13. Consistent messages** 🔁 `S`
   Short success, error and undo pop-ups, instead of silence or browser-style alert boxes.
-- [x] **D14. Small animations** 🔁 `S`
+- [x] 🏁 **D14. Small animations** 🔁 `S`
   Soft page changes, a tick effect for finished tasks, a small celebration for finished goals. Respects "reduce motion".
-- [x] **D15. Bundle the intended font** 🔁 `S`
+- [x] 🏁 **D15. Bundle the intended font** 🔁 `S`
   The design asks for Inter but doesn't include it, so each computer uses its own fallback.
-- [x] **D16. First-run setup** 🔁 `M`
+- [x] 🏁 **D16. First-run setup** 🔁 `M`
   Pick sections, currency and theme, connect Drive and AI, or explore with sample data.
-- [x] **D17. Keyboard and screen-reader support** 🔁 `M`
+- [x] 🏁 **D17. Keyboard and screen-reader support** 🔁 `M`
   Labels on icon buttons, focus kept inside popups, visible focus outline.
-- [x] **D18. Remember where I was** 🔁 `S`
+- [x] 🏁 **D18. Remember where I was** 🔁 `S`
   Reopen on the last screen and tab, with back and forward on desktop.
 
 ## 5. New features for managing your life
@@ -211,8 +211,8 @@ The database already supports most of these; only the screens are missing.
 You chose to keep mobile mostly view-only, so tick only what you'd really use on the phone.
 
 - [x] 🏁 **G1. Add and edit Calendar events** 📱 `M`
-- [x] **G2. One-tap Quick Task** 📱 `S`: today it's More → Goals → Edit → Add
-- [x] **G3. Your own bottom bar**: choose the tabs. Goals and Calendar are hidden under More 📱 `S`
+- [x] 🏁 **G2. One-tap Quick Task** 📱 `S`: today it's More → Goals → Edit → Add
+- [x] 🏁 **G3. Your own bottom bar**: choose the tabs. Goals and Calendar are hidden under More 📱 `S`
 - [x] **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
 - [x] **G5. Time Table screen**: other days and switching routine; mobile only shows today 📱 `M`
 - [x] **G6. Log health on the phone**: exercise done, weight, food 📱 `M`
@@ -230,7 +230,7 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 ## 8. AI
 
 - [x] **H1. Ask your life** 🔁 `L`: "What did I spend on food?", "What's overdue?". It shows which data it will send first
-- [x] **H2. Type naturally** 🔁 `M`: "dentist Tuesday 5pm" becomes an event you confirm
+- [x] 🏁 **H2. Type naturally** 🔁 `M`: "dentist Tuesday 5pm" becomes an event you confirm
 - [x] **H3. Break a goal into milestones and tasks** 🖥️ `M`: you approve each one
 - [x] **H4. AI weekly review** 🖥️ `M`: patterns, wins and one suggestion
 - [ ] **H5. Plan my day** 🖥️ `M`: fits due tasks into free time slots
@@ -250,7 +250,7 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] 🏁 **I5. Only open safe links** 🖥️ `S`: links, including ones from news feeds, go to Windows without checking that they are http or https
 - [x] **I6. Upgrade Electron** 🖥️ `M`: version 31 no longer gets security updates
 - [ ] **I7. Stronger Google sign-in and website preview windows** 🔁 `S`: add PKCE/state checks to sign-in and limit what preview pages can open
-- [x] **I8. Privacy mode** 🔁 `S`: one click hides money and health numbers, useful when recording videos
+- [x] 🏁 **I8. Privacy mode** 🔁 `S`: one click hides money and health numbers, useful when recording videos
 
 ## 10. Speed and maintenance
 

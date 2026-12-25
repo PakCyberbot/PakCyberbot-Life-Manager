@@ -85,6 +85,13 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
     if (!loaded) fetchMaps();
   }, [loaded, fetchMaps]);
 
+  const { mindMapFocus, setMindMapFocus } = useUiFocusStore();
+  useEffect(() => {
+    if (!mindMapFocus) return;
+    setOpenId(mindMapFocus);
+    setMindMapFocus(null);
+  }, [mindMapFocus, setMindMapFocus]);
+
   const sorted = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...maps]
@@ -133,7 +140,7 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
       ) : sorted.length === 0 ? (
         <p className="text-sm text-muted">No mind maps match “{query}”.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {sorted.map((m) => (
             <MindMapCard
               key={m.id}

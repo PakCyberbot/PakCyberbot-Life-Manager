@@ -19,6 +19,7 @@ import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { renderPdfCoverFromBase64 } from '../lib/pdfCover';
+import { useRemembered } from '../lib/useRemembered';
 import clsx from 'clsx';
 
 type Tab = 'books' | 'videos' | 'webLinks';
@@ -29,7 +30,7 @@ const NEW_ITEM_LABEL: Record<Tab, string> = { books: 'New book', videos: 'New vi
 const READ_LENGTH_LABEL: Record<WebLinkReadLength, string> = { short: 'Short read', long: 'Long read' };
 
 export function LibraryScreen() {
-  const [tab, setTab] = useState<Tab>('books');
+  const [tab, setTab] = useRemembered<Tab>('library', 'books', ['books', 'videos', 'webLinks']);
   const { books, fetchBooks, loaded: booksLoaded } = useBooksStore();
   const { videos, fetchVideos, loaded: videosLoaded } = useVideosStore();
   const { webLinks, fetchWebLinks, loaded: webLinksLoaded } = useWebLinksStore();
@@ -54,7 +55,7 @@ export function LibraryScreen() {
   // then clear the signal so it only fires once per navigation.
   useEffect(() => {
     if (!libraryFocus) return;
-    setTab(libraryFocus.type === 'book' ? 'books' : 'videos');
+    setTab(libraryFocus.type === 'book' ? 'books' : libraryFocus.type === 'video' ? 'videos' : 'webLinks');
     setHighlightId(libraryFocus.id);
     clearLibraryFocus();
   }, [libraryFocus, clearLibraryFocus]);
@@ -148,7 +149,7 @@ export function LibraryScreen() {
       ) : tab === 'videos' ? (
         <VideosGrid videos={videos} highlightId={highlightId} onEmptyAdd={() => setVideoDialogOpen(true)} />
       ) : (
-        <WebLinksGrid webLinks={filteredWebLinks} onEmptyAdd={() => setWebLinkDialogOpen(true)} />
+        <WebLinksGrid highlightId={highlightId} webLinks={filteredWebLinks} onEmptyAdd={() => setWebLinkDialogOpen(true)} />
       )}
 
       {bookDialogOpen && <BookDialog onClose={() => setBookDialogOpen(false)} />}
@@ -238,7 +239,7 @@ function BooksGrid({
           {openError}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
         {books.map((b) => {
           const openPath = resolveLocalPath(b);
           const openable = !!openPath;
@@ -485,7 +486,7 @@ function VideosGrid({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
       {videos.map((v) => (
         <Card
           key={v.id}
@@ -639,9 +640,13 @@ function NewVideoDialog({ open, onClose }: { open: boolean; onClose: () => void 
 // Web Links
 // ---------------------------------------------------------------------------
 
-function WebLinksGrid({ webLinks, onEmptyAdd }: { webLinks: WebLink[]; onEmptyAdd: () => void }) {
+function WebLinksGrid({ webLinks, highlightId, onEmptyAdd }: { webLinks: WebLink[]; highlightId: string | null; onEmptyAdd: () => void }) {
   const { removeWebLink, updateWebLink, pendingPreviewIds } = useWebLinksStore();
   const [editing, setEditing] = useState<WebLink | null>(null);
+
+  useEffect(() => {
+    if (highlightId) document.getElementById(`library-link-${highlightId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [highlightId, webLinks]);
 
   if (webLinks.length === 0) {
     return (
@@ -659,7 +664,7 @@ function WebLinksGrid({ webLinks, onEmptyAdd }: { webLinks: WebLink[]; onEmptyAd
   }
 
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
       {webLinks.map((link) => {
         const fetching = pendingPreviewIds.has(link.id);
         let domain = link.url;
@@ -669,7 +674,11 @@ function WebLinksGrid({ webLinks, onEmptyAdd }: { webLinks: WebLink[]; onEmptyAd
           // leave domain as the raw url if it doesn't parse
         }
         return (
-          <Card key={link.id} className="group flex flex-col overflow-hidden">
+          <Card
+            key={link.id}
+            id={`library-link-${link.id}`}
+            className={clsx('group flex flex-col overflow-hidden transition-shadow', highlightId === link.id && 'ring-2 ring-accentLibrary')}
+          >
             <button
               onClick={() => getApi().system.openExternal(link.url)}
               title="Open in browser"

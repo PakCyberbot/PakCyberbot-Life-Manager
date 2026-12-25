@@ -1,59 +1,79 @@
-import { useEffect, useState } from 'react';
-import { useSettingsStore } from '@life-manager/core';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { useQuickAddStore, useSettingsStore } from '@life-manager/core';
 import type { ToggleableSectionId } from '@life-manager/shared';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { AppFeedback } from './components/feedback/AppFeedback';
+import { Welcome } from './components/feedback/Welcome';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
+import { CommandPalette } from './components/quick/CommandPalette';
 import { AppShell } from './layout/AppShell';
-import type { ScreenId } from './navigation';
+import { useHistory } from './layout/useHistory';
 import { DashboardScreen } from './screens/DashboardScreen';
-import { GoalsScreen } from './screens/GoalsScreen';
-import { CalendarScreen } from './screens/CalendarScreen';
-import { TimeTableScreen } from './screens/TimeTableScreen';
-import { MoneyScreen } from './screens/MoneyScreen';
-import { LibraryScreen } from './screens/LibraryScreen';
-import { NewsScreen } from './screens/NewsScreen';
-import { EntertainmentScreen } from './screens/EntertainmentScreen';
-import { EarningWaysScreen } from './screens/EarningWaysScreen';
-import { JobsScreen } from './screens/JobsScreen';
-import { FileManagerScreen } from './screens/FileManagerScreen';
-import { HealthScreen } from './screens/HealthScreen';
-import { MindMapsScreen } from './screens/MindMapsScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
+
+// Each section loads when it's first opened, so starting the app doesn't mean reading all of them.
+const GoalsScreen = lazy(() => import('./screens/GoalsScreen').then((m) => ({ default: m.GoalsScreen })));
+const CalendarScreen = lazy(() => import('./screens/CalendarScreen').then((m) => ({ default: m.CalendarScreen })));
+const TimeTableScreen = lazy(() => import('./screens/TimeTableScreen').then((m) => ({ default: m.TimeTableScreen })));
+const MoneyScreen = lazy(() => import('./screens/MoneyScreen').then((m) => ({ default: m.MoneyScreen })));
+const LibraryScreen = lazy(() => import('./screens/LibraryScreen').then((m) => ({ default: m.LibraryScreen })));
+const NewsScreen = lazy(() => import('./screens/NewsScreen').then((m) => ({ default: m.NewsScreen })));
+const EntertainmentScreen = lazy(() => import('./screens/EntertainmentScreen').then((m) => ({ default: m.EntertainmentScreen })));
+const EarningWaysScreen = lazy(() => import('./screens/EarningWaysScreen').then((m) => ({ default: m.EarningWaysScreen })));
+const JobsScreen = lazy(() => import('./screens/JobsScreen').then((m) => ({ default: m.JobsScreen })));
+const FileManagerScreen = lazy(() => import('./screens/FileManagerScreen').then((m) => ({ default: m.FileManagerScreen })));
+const HealthScreen = lazy(() => import('./screens/HealthScreen').then((m) => ({ default: m.HealthScreen })));
+const MindMapsScreen = lazy(() => import('./screens/MindMapsScreen').then((m) => ({ default: m.MindMapsScreen })));
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
 export function App() {
-  const [screen, setScreen] = useState<ScreenId>('dashboard');
+  const { screen, navigate, back, forward } = useHistory();
+  const [searchOpen, setSearchOpen] = useState(false);
   const enabledSections = useSettingsStore((s) => s.enabledSections);
 
-  // If the section currently being viewed gets turned off (e.g. from
-  // Settings, in another tab of this same screen), bounce back to Dashboard
-  // rather than leaving the user stranded on a now-hidden screen.
+  // A section switched off while it's open would leave nothing on screen.
   useEffect(() => {
-    if (screen !== 'dashboard' && screen !== 'settings' && enabledSections[screen as ToggleableSectionId] === false) {
-      setScreen('dashboard');
-    }
-  }, [screen, enabledSections]);
+    if (screen !== 'dashboard' && screen !== 'settings' && enabledSections[screen as ToggleableSectionId] === false) navigate('dashboard');
+  }, [screen, enabledSections, navigate]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'k' && key !== 'n') return;
+      e.preventDefault();
+      // Not on top of a form that's being filled in.
+      if (document.querySelector('[role="dialog"]')) return;
+      if (key === 'k') setSearchOpen(true);
+      else useQuickAddStore.getState().openQuickAdd();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <ThemeProvider>
-      <AppShell screen={screen} onNavigate={setScreen}>
+      <AppShell screen={screen} onNavigate={navigate} onSearch={() => setSearchOpen(true)} history={{ back, forward }}>
         <ErrorBoundary key={screen}>
-        {screen === 'dashboard' && <DashboardScreen onNavigate={setScreen} />}
-        {screen === 'goals' && <GoalsScreen onNavigate={setScreen} />}
-        {screen === 'calendar' && <CalendarScreen />}
-        {screen === 'timeTable' && <TimeTableScreen onNavigate={setScreen} />}
-        {screen === 'money' && <MoneyScreen />}
-        {screen === 'library' && <LibraryScreen />}
-        {screen === 'news' && <NewsScreen />}
-        {screen === 'entertainment' && <EntertainmentScreen />}
-        {screen === 'earningWays' && <EarningWaysScreen />}
-        {screen === 'jobs' && <JobsScreen onNavigate={setScreen} />}
-        {screen === 'fileManager' && <FileManagerScreen />}
-        {screen === 'health' && <HealthScreen />}
-        {screen === 'mindMaps' && <MindMapsScreen onNavigate={setScreen} />}
-        {screen === 'settings' && <SettingsScreen />}
+          <Suspense fallback={null}>
+            {screen === 'dashboard' && <DashboardScreen onNavigate={navigate} />}
+            {screen === 'goals' && <GoalsScreen onNavigate={navigate} />}
+            {screen === 'calendar' && <CalendarScreen />}
+            {screen === 'timeTable' && <TimeTableScreen onNavigate={navigate} />}
+            {screen === 'money' && <MoneyScreen />}
+            {screen === 'library' && <LibraryScreen />}
+            {screen === 'news' && <NewsScreen />}
+            {screen === 'entertainment' && <EntertainmentScreen />}
+            {screen === 'earningWays' && <EarningWaysScreen />}
+            {screen === 'jobs' && <JobsScreen onNavigate={navigate} />}
+            {screen === 'fileManager' && <FileManagerScreen />}
+            {screen === 'health' && <HealthScreen />}
+            {screen === 'mindMaps' && <MindMapsScreen onNavigate={navigate} />}
+            {screen === 'settings' && <SettingsScreen />}
+          </Suspense>
         </ErrorBoundary>
       </AppShell>
+      {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} onNavigate={navigate} />}
+      <Welcome onOpenSettings={() => navigate('settings')} />
       <AppFeedback />
     </ThemeProvider>
   );

@@ -1,8 +1,21 @@
 import type { ToggleableSectionId } from '@life-manager/shared';
 
-// Mobile's own screen set — deliberately not desktop's ScreenId. No
-// 'fileManager' (dropped entirely, no mobile equivalent) and no 'timeTable'
-// as a standalone screen (its one thing mobile cares about — today's Clock
-// view — lives directly on the Dashboard; see structure.md's Mobile section).
-export type ReadOnlySectionId = Exclude<ToggleableSectionId, 'fileManager' | 'timeTable' | 'library'>;
-export type MobileScreenId = 'dashboard' | 'library' | 'more' | 'settings' | ReadOnlySectionId;
+// Mobile's own screen set, not desktop's ScreenId: File Manager has no phone equivalent, and
+// Time Table shows on the Dashboard.
+export type MobileSectionId = Exclude<ToggleableSectionId, 'fileManager' | 'timeTable'>;
+export type MobileScreenId = 'dashboard' | 'more' | 'settings' | MobileSectionId;
+
+export const MOBILE_SECTIONS: MobileSectionId[] = [
+  'goals',
+  'calendar',
+  'money',
+  'earningWays',
+  'jobs',
+  'library',
+  'mindMaps',
+  'news',
+  'health',
+  'entertainment',
+];
+
+export const isMobileSection = (id: string): id is MobileSectionId => (MOBILE_SECTIONS as string[]).includes(id);

@@ -4,6 +4,15 @@ export { App } from './App';
 // apps/mobile (which builds its own screens rather than reusing desktop's,
 // but shares these building blocks). See structure.md's Mobile section.
 export { ThemeProvider } from './theme/ThemeProvider';
+export { ThemePicker } from './theme/ThemePicker';
+export { arrangeSections, sectionMeta, SECTIONS } from './sections';
+export { useRemembered } from './lib/useRemembered';
+export { searchEntries, useSearchEntries } from './components/quick/useSearchEntries';
+export { CardBoard, type BoardCard } from './components/dashboard/CardBoard';
+export { TodayPanel } from './components/dashboard/TodayPanel';
+export { useSavingsChart, useSpendingChart, useTasksChart, useTrendsCard, useWeightChart } from './components/ui/Charts';
+export { Welcome } from './components/feedback/Welcome';
+export { SampleDataCard } from './components/settings/SampleDataCard';
 export { ThemeToggle } from './theme/ThemeToggle';
 export { TimeTableClock } from './components/timetable/ClockView';
 export { LiveRotatingClock } from './components/timetable/LiveRotatingClock';

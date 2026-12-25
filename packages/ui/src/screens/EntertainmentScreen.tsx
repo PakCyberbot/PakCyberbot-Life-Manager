@@ -62,7 +62,7 @@ export function EntertainmentScreen() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {items.map((item) => (
             <EntertainmentCard
               key={item.id}
@@ -112,7 +112,7 @@ function EntertainmentCard({
           <p className="truncate text-sm font-semibold">{item.title}</p>
           <p className="text-xs capitalize text-muted">{item.type}</p>
         </div>
-        <button onClick={onRemove} className="shrink-0 text-muted hover:text-red-500">
+        <button aria-label="Delete" title="Delete" onClick={onRemove} className="shrink-0 text-muted hover:text-red-500">
           <Trash2 size={14} />
         </button>
       </div>

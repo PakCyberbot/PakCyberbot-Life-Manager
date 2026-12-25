@@ -68,6 +68,13 @@ export function MindMapsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =
     if (!loaded) fetchMaps();
   }, [loaded, fetchMaps]);
 
+  const { mindMapFocus, setMindMapFocus } = useUiFocusStore();
+  useEffect(() => {
+    if (!mindMapFocus) return;
+    setOpenId(mindMapFocus);
+    setMindMapFocus(null);
+  }, [mindMapFocus, setMindMapFocus]);
+
   const sorted = useMemo(() => [...maps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [maps]);
   const openMap = maps.find((m) => m.id === openId) ?? null;
 
@@ -135,7 +142,7 @@ function MobileMindMapViewer({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-2">
-        <button onClick={onClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface">
+        <button aria-label="Back" title="Back" onClick={onClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted active:bg-surface">
           <ArrowLeft size={18} />
         </button>
         <p className="min-w-0 flex-1 truncate text-sm font-medium">{map.title}</p>
