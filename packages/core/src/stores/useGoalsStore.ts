@@ -1,6 +1,9 @@
 import { create } from 'zustand';
-import { newId, nowIso, type Goal } from '@life-manager/shared';
+import { newId, nowIso, type Goal, type Milestone, type Task } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
+// Two-way import with useTasksStore (through useMilestonesStore): only ever used inside functions.
+import { useTasksStore } from './useTasksStore';
 
 export interface NewGoalInput {
   title: string;
@@ -17,7 +20,8 @@ interface GoalsState {
   fetchGoals: () => Promise<void>;
   addGoal: (input: NewGoalInput) => Promise<Goal>;
   updateGoal: (id: string, patch: Partial<Goal>) => Promise<void>;
-  removeGoal: (id: string) => Promise<void>;
+  /** Milestones go with the goal. Its tasks either go too, or become quick tasks. */
+  removeGoal: (id: string, tasks: 'delete' | 'keep') => Promise<void>;
 }
 
 export const useGoalsStore = create<GoalsState>((set, get) => ({
@@ -69,8 +73,29 @@ export const useGoalsStore = create<GoalsState>((set, get) => ({
     set({ goals: get().goals.map((g) => (g.id === id ? { ...g, ...patch, updatedAt } : g)) });
   },
 
-  async removeGoal(id) {
-    await getApi().db.remove('goals', id);
+  async removeGoal(id, taskChoice) {
+    const goal = get().goals.find((g) => g.id === id);
+    const { db } = getApi();
+    const [milestones, tasks] = await Promise.all([
+      db.list<Milestone>('milestones', { goalId: id }),
+      db.list<Task>('tasks', { linkedGoalId: id }),
+    ]);
+    const updatedAt = nowIso();
+    if (taskChoice === 'delete') await Promise.all(tasks.map((t) => db.remove('tasks', t.id)));
+    else {
+      const detached = { linkedGoalId: null, linkedMilestoneId: null, assignedWatchlist: 0, updatedAt };
+      await Promise.all(tasks.map((t) => db.update('tasks', t.id, detached)));
+    }
+    await Promise.all(milestones.map((m) => db.remove('milestones', m.id)));
+    await db.remove('goals', id);
+    if (useTasksStore.getState().loaded) await useTasksStore.getState().fetchTasks();
+
+    announceDeleted('goals', id, goal?.title ?? 'goal', async () => {
+      if (taskChoice === 'delete') return; // they came back from Trash with the goal
+      for (const { id: taskId, linkedGoalId, linkedMilestoneId, assignedWatchlist } of tasks) {
+        await useTasksStore.getState().updateTask(taskId, { linkedGoalId, linkedMilestoneId, assignedWatchlist });
+      }
+    });
     set({ goals: get().goals.filter((g) => g.id !== id) });
   },
 }));

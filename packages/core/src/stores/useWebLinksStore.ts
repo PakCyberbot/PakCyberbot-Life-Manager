@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type WebLink, type WebLinkReadLength } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface WebLinksState {
   webLinks: WebLink[];
@@ -80,9 +81,9 @@ export const useWebLinksStore = create<WebLinksState>((set, get) => ({
   },
 
   async removeWebLink(id) {
-    // Hard delete, not soft: a web link can carry a sizable data: URI preview image/favicon,
-    // and there's no "undo" value in keeping a deleted link's row around — same as books/videos.
-    await getApi().db.hardRemove('webLinks', id);
+    const removed = get().webLinks.find((l) => l.id === id);
+    await getApi().db.remove('webLinks', id);
+    if (removed) announceDeleted('webLinks', id, removed.title);
     set({ webLinks: get().webLinks.filter((l) => l.id !== id) });
   },
 }));

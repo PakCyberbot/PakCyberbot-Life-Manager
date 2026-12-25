@@ -9,6 +9,7 @@ import {
   type BodyMetric,
 } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 // One combined store for the whole Health section (Exercise Schedule, Doctor
 // Appointments, Food & Nutrition, Body Metrics) — same precedent as
@@ -108,7 +109,9 @@ export const useHealthStore = create<HealthState>((set, get) => ({
   },
 
   async removeExercise(id) {
+    const removed = get().exercises.find((e) => e.id === id);
     await getApi().db.remove('exercises', id);
+    if (removed) announceDeleted('exercises', id, removed.name);
     set({ exercises: get().exercises.filter((e) => e.id !== id) });
   },
 
@@ -135,7 +138,9 @@ export const useHealthStore = create<HealthState>((set, get) => ({
   },
 
   async removeAppointment(id) {
+    const removed = get().appointments.find((a) => a.id === id);
     await getApi().db.remove('doctorAppointments', id);
+    if (removed) announceDeleted('doctorAppointments', id, removed.doctorName);
     set({ appointments: get().appointments.filter((a) => a.id !== id) });
   },
 
@@ -182,7 +187,9 @@ export const useHealthStore = create<HealthState>((set, get) => ({
   },
 
   async removeFood(id) {
+    const removed = get().foods.find((f) => f.id === id);
     await getApi().db.remove('foods', id);
+    if (removed) announceDeleted('foods', id, removed.name);
     set({ foods: get().foods.filter((f) => f.id !== id) });
   },
 
@@ -202,7 +209,9 @@ export const useHealthStore = create<HealthState>((set, get) => ({
   },
 
   async removeMetric(id) {
+    const removed = get().metrics.find((m) => m.id === id);
     await getApi().db.remove('bodyMetrics', id);
+    if (removed) announceDeleted('bodyMetrics', id, `${removed.weight} ${removed.unit}`);
     set({ metrics: get().metrics.filter((m) => m.id !== id) });
   },
 }));

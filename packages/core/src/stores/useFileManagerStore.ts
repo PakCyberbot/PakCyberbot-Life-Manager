@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type FileCategory, type FileLink } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface FileManagerState {
   categories: FileCategory[];
@@ -68,6 +69,7 @@ export const useFileManagerStore = create<FileManagerState>((set, get) => ({
       ...[...toRemove].map((catId) => getApi().db.remove('fileCategories', catId)),
       ...linksToRemove.map((l) => getApi().db.remove('fileLinks', l.id)),
     ]);
+    announceDeleted('fileCategories', id, get().categories.find((c) => c.id === id)?.name ?? 'category');
     set({
       categories: get().categories.filter((c) => !toRemove.has(c.id)),
       links: get().links.filter((l) => !toRemove.has(l.categoryId)),
@@ -92,7 +94,9 @@ export const useFileManagerStore = create<FileManagerState>((set, get) => ({
   },
 
   async removeLink(id) {
+    const removed = get().links.find((l) => l.id === id);
     await getApi().db.remove('fileLinks', id);
+    if (removed) announceDeleted('fileLinks', id, removed.label);
     set({ links: get().links.filter((l) => l.id !== id) });
   },
 

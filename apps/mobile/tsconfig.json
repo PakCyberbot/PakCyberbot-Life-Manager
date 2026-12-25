@@ -28,6 +28,7 @@
     // what Vite actually bundles, but still worth keeping accurate).
     "../../packages/db/src/DataStore.ts",
     "../../packages/db/src/schema.ts",
+    "../../packages/db/src/merge.ts",
     "../../packages/db/src/capacitorDriver.ts",
     "../../packages/db/src/secretCryptoWeb.ts",
     "../../packages/db/src/index.ts"

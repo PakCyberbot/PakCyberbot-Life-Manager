@@ -21,6 +21,7 @@ import { useAiStatusStore, useSettingsStore } from '@life-manager/core';
 import type { ToggleableSectionId } from '@life-manager/shared';
 import type { ScreenId } from '../navigation';
 import { ThemeToggle } from '../theme/ThemeToggle';
+import { SyncBadge } from '../components/feedback/SyncBadge';
 import logo from '../assets/logo.png';
 
 const PROVIDER_LABEL: Record<string, string> = { gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic' };
@@ -78,7 +79,7 @@ export function Sidebar({ screen, onNavigate }: { screen: ScreenId; onNavigate: 
         </button>
       )}
 
-      <nav className="flex-1 space-y-1">
+      <nav className="-mx-1 min-h-0 flex-1 space-y-1 overflow-y-auto px-1">
         {navItems.map(({ id, label, icon: Icon, accent }) => {
           const active = screen === id;
           return (
@@ -97,7 +98,8 @@ export function Sidebar({ screen, onNavigate }: { screen: ScreenId; onNavigate: 
         })}
       </nav>
 
-      <div className="space-y-2 border-t border-border pt-3">
+      <div className="shrink-0 space-y-2 border-t border-border pt-3">
+        <SyncBadge onOpenSettings={() => onNavigate('settings')} />
         <button
           onClick={() => onNavigate('settings')}
           className={clsx(

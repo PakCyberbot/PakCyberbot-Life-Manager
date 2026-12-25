@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { getApi, useSettingsStore } from '@life-manager/core';
+import { useSettingsStore } from '@life-manager/core';
 import type { ToggleableSectionId } from '@life-manager/shared';
 import { ThemeProvider } from './theme/ThemeProvider';
-import { Toast } from './components/ui/Toast';
+import { AppFeedback } from './components/feedback/AppFeedback';
+import { ErrorBoundary } from './components/feedback/ErrorBoundary';
 import { AppShell } from './layout/AppShell';
 import type { ScreenId } from './navigation';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -23,7 +24,6 @@ import { SettingsScreen } from './screens/SettingsScreen';
 export function App() {
   const [screen, setScreen] = useState<ScreenId>('dashboard');
   const enabledSections = useSettingsStore((s) => s.enabledSections);
-  const [autoSyncFailedMessage, setAutoSyncFailedMessage] = useState<string | null>(null);
 
   // If the section currently being viewed gets turned off (e.g. from
   // Settings, in another tab of this same screen), bounce back to Dashboard
@@ -34,17 +34,10 @@ export function App() {
     }
   }, [screen, enabledSections]);
 
-  // Auto Sync: main.ts's app.whenReady() attempts a pull-on-startup entirely before this
-  // component ever mounts, so by the time this subscribes, main has already decided whether to
-  // relaunch (real pull), do nothing (skipped — nothing newer), or fail (network unreachable).
-  // Only the failure case reaches here, via a one-shot 'drive:autoSyncFailed' IPC event.
-  useEffect(() => {
-    return getApi().drive.onAutoSyncFailed(setAutoSyncFailedMessage);
-  }, []);
-
   return (
     <ThemeProvider>
       <AppShell screen={screen} onNavigate={setScreen}>
+        <ErrorBoundary key={screen}>
         {screen === 'dashboard' && <DashboardScreen onNavigate={setScreen} />}
         {screen === 'goals' && <GoalsScreen onNavigate={setScreen} />}
         {screen === 'calendar' && <CalendarScreen />}
@@ -59,8 +52,9 @@ export function App() {
         {screen === 'health' && <HealthScreen />}
         {screen === 'mindMaps' && <MindMapsScreen onNavigate={setScreen} />}
         {screen === 'settings' && <SettingsScreen />}
+        </ErrorBoundary>
       </AppShell>
-      <Toast message={autoSyncFailedMessage} onDismiss={() => setAutoSyncFailedMessage(null)} />
+      <AppFeedback />
     </ThemeProvider>
   );
 }

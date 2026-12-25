@@ -9,12 +9,15 @@ const api: LifeManagerApi = {
     update: (table, id, patch) => ipcRenderer.invoke('db:update', table, id, patch),
     remove: (table, id) => ipcRenderer.invoke('db:remove', table, id),
     hardRemove: (table, id) => ipcRenderer.invoke('db:hardRemove', table, id),
+    listDeleted: (table) => ipcRenderer.invoke('db:listDeleted', table),
+    restore: (table, id) => ipcRenderer.invoke('db:restore', table, id),
   },
   settings: {
     get: (key) => ipcRenderer.invoke('settings:get', key),
     set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
   },
   system: {
+    startupNotice: () => ipcRenderer.invoke('system:startupNotice'),
     hostname: () => ipcRenderer.invoke('system:hostname'),
     readFileAsBase64: (path) => ipcRenderer.invoke('system:readFileAsBase64', path),
     detectPdfReader: () => ipcRenderer.invoke('system:detectPdfReader'),
@@ -48,15 +51,26 @@ const api: LifeManagerApi = {
     pull: () => ipcRenderer.invoke('drive:pull'),
     uploadBookFile: (base64, filename) => ipcRenderer.invoke('drive:uploadBookFile', base64, filename),
     downloadBookFile: (driveFileId, bookId) => ipcRenderer.invoke('drive:downloadBookFile', driveFileId, bookId),
-    onAutoSyncFailed: (callback) => {
-      const listener = (_event: Electron.IpcRendererEvent, message: string) => callback(message);
-      ipcRenderer.on('drive:autoSyncFailed', listener);
-      return () => ipcRenderer.removeListener('drive:autoSyncFailed', listener);
+    syncNow: () => ipcRenderer.invoke('drive:syncNow'),
+    resolveConflict: (choice) => ipcRenderer.invoke('drive:resolve', choice),
+    getSyncState: () => ipcRenderer.invoke('drive:syncState'),
+    onSyncState: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
+      ipcRenderer.on('drive:syncState', listener);
+      return () => ipcRenderer.removeListener('drive:syncState', listener);
+    },
+    onDataChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('drive:dataChanged', listener);
+      return () => ipcRenderer.removeListener('drive:dataChanged', listener);
     },
   },
   backup: {
     exportDatabase: () => ipcRenderer.invoke('db:export'),
     importDatabase: () => ipcRenderer.invoke('db:import'),
+    list: () => ipcRenderer.invoke('backup:list'),
+    create: () => ipcRenderer.invoke('backup:create'),
+    restore: (id) => ipcRenderer.invoke('backup:restore', id),
   },
   news: {
     fetch: (categoryId) => ipcRenderer.invoke('news:fetch', categoryId),

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, resolveBookLocalPath, type Book, type BookLocalFile } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 import { useSettingsStore } from './useSettingsStore';
 
 export interface NewBookInput {
@@ -26,6 +27,8 @@ interface BooksState {
    * here, so the UI should offer a Drive download instead when book.driveFileId is set. */
   resolveLocalPath: (book: Book) => string | null;
   /** Opens the in-app viewer; bookmark updates on close arrive via the subscription below. */
+  /** Moves a "to read" book to "reading". */
+  markOpened: (book: Book) => Promise<void>;
   openBook: (book: Book) => Promise<{ ok: boolean; error?: string }>;
   /** Opens the configured external reader (or OS default) instead — no automatic bookmark tracking. */
   openBookExternally: (book: Book) => Promise<{ ok: boolean; error?: string }>;
@@ -88,13 +91,11 @@ export const useBooksStore = create<BooksState>((set, get) => ({
   },
 
   async removeBook(id) {
-    // Hard delete, not soft: a book can carry a sizable data: URI cover image,
-    // and there's no "undo" value in keeping a deleted book's row around.
-    await getApi().db.hardRemove('books', id);
-    // Clean up any per-device local-file entries too — nothing should reference a book that no
-    // longer exists, same "no orphans" discipline as every other hardRemove in this app.
-    const orphaned = get().localFiles.filter((f) => f.bookId === id);
-    await Promise.all(orphaned.map((f) => getApi().db.hardRemove('bookLocalFiles', f.id)));
+    const removed = get().books.find((b) => b.id === id);
+    await getApi().db.remove('books', id);
+    const files = get().localFiles.filter((f) => f.bookId === id);
+    await Promise.all(files.map((f) => getApi().db.remove('bookLocalFiles', f.id)));
+    if (removed) announceDeleted('books', id, removed.title);
     set({ books: get().books.filter((b) => b.id !== id), localFiles: get().localFiles.filter((f) => f.bookId !== id) });
   },
 
@@ -102,15 +103,22 @@ export const useBooksStore = create<BooksState>((set, get) => ({
     return resolveBookLocalPath(book, get().hostname, get().localFiles);
   },
 
+  async markOpened(book) {
+    // Opening a book for the first time means you've started it. A finished one stays finished.
+    if (book.status === 'to-read') await get().updateBook(book.id, { status: 'reading' });
+  },
+
   async openBook(book) {
     const filePath = get().resolveLocalPath(book);
     if (!filePath) return { ok: false, error: 'No local copy of this book on this device.' };
+    await get().markOpened(book);
     return getApi().system.openBookInApp({ id: book.id, filePath, page: book.bookmarkPage });
   },
 
   async openBookExternally(book) {
     const filePath = get().resolveLocalPath(book);
     if (!filePath) return { ok: false, error: 'No local copy of this book on this device.' };
+    await get().markOpened(book);
     const { readerPath } = useSettingsStore.getState();
     return getApi().system.openBookExternally({ filePath, page: book.bookmarkPage, readerPath });
   },

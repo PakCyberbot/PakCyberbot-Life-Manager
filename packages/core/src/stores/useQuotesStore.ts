@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Quote } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface QuotesState {
   quotes: Quote[];
@@ -36,7 +37,9 @@ export const useQuotesStore = create<QuotesState>((set, get) => ({
   },
 
   async removeQuote(id) {
+    const removed = get().quotes.find((q) => q.id === id);
     await getApi().db.remove('quotes', id);
+    if (removed) announceDeleted('quotes', id, removed.text);
     set({ quotes: get().quotes.filter((q) => q.id !== id) });
   },
 }));

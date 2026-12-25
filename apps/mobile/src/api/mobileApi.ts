@@ -33,12 +33,14 @@ import type {
   LifeManagerApi,
   MediaApi,
   NewsApi,
+  NewsFetchResult,
   SettingsApi,
   SystemApi,
 } from '@life-manager/core';
-import type { MobileDataStore } from '@life-manager/db/src/capacitorDriver';
-import type { NewsCategory, NewsItem } from '@life-manager/shared';
-import { createMobileDriveSync } from '../drive/mobileDriveSync';
+import { DB_RECOVERY_NOTICE_KEY, type MobileDataStore } from '@life-manager/db/src/capacitorDriver';
+import { toLocalDateKey, type NewsCategory, type NewsItem } from '@life-manager/shared';
+import { createMobileDriveSync, writeDriveSyncState } from '../drive/mobileDriveSync';
+import { createMobileBackups, type MobileBackups } from './mobileBackups';
 import { LocalFileOpener } from '../native/localFileOpener';
 import { buildNewsQuery, fetchNewsForCategory, summarizeBlogDigest } from '../news/mobileNewsFetch';
 import type { AiProviderId } from '../news/mobileAiProviders';
@@ -59,7 +61,7 @@ async function getHostname(): Promise<string> {
   return cachedHostname;
 }
 
-function buildDb(store: MobileDataStore, scheduleAutoPush: () => void): DbApi {
+function buildDb(store: MobileDataStore, markChanged: () => void): DbApi {
   return {
     // Each generic parameter has to be forwarded explicitly (store.list<T>(...),
     // not store.list(...)) — without it, TS can't infer T from the arguments
@@ -69,34 +71,39 @@ function buildDb(store: MobileDataStore, scheduleAutoPush: () => void): DbApi {
     get: <T,>(table: string, id: string) => store.get<T>(table, id),
     create: async <T,>(table: string, row: T) => {
       const result = (await store.create(table, row as Record<string, unknown>)) as T;
-      scheduleAutoPush();
+      markChanged();
       return result;
     },
     update: async (table, id, patch) => {
       const result = await store.update(table, id, patch);
-      scheduleAutoPush();
+      markChanged();
       return result;
     },
     remove: async (table, id) => {
       const result = await store.remove(table, id);
-      scheduleAutoPush();
+      markChanged();
       return result;
     },
     hardRemove: async (table, id) => {
       const result = await store.hardRemove(table, id);
-      scheduleAutoPush();
+      markChanged();
       return result;
+    },
+    listDeleted: <T,>(table: string) => store.listDeleted<T>(table),
+    restore: async (table, id) => {
+      await store.restore(table, id);
+      markChanged();
     },
   };
 }
 
-function buildSettings(store: MobileDataStore, scheduleAutoPush: () => void): SettingsApi {
+function buildSettings(store: MobileDataStore, markChanged: () => void, onAutoSyncToggled: () => void): SettingsApi {
   return {
     get: (key) => store.getSetting(key),
     set: async (key, value) => {
-      const result = await store.setSetting(key, value);
-      scheduleAutoPush();
-      return result;
+      await store.setSetting(key, value);
+      markChanged();
+      if (key === 'autoSyncEnabled') onAutoSyncToggled();
     },
   };
 }
@@ -291,6 +298,12 @@ async function openBookWithSystemViewer(filePath: string): Promise<{ ok: boolean
 function buildSystem(): SystemApi {
   return {
     hostname: getHostname,
+    // capacitorDriver.ts leaves this behind when it had to repair a damaged database.
+    startupNotice: async () => {
+      const notice = localStorage.getItem(DB_RECOVERY_NOTICE_KEY);
+      localStorage.removeItem(DB_RECOVERY_NOTICE_KEY);
+      return notice;
+    },
     // Reading an arbitrary already-on-disk path by string (as opposed to a
     // freshly user-picked File object, which NewBookDialog's own
     // readFileAsBase64(file: File) helper below already handles) is a
@@ -356,13 +369,27 @@ export function readFileAsBase64(file: File): Promise<string> {
 // ends up — Drive, Files, email. Import uses a plain HTML file input: a
 // Capacitor WebView is real Chromium, so this already opens the native
 // document picker with no extra plugin needed.
-function buildBackup(store: MobileDataStore): BackupApi {
+function buildBackup(store: MobileDataStore, backups: MobileBackups): BackupApi {
   return {
+    list: () => backups.list(),
+    create: () => backups.create('manual'),
+    async restore(id): Promise<BackupResult> {
+      const source = await backups.pathOf(id);
+      if (!source) return { ok: false, error: 'That backup no longer exists.' };
+      try {
+        const { data } = await Filesystem.readFile({ path: source });
+        await replaceWith(data as string, 'before-restore');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
+    },
+
     async exportDatabase(): Promise<BackupResult> {
       try {
         const dbFilePath = await store.getDatabaseFilePath();
         if (!dbFilePath) return { ok: false, error: 'Could not locate the database file on this device.' };
-        const fileName = `life-manager-backup-${new Date().toISOString().slice(0, 10)}.sqlite`;
+        const fileName = `life-manager-backup-${toLocalDateKey(new Date())}.sqlite`;
         const copied = await Filesystem.copy({ from: dbFilePath, to: fileName, toDirectory: Directory.Cache });
         await Share.share({ title: 'PakCyberbot Life Manager backup', url: copied.uri });
         return { ok: true, path: fileName };
@@ -396,12 +423,8 @@ function buildBackup(store: MobileDataStore): BackupApi {
               return;
             }
             const base64 = await readFileAsBase64(file);
-            await store.importRawDatabase(base64);
+            await replaceWith(base64, 'before-import');
             resolve({ ok: true, path: file.name });
-            // Mirrors desktop's app.relaunch() after an import — the simplest way to guarantee
-            // every store reflects the freshly-imported data rather than hand-refetching each
-            // one. Delayed slightly so the caller's own success message has a moment to show.
-            setTimeout(() => window.location.reload(), 400);
           })().catch((err) => resolve({ ok: false, error: String(err) }));
         });
 
@@ -410,6 +433,18 @@ function buildBackup(store: MobileDataStore): BackupApi {
       });
     },
   };
+
+  /** Replaces the live database (keeping a backup) and reloads. The next sync will ask which version
+   * to keep instead of merging Drive's newer rows back in. */
+  async function replaceWith(base64: string, backupKind: 'before-import' | 'before-restore') {
+    await backups.create(backupKind);
+    writeDriveSyncState({ dirty: true, needsDecision: true });
+    try {
+      await store.importRawDatabase(base64);
+    } finally {
+      setTimeout(() => window.location.reload(), 400);
+    }
+  }
 }
 
 // News/Jobs/Entertainment/EarningWays/Food all involve either an AI provider
@@ -421,9 +456,16 @@ function buildBackup(store: MobileDataStore): BackupApi {
 // fetches" boundary, since refreshing an EXISTING category from the phone is genuinely useful and the
 // underlying fetch/regex logic is already 100% portable. Adding a NEW category stays desktop-only —
 // nothing here creates a newsCategories row, only refreshes one that already exists.
-function buildNews(store: MobileDataStore): NewsApi {
+function buildNews(store: MobileDataStore, markChanged: () => void): NewsApi {
   return {
     async fetch(categoryId) {
+      const result = await refreshCategory(categoryId);
+      if (result.ok) markChanged();
+      return result;
+    },
+  };
+
+  async function refreshCategory(categoryId: string): Promise<NewsFetchResult> {
       const category = await store.get<NewsCategory>('newsCategories', categoryId);
       if (!category) return { ok: false, error: 'Category not found.' };
 
@@ -504,8 +546,7 @@ function buildNews(store: MobileDataStore): NewsApi {
       await store.update('newsCategories', categoryId, { lastFetchedAt: now, updatedAt: now });
 
       return { ok: true, items: await store.list('newsItems', { categoryId }), category: await store.get('newsCategories', categoryId) };
-    },
-  };
+  }
 }
 const entertainment: EntertainmentApi = { generateVerdict: async () => ({ ok: false, error: NOT_AVAILABLE }) };
 const earningWays: EarningWaysApi = {
@@ -522,56 +563,29 @@ const ai: AiApi = {
 };
 
 export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
-  const driveSync = createMobileDriveSync(store);
+  const backups = createMobileBackups(store);
+  const { engine, ...drive } = createMobileDriveSync(store, backups);
+  const markChanged = () => engine.markChanged();
 
-  // Auto Sync push-on-mutation, debounced the same 3s as desktop's main.ts — a burst of edits
-  // collapses into one push after the *last* mutation, not one per write. Every write funnels
-  // through buildDb/buildSettings below (the same generic-CRUD choke point desktop's IPC handlers
-  // use), so this one closure is the single hook point for all of them.
-  let autoPushTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleAutoPush = () => {
-    store.getSetting('autoSyncEnabled').then((enabled) => {
-      if (enabled !== 'on') return;
-      driveSync.status().then((status) => {
-        if (!status.connected) return;
-        if (autoPushTimer) clearTimeout(autoPushTimer);
-        autoPushTimer = setTimeout(() => {
-          autoPushTimer = null;
-          driveSync.push().catch(() => {
-            // Best-effort, same as desktop — the next mutation's auto-push, or a manual Push from
-            // Settings, retries naturally rather than surfacing its own toast here.
-          });
-        }, 3000);
-      });
-    });
-  };
+  // Android may suspend or kill the app soon after it leaves the screen, so finish a pending upload
+  // right away. Coming back is when another device's changes matter most.
+  void CapacitorApp.addListener('pause', () => void engine.flush());
+  void CapacitorApp.addListener('resume', () => void engine.poke());
 
-  // Real bug found live: a quick single edit (e.g. adding one web link) followed by backgrounding
-  // or closing the app well within the 3s debounce above left the scheduled push silently dropped
-  // — Android can suspend or kill the WebView process shortly after it's backgrounded, with no
-  // guarantee the pending setTimeout above ever gets to fire. Unlike desktop (which has a real
-  // 'before-quit' event to intercept), mobile has no reliable "about to fully exit" signal — but
-  // '@capacitor/app's 'pause' event fires reliably the moment the app leaves the foreground
-  // (Home button, app switcher, screen lock), which is the earliest and most reliable point to
-  // flush. Best-effort: if the OS kills the process before this fetch completes, the next
-  // successful mutation's auto-push (or a manual Push from Settings) still retries naturally —
-  // same fallback as every other auto-push failure.
-  CapacitorApp.addListener('pause', () => {
-    if (!autoPushTimer) return;
-    clearTimeout(autoPushTimer);
-    autoPushTimer = null;
-    driveSync.push().catch(() => {});
-  });
+  void backups
+    .createDailyIfDue()
+    .catch((err) => console.warn('[backup] daily copy failed:', err))
+    .finally(() => engine.start());
 
   return {
-    db: buildDb(store, scheduleAutoPush),
-    settings: buildSettings(store, scheduleAutoPush),
+    db: buildDb(store, markChanged),
+    settings: buildSettings(store, markChanged, () => void engine.refresh()),
     system: buildSystem(),
     dialog,
     media,
-    drive: driveSync,
-    backup: buildBackup(store),
-    news: buildNews(store),
+    drive,
+    backup: buildBackup(store, backups),
+    news: buildNews(store, markChanged),
     entertainment,
     earningWays,
     jobs,

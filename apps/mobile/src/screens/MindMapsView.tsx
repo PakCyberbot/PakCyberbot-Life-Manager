@@ -124,7 +124,7 @@ function MobileMindMapViewer({
   onClose: () => void;
   onOpenReference: (node: MindMapNode) => Promise<string | void>;
 }) {
-  const initialData = useMemo(() => parseMindMapData(map.data), [map.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialData = useMemo(() => parseMindMapData(map.data), [map.data]);
 
   // The hardware/gesture back button closes the map rather than leaving the app.
   useBackHandler(() => {
@@ -141,7 +141,7 @@ function MobileMindMapViewer({
         <p className="min-w-0 flex-1 truncate text-sm font-medium">{map.title}</p>
         <span className="shrink-0 text-[10px] text-muted">View only</span>
       </div>
-      <MindMapEditor key={map.id} initialData={initialData} onChange={noop} onOpenReference={onOpenReference} readOnly className="min-h-0 flex-1" />
+      <MindMapEditor key={map.updatedAt} initialData={initialData} onChange={noop} onOpenReference={onOpenReference} readOnly className="min-h-0 flex-1" />
     </div>
   );
 }

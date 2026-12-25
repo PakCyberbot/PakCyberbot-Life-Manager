@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCHEMA_STATEMENTS } from './schema';
+import { COLUMN_MIGRATIONS, SCHEMA_STATEMENTS } from './schema';
 
 // Real bug this would have caught: bookLocalFiles shipped with no deletedAt column, even though
 // DataStore's generic list()/create() unconditionally assume every table has one (WHERE deletedAt
@@ -58,7 +58,13 @@ describe('schema invariants (packages/db/src/schema.ts)', () => {
   it('the settings table is the only one without the standard id/deletedAt shape (by design)', () => {
     const settings = tables.find((t) => t.name === SETTINGS_TABLE_EXCEPTION);
     expect(settings, 'settings table not found — did it get renamed?').toBeDefined();
-    expect(settings!.columns).toEqual(['key', 'value']);
+    expect(settings!.columns).toEqual(['key', 'value', 'updatedAt']);
+  });
+
+  it('every migrated column also exists in its CREATE TABLE, so fresh installs get it too', () => {
+    for (const [table, column] of COLUMN_MIGRATIONS) {
+      expect(tables.find((t) => t.name === table)?.columns, `${table}.${column}`).toContain(column);
+    }
   });
 
   it('every table name is unique', () => {

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type JobListing, type JobSearch } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface JobsState {
   searches: JobSearch[];
@@ -57,7 +58,9 @@ export const useJobsStore = create<JobsState>((set, get) => ({
   },
 
   async removeSearch(id) {
+    const removed = get().searches.find((s) => s.id === id);
     await getApi().db.remove('jobSearches', id);
+    if (removed) announceDeleted('jobSearches', id, removed.label);
     set({ searches: get().searches.filter((s) => s.id !== id) });
   },
 

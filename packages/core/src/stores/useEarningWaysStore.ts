@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type EarningWay, type EarningWayCategory } from '@life-manager/shared';
 import { getApi, type EarningWaySuggestionPayload } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface EarningWaysState {
   items: EarningWay[];
@@ -123,7 +124,9 @@ export const useEarningWaysStore = create<EarningWaysState>((set, get) => ({
   },
 
   async removeItem(id) {
+    const removed = get().items.find((i) => i.id === id);
     await getApi().db.remove('earningWays', id);
+    if (removed) announceDeleted('earningWays', id, removed.title);
     set({ items: get().items.filter((i) => i.id !== id) });
   },
 

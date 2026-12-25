@@ -114,7 +114,7 @@ export function FileManagerScreen() {
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (confirm(`Delete "${c.name}" and everything inside it?`)) removeCategory(c.id);
+                    void removeCategory(c.id);
                   }}
                   className="text-muted opacity-0 hover:text-red-500 group-hover:opacity-100"
                 >

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { emptyMindMapData, newId, nowIso, type MindMap, type MindMapData } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 // Each map's whole canvas is one JSON document (MindMap.data) — see packages/shared's Mind Maps
 // section for why it's not a table per node/edge/stroke.
@@ -76,9 +77,9 @@ export const useMindMapsStore = create<MindMapsState>((set, get) => ({
   },
 
   async removeMap(id) {
-    // Hard delete, not soft: a map can carry sizable inlined data: URI images, and there's no
-    // "undo" value in a deleted row lingering — same reasoning as Library books/videos/web links.
-    await getApi().db.hardRemove('mindMaps', id);
+    const removed = get().maps.find((m) => m.id === id);
+    await getApi().db.remove('mindMaps', id);
+    if (removed) announceDeleted('mindMaps', id, removed.title);
     set({ maps: get().maps.filter((m) => m.id !== id) });
   },
 }));

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Video, type VideoKind } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 export interface NewVideoInput {
   url: string;
@@ -58,9 +59,9 @@ export const useVideosStore = create<VideosState>((set, get) => ({
   },
 
   async removeVideo(id) {
-    // Hard delete, not soft: a video can carry a sizable data: URI thumbnail,
-    // and there's no "undo" value in keeping a deleted video's row around.
-    await getApi().db.hardRemove('videos', id);
+    const removed = get().videos.find((v) => v.id === id);
+    await getApi().db.remove('videos', id);
+    if (removed) announceDeleted('videos', id, removed.title);
     set({ videos: get().videos.filter((v) => v.id !== id) });
   },
 }));

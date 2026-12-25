@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { DEFAULT_TIME_TABLE_ID, newId, nowIso, type DaySchedule, type TimeSlot, type TimeTable } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 // Same cross-store cleanup pattern as useTasksStore/useMilestonesStore — only ever called via
 // getState() from inside an async function body, never at module-eval time.
 import { useTaskSlotLinksStore } from './useTaskSlotLinksStore';
@@ -98,6 +99,7 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
       ...slotsToRemove.map((s) => useTaskSlotLinksStore.getState().removeLinksForSlot(s.id)),
       getApi().db.remove('timeTables', id),
     ]);
+    announceDeleted('timeTables', id, get().tables.find((t) => t.id === id)?.name ?? 'time table');
     const wasActive = get().activeTableId === id;
     set({
       tables: get().tables.filter((t) => t.id !== id),
@@ -147,7 +149,9 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
   },
 
   async removeSlot(id) {
+    const removed = get().slots.find((s) => s.id === id);
     await getApi().db.remove('timeSlots', id);
+    if (removed) announceDeleted('timeSlots', id, removed.label);
     set({ slots: get().slots.filter((s) => s.id !== id) });
     await useTaskSlotLinksStore.getState().removeLinksForSlot(id);
   },

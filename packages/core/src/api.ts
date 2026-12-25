@@ -4,7 +4,8 @@
 // and reusable once a mobile/web shell exists (they'd just implement the same shape
 // differently, e.g. calling into @capacitor-community/sqlite instead of IPC).
 
-import type { AiProviderId } from '@life-manager/shared';
+import type { AiProviderId, BackupInfo } from '@life-manager/shared';
+import type { SyncOutcome, SyncResolution, SyncState } from './sync/syncEngine';
 
 export interface DbApi {
   list<T>(table: string, where?: Record<string, unknown>): Promise<T[]>;
@@ -16,6 +17,10 @@ export interface DbApi {
   /** Genuinely deletes the row — used where nothing should linger after an explicit delete (e.g. Library books/videos,
    * which can carry a sizable data: URI cover/thumbnail). */
   hardRemove(table: string, id: string): Promise<void>;
+  /** Rows in Trash (soft-deleted within the last 30 days), most recently deleted first. */
+  listDeleted<T>(table: string): Promise<T[]>;
+  /** Takes a row back out of Trash. */
+  restore(table: string, id: string): Promise<void>;
 }
 
 /** Simple key-value app settings (reader path, etc.) — see structure.md. */
@@ -42,6 +47,9 @@ export interface BookmarkUpdate {
 /** Main-process only capabilities: filesystem, native dialogs, launching external apps. */
 export interface SystemApi {
   hostname(): Promise<string>;
+  /** Something the user should know about how startup went (e.g. a damaged database was replaced by
+   * a backup), or null. */
+  startupNotice(): Promise<string | null>;
   /** Reads a file as base64, or null if it doesn't exist on this machine. */
   readFileAsBase64(path: string): Promise<string | null>;
   /** Best-effort scan of common install locations for Adobe/Foxit. */
@@ -111,13 +119,6 @@ export interface DriveSyncResult {
   error?: string;
 }
 
-export interface DrivePullIfNewerResult extends DriveSyncResult {
-  /** True when the remote copy wasn't newer than what was last pushed/pulled (or nothing has ever
-   * been pushed at all) and no download happened — vs. a real pull, which overwrites local data
-   * and reloads the app. */
-  skipped?: boolean;
-}
-
 export interface DriveConnectResult extends DriveSyncResult {
   email?: string;
 }
@@ -134,20 +135,17 @@ export interface DriveApi {
   status(): Promise<DriveStatus>;
   connect(): Promise<DriveConnectResult>;
   disconnect(): Promise<void>;
-  push(): Promise<DriveSyncResult>;
-  /** On success, the app relaunches itself to load the pulled data cleanly. */
-  pull(): Promise<DriveSyncResult>;
-  /** Auto Sync only: fires when a pull attempted at startup (gated behind the autoSyncEnabled
-   * setting) fails to reach Drive — a transient 5s toast, not a blocking error, since the app
-   * still boots normally either way. Never fires for a manual Pull (that surfaces its own error
-   * inline in the Drive Sync card) or when auto-sync skipped the pull because nothing was newer. */
-  onAutoSyncFailed(callback: (message: string) => void): () => void;
-  /** Auto Sync's pull-on-startup check: downloads only if Drive's copy is strictly newer than
-   * what this device last pushed/pulled (never relaunches/reloads unconditionally on every
-   * startup the way a plain pull() would). Desktop runs this main-process-side before any
-   * renderer exists and never calls it from here (undefined on desktop's DriveApi); mobile has no
-   * separate main process, so its App.tsx calls this directly at startup instead. */
-  pullIfNewer?(): Promise<DrivePullIfNewerResult>;
+  /** Uploads this device's copy. Returns `conflict` instead of overwriting anything newer in Drive. */
+  push(): Promise<SyncOutcome>;
+  /** Replaces this device's data with Drive's copy, after saving a backup. The app then restarts. */
+  pull(): Promise<SyncOutcome>;
+  /** Merges Drive's changes in, then uploads this device's. */
+  syncNow(): Promise<SyncOutcome>;
+  resolveConflict(choice: SyncResolution): Promise<SyncOutcome>;
+  getSyncState(): Promise<SyncState>;
+  onSyncState(callback: (state: SyncState) => void): () => void;
+  /** Rows from another device were merged into the live database: reload whatever is on screen. */
+  onDataChanged(callback: () => void): () => void;
   /** Desktop only: per-book "Sync to mobile" — uploads a PDF's already-base64-encoded bytes into
    * a Books/ subfolder inside the main Drive folder, returning the Drive file id to store on the
    * book row. Undefined on mobile (nothing there ever uploads a book, only downloads one). */
@@ -174,6 +172,11 @@ export interface BackupApi {
   exportDatabase(): Promise<BackupResult>;
   /** Opens a native open dialog; validates the file looks like SQLite, then overwrites the local DB. On success, the app relaunches itself. */
   importDatabase(): Promise<BackupResult>;
+  /** Automatic and manual safety copies kept on this device, newest first. */
+  list(): Promise<BackupInfo[]>;
+  create(): Promise<BackupInfo | null>;
+  /** Replaces everything with a backup (saving a copy of the current data first), then restarts. */
+  restore(id: string): Promise<BackupResult>;
 }
 
 export interface NewsFetchResult {

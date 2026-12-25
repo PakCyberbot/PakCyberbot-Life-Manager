@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Birthday } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 export interface NewBirthdayInput {
   name: string;
@@ -55,7 +56,9 @@ export const useBirthdaysStore = create<BirthdaysState>((set, get) => ({
   },
 
   async removeBirthday(id) {
+    const removed = get().birthdays.find((b) => b.id === id);
     await getApi().db.remove('birthdays', id);
+    if (removed) announceDeleted('birthdays', id, removed.name);
     set({ birthdays: get().birthdays.filter((b) => b.id !== id) });
   },
 }));

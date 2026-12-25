@@ -164,9 +164,22 @@ export const SCHEMA_STATEMENTS: string[] = [
   // (reader executable path, etc.) — theme lives in renderer localStorage
   // since it's per-device by nature, but reader config should sync with
   // everything else once Drive sync lands, hence it lives in the DB.
+  // updatedAt lets sync merge two devices' settings key by key (newest wins), see merge.ts.
   `CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
-    value TEXT
+    value TEXT,
+    updatedAt TEXT
+  )`,
+  // A record that a row was genuinely deleted (hardRemove, or purged from Trash). Without it, merge
+  // sync can't tell "deleted here" from "never arrived here" and would bring the row back.
+  // id is `${tableName}:${rowId}`.
+  `CREATE TABLE IF NOT EXISTS tombstones (
+    id TEXT PRIMARY KEY,
+    tableName TEXT NOT NULL,
+    rowId TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
   )`,
   // Library — books tracked by a local file path. hostname records which
   // machine the path was added from, since a synced book list won't
@@ -511,3 +524,48 @@ export const SCHEMA_STATEMENTS: string[] = [
     deletedAt TEXT
   )`,
 ];
+
+/** Columns added to a table after it first shipped, as [table, column, definition]. Both drivers run
+ * this one list at startup (skipping columns that already exist), since `CREATE TABLE IF NOT EXISTS`
+ * does nothing for someone who already has the table. A new column needs an entry here *and* in its
+ * CREATE TABLE above.
+ *
+ * NOT NULL columns need a DEFAULT, which SQLite also applies to every existing row. That is what
+ * makes old web links "short reads" and puts old schedules in the 'default' time table without any
+ * separate backfill. */
+export const COLUMN_MIGRATIONS: [table: string, column: string, definition: string][] = [
+  ['exercises', 'videoUrl', 'TEXT'],
+  ['exercises', 'videoThumbnail', 'TEXT'],
+  ['entertainment', 'thumbnail', 'TEXT'],
+  ['tasks', 'linkType', 'TEXT'],
+  ['tasks', 'linkPath', 'TEXT'],
+  ['tasks', 'linkHostname', 'TEXT'],
+  ['tasks', 'linkTargetId', 'TEXT'],
+  ['books', 'category', 'TEXT'],
+  ['videos', 'category', 'TEXT'],
+  ['newsCategories', 'url', 'TEXT'],
+  ['newsCategories', 'previewImage', 'TEXT'],
+  ['newsCategories', 'previewFavicon', 'TEXT'],
+  ['wishlistItems', 'purchaseEntryId', 'TEXT'],
+  ['goals', 'imageUrl', 'TEXT'],
+  ['tasks', 'linkedMilestoneId', 'TEXT'],
+  ['books', 'syncedToDrive', 'INTEGER NOT NULL DEFAULT 0'],
+  ['books', 'driveFileId', 'TEXT'],
+  ['webLinks', 'readLength', "TEXT NOT NULL DEFAULT 'short'"],
+  ['daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'"],
+  ['timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'"],
+  // bookLocalFiles and links both shipped without columns the generic list()/create() require.
+  ['bookLocalFiles', 'deletedAt', 'TEXT'],
+  ['newsItems', 'category', 'TEXT'],
+  ['wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'"],
+  ['tasks', 'assignedWatchlist', 'INTEGER NOT NULL DEFAULT 0'],
+  ['links', 'updatedAt', 'TEXT'],
+  ['links', 'deletedAt', 'TEXT'],
+  ['settings', 'updatedAt', 'TEXT'],
+];
+
+/** Live digests, replaced wholesale on every refresh. Their deletions aren't worth a tombstone. */
+export const EPHEMERAL_TABLES: ReadonlySet<string> = new Set(['newsItems', 'jobListings']);
+
+/** Deleted rows stay recoverable in Trash for this long before being removed for good. */
+export const TRASH_DAYS = 30;

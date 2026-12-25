@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type NewsCategory, type NewsItem } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface NewsState {
   categories: NewsCategory[];
@@ -107,14 +108,9 @@ export const useNewsStore = create<NewsState>((set, get) => ({
   },
 
   async removeCategory(id) {
-    const category = get().categories.find((c) => c.id === id);
-    // Blog categories carry a fetched data: URI preview image — same cleanup rationale as
-    // Library books/videos, so they're hard-deleted rather than soft-deleted like every other type.
-    if (category?.type === 'blog') {
-      await getApi().db.hardRemove('newsCategories', id);
-    } else {
-      await getApi().db.remove('newsCategories', id);
-    }
+    const removed = get().categories.find((c) => c.id === id);
+    await getApi().db.remove('newsCategories', id);
+    if (removed) announceDeleted('newsCategories', id, removed.name);
     set({ categories: get().categories.filter((c) => c.id !== id) });
   },
 

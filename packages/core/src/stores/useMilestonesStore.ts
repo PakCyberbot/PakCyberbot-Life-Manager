@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Milestone } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 import { useGoalsStore } from './useGoalsStore';
 import { useTasksStore } from './useTasksStore';
 
@@ -69,8 +70,14 @@ export const useMilestonesStore = create<MilestonesState>((set, get) => ({
   },
 
   async removeMilestone(goalId, id) {
-    await getApi().db.remove('milestones', id);
     const existing = get().byGoalId[goalId] ?? [];
+    await getApi().db.remove('milestones', id);
+    // Its tasks stay in the goal. Left pointing at the deleted milestone, they'd show up nowhere.
+    const strandedIds = useTasksStore.getState().tasks.filter((t) => t.linkedMilestoneId === id).map((t) => t.id);
+    for (const taskId of strandedIds) await useTasksStore.getState().updateTask(taskId, { linkedMilestoneId: null });
+    announceDeleted('milestones', id, existing.find((m) => m.id === id)?.title ?? 'milestone', async () => {
+      for (const taskId of strandedIds) await useTasksStore.getState().updateTask(taskId, { linkedMilestoneId: id });
+    });
     const next = existing.filter((m) => m.id !== id);
     set({ byGoalId: { ...get().byGoalId, [goalId]: next } });
     await syncGoalProgressForGoal(goalId, next);

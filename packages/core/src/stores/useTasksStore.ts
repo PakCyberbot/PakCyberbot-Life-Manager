@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Task, type TaskLinkType } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 import { useBooksStore } from './useBooksStore';
 import { useVideosStore } from './useVideosStore';
 // Two-way import with useMilestonesStore (which imports useTasksStore back) — safe under ESM live
@@ -152,6 +153,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       await clearStaleLibraryBadge(removed.linkType, removed.linkTargetId, null, null, remaining);
       await syncMilestoneProgressIfNeeded(removed.linkedGoalId, removed.linkedMilestoneId);
       await useTaskSlotLinksStore.getState().removeLinksForTask(id);
+      announceDeleted('tasks', id, removed.title);
     }
   },
 

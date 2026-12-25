@@ -14,7 +14,10 @@ import { app, shell } from 'electron';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import type { ElectronDataStore } from '@life-manager/db/src/electronDriver';
+import { looksLikeSqlite, replaceFile, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
+import { DATA_EPOCH_KEY } from '@life-manager/db/src/merge';
+import { SyncError, type DeviceSyncState, type RemoteFile, type SyncAdapter, type SyncState } from '@life-manager/core/src/sync/syncEngine';
+import type { Backups } from './backups';
 
 const SCOPES = 'https://www.googleapis.com/auth/drive.file openid email';
 const DRIVE_FOLDER_NAME = 'PakCyberbot Life Manager';
@@ -37,25 +40,19 @@ const OAUTH_TIMEOUT_MS = 120_000;
 // Fixed by moving all three out of the synced database into a small sidecar JSON file next to it,
 // written with a plain synchronous fs call (no debounce, no dependency on the store's lifecycle or
 // on process-exit timing) that the sync operation itself can never overwrite.
-interface DriveSyncState {
-  lastPushedAt?: string;
-  lastPulledAt?: string;
-  driveFileModifiedTime?: string;
-}
-
 function driveSyncStatePath(): string {
   return path.join(app.getPath('userData'), 'drive-sync-state.json');
 }
 
-function readDriveSyncState(): DriveSyncState {
+export function readDriveSyncState(): DeviceSyncState {
   try {
-    return JSON.parse(fs.readFileSync(driveSyncStatePath(), 'utf-8')) as DriveSyncState;
+    return JSON.parse(fs.readFileSync(driveSyncStatePath(), 'utf-8')) as DeviceSyncState;
   } catch {
     return {}; // no sidecar yet (fresh install, or never synced) — every field reads as unset
   }
 }
 
-function writeDriveSyncState(patch: DriveSyncState): void {
+export function writeDriveSyncState(patch: DeviceSyncState): void {
   try {
     const next = { ...readDriveSyncState(), ...patch };
     fs.writeFileSync(driveSyncStatePath(), JSON.stringify(next));
@@ -74,13 +71,6 @@ export interface DriveSyncResult {
   error?: string;
 }
 
-export interface DrivePullIfNewerResult extends DriveSyncResult {
-  /** True when a real pull happened; false when the remote copy wasn't newer than what was last
-   * pushed/pulled and nothing was downloaded (or there's nothing in Drive yet) — the caller
-   * (auto-sync's pull-on-startup) uses this to decide whether it's safe to relaunch. */
-  skipped?: boolean;
-}
-
 export interface DriveConnectResult extends DriveSyncResult {
   email?: string;
 }
@@ -92,7 +82,24 @@ export interface DriveStatus {
   lastPulledAt: string | null;
 }
 
-export function createDriveSync(store: ElectronDataStore) {
+/** Every call to Google goes through here: it always times out, and always fails as a SyncError that
+ * says whether to wait for the internet, sign in again, or neither. */
+async function request(url: string, init: RequestInit = {}, timeoutMs = 20_000): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    throw new SyncError('offline', "Can't reach Google Drive. Changes stay on this device and will sync later.");
+  }
+  if (res.ok) return res;
+  if (res.status === 401) throw new SyncError('reconnect', 'Google needs you to sign in again.');
+  const body = (await res.text().catch(() => '')).slice(0, 200);
+  throw new SyncError(res.status >= 500 ? 'offline' : 'other', `Google Drive returned an error (${res.status}): ${body}`);
+}
+
+const TRANSFER_TIMEOUT_MS = 5 * 60_000;
+
+export function createDriveSync(store: ElectronDataStore, backups: Backups) {
   function credentials() {
     return {
       clientId: store.getSetting('googleClientId'),
@@ -100,24 +107,34 @@ export function createDriveSync(store: ElectronDataStore) {
     };
   }
 
-  async function getAccessToken(): Promise<string | null> {
+  async function getAccessToken(): Promise<string> {
     const { clientId, clientSecret } = credentials();
     const refreshToken = store.getSetting('googleRefreshToken');
-    if (!clientId || !clientSecret || !refreshToken) return null;
+    if (!clientId || !clientSecret || !refreshToken) {
+      throw new SyncError('reconnect', 'Not connected to Google Drive. Connect in Settings first.');
+    }
 
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token',
-      }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { access_token?: string };
-    return data.access_token ?? null;
+    let res: Response;
+    try {
+      res = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token',
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch {
+      throw new SyncError('offline', "Can't reach Google Drive. Changes stay on this device and will sync later.");
+    }
+    if (res.status >= 500) throw new SyncError('offline', 'Google sign-in is not responding right now.');
+    const data = (await res.json().catch(() => ({}))) as { access_token?: string };
+    // A 4xx here means Google revoked or expired the saved sign-in. Retrying can't fix that.
+    if (!res.ok || !data.access_token) throw new SyncError('reconnect', 'Google needs you to sign in again.');
+    return data.access_token;
   }
 
   function status(): DriveStatus {
@@ -133,6 +150,8 @@ export function createDriveSync(store: ElectronDataStore) {
   function disconnect(): void {
     store.setSetting('googleRefreshToken', '');
     store.setSetting('googleConnectedEmail', '');
+    // The next account's Drive has its own history. Comparing against this one's could hide changes.
+    writeDriveSyncState({ driveFileModifiedTime: undefined, lastSyncedAt: undefined });
   }
 
   /** Runs the installed-app OAuth loopback flow (RFC 8252): open the system
@@ -266,13 +285,13 @@ export function createDriveSync(store: ElectronDataStore) {
     const q = encodeURIComponent(
       `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
     );
-    const listRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`, {
+    const listRes = await request(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     const listData = (await listRes.json()) as { files?: { id: string }[] };
     if (listData.files?.length) return listData.files[0].id;
 
-    const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+    const createRes = await request('https://www.googleapis.com/drive/v3/files', {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
@@ -287,13 +306,13 @@ export function createDriveSync(store: ElectronDataStore) {
     const q = encodeURIComponent(
       `name='${name}' and mimeType='application/vnd.google-apps.folder' and '${parentId}' in parents and trashed=false`
     );
-    const listRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`, {
+    const listRes = await request(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     const listData = (await listRes.json()) as { files?: { id: string }[] };
     if (listData.files?.length) return listData.files[0].id;
 
-    const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+    const createRes = await request('https://www.googleapis.com/drive/v3/files', {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parentId] }),
@@ -302,62 +321,60 @@ export function createDriveSync(store: ElectronDataStore) {
     return createData.id;
   }
 
-  async function findFile(
-    accessToken: string,
-    folderId: string
-  ): Promise<{ id: string; modifiedTime: string; size?: string } | null> {
+  async function findRemote(): Promise<RemoteFile | null> {
+    const accessToken = await getAccessToken();
+    const folderId = await findOrCreateFolder(accessToken);
     const q = encodeURIComponent(`name='${DB_FILE_NAME}' and '${folderId}' in parents and trashed=false`);
-    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime,size)`, {
+    const res = await request(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime,size)`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    const data = (await res.json()) as { files?: { id: string; modifiedTime: string; size?: string }[] };
+    const data = (await res.json()) as { files?: RemoteFile[] };
     return data.files?.[0] ?? null;
   }
 
-  async function push(dbFilePath: string): Promise<DriveSyncResult> {
+  async function upload(dbFilePath: string, existing: RemoteFile | null): Promise<{ modifiedTime?: string }> {
     const accessToken = await getAccessToken();
-    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
+    store.flush(); // saves are delayed by a moment; what's uploaded has to include the latest change
+    const metadata = existing ? {} : { name: DB_FILE_NAME, parents: [await findOrCreateFolder(accessToken)] };
+    const res = await uploadMultipart(accessToken, existing?.id ?? null, metadata, 'application/octet-stream', fs.readFileSync(dbFilePath));
+    return (await res.json()) as { modifiedTime?: string };
+  }
 
-    try {
-      const folderId = await findOrCreateFolder(accessToken);
-      const existing = await findFile(accessToken, folderId);
-      const fileBytes = fs.readFileSync(dbFilePath);
-
-      const boundary = 'lifemanagersync';
-      const metadata = existing ? {} : { name: DB_FILE_NAME, parents: [folderId] };
-      const multipartHead =
-        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-        `--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`;
-      const multipartTail = `\r\n--${boundary}--`;
-      const body = Buffer.concat([Buffer.from(multipartHead, 'utf-8'), fileBytes, Buffer.from(multipartTail, 'utf-8')]);
-
-      // fields=id,modifiedTime so the response itself carries the timestamp auto-sync's
-      // pullIfNewer compares against — no extra round trip needed to learn what we just pushed.
-      const url = existing
-        ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart&fields=id,modifiedTime`
-        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime';
-
-      const res = await fetch(url, {
-        method: existing ? 'PATCH' : 'POST',
+  function uploadMultipart(accessToken: string, fileId: string | null, metadata: object, mimeType: string, bytes: Buffer): Promise<Response> {
+    const boundary = 'lifemanagersync';
+    const head =
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+      `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`;
+    const body = Buffer.concat([Buffer.from(head, 'utf-8'), bytes, Buffer.from(`\r\n--${boundary}--`, 'utf-8')]);
+    return request(
+      `https://www.googleapis.com/upload/drive/v3/files${fileId ? `/${fileId}` : ''}?uploadType=multipart&fields=id,modifiedTime`,
+      {
+        method: fileId ? 'PATCH' : 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
         body,
-      });
-      if (!res.ok) {
-        const errBody = await res.text();
-        return { ok: false, error: `Drive upload failed (${res.status}): ${errBody.slice(0, 200)}` };
-      }
-      const uploaded = (await res.json()) as { modifiedTime?: string };
-      // Spread order matters: an explicit `driveFileModifiedTime: undefined` in the patch would
-      // still overwrite the previously-saved value with undefined once JSON.stringify drops the
-      // key — so only include it when Drive actually returned one.
-      writeDriveSyncState({
-        lastPushedAt: new Date().toISOString(),
-        ...(uploaded.modifiedTime ? { driveFileModifiedTime: uploaded.modifiedTime } : {}),
-      });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: String(err) };
+      },
+      TRANSFER_TIMEOUT_MS
+    );
+  }
+
+  /** Downloads the database file, refusing anything incomplete or not a database. */
+  async function download(file: RemoteFile): Promise<Buffer> {
+    const accessToken = await getAccessToken();
+    const res = await request(
+      `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      TRANSFER_TIMEOUT_MS
+    );
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(await res.arrayBuffer());
+    } catch {
+      throw new SyncError('offline', 'The download from Google Drive was interrupted.');
     }
+    if (!looksLikeSqlite(bytes) || (file.size && bytes.length !== Number(file.size))) {
+      throw new SyncError('other', 'The file downloaded from Drive was incomplete or not a database. Your data here was left untouched.');
+    }
+    return bytes;
   }
 
   /** Per-book "Sync to mobile" — uploads a PDF's bytes (already read/base64-encoded by the
@@ -366,47 +383,25 @@ export function createDriveSync(store: ElectronDataStore) {
    * overwrite the existing file (found by name) rather than creating a duplicate, so toggling
    * "Sync to mobile" off then on again — or a real re-sync — replaces content in place. */
   async function uploadBookFile(base64: string, filename: string): Promise<DriveUploadBookResult> {
-    const accessToken = await getAccessToken();
-    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
-
     try {
+      const accessToken = await getAccessToken();
       const parentId = await findOrCreateFolder(accessToken);
       const booksFolderId = await findOrCreateSubfolder(accessToken, BOOKS_FOLDER_NAME, parentId);
 
       const q = encodeURIComponent(`name='${filename}' and '${booksFolderId}' in parents and trashed=false`);
-      const listRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id)`, {
+      const listRes = await request(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id)`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const listData = (await listRes.json()) as { files?: { id: string }[] };
       const existingId = listData.files?.[0]?.id ?? null;
 
-      const fileBytes = Buffer.from(base64, 'base64');
-      const boundary = 'lifemanagerbooksync';
       const metadata = existingId ? {} : { name: filename, parents: [booksFolderId] };
-      const multipartHead =
-        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-        `--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`;
-      const multipartTail = `\r\n--${boundary}--`;
-      const body = Buffer.concat([Buffer.from(multipartHead, 'utf-8'), fileBytes, Buffer.from(multipartTail, 'utf-8')]);
-
-      const url = existingId
-        ? `https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=multipart&fields=id`
-        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
-
-      const res = await fetch(url, {
-        method: existingId ? 'PATCH' : 'POST',
-        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
-        body,
-      });
-      if (!res.ok) {
-        const errBody = await res.text();
-        return { ok: false, error: `Drive upload failed (${res.status}): ${errBody.slice(0, 200)}` };
-      }
+      const res = await uploadMultipart(accessToken, existingId, metadata, 'application/pdf', Buffer.from(base64, 'base64'));
       const uploaded = (await res.json()) as { id?: string };
       if (!uploaded.id) return { ok: false, error: 'Drive did not return a file id.' };
       return { ok: true, fileId: uploaded.id };
     } catch (err) {
-      return { ok: false, error: String(err) };
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -417,17 +412,13 @@ export function createDriveSync(store: ElectronDataStore) {
    * folder under userData — a real, stable path this device controls — rather than touching
    * anything inside apps/desktop itself. */
   async function downloadBookFile(driveFileId: string, bookId: string): Promise<DriveSyncResult & { filePath?: string }> {
-    const accessToken = await getAccessToken();
-    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
-
     try {
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (!res.ok) {
-        const errBody = await res.text();
-        return { ok: false, error: `Drive download failed (${res.status}): ${errBody.slice(0, 200)}` };
-      }
+      const accessToken = await getAccessToken();
+      const res = await request(
+        `https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+        TRANSFER_TIMEOUT_MS
+      );
       const bytes = Buffer.from(await res.arrayBuffer());
       const booksDir = path.join(app.getPath('userData'), 'Books');
       fs.mkdirSync(booksDir, { recursive: true });
@@ -435,73 +426,50 @@ export function createDriveSync(store: ElectronDataStore) {
       fs.writeFileSync(filePath, bytes);
       return { ok: true, filePath };
     } catch (err) {
-      return { ok: false, error: String(err) };
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
-  async function pull(dbFilePath: string): Promise<DriveSyncResult> {
-    const accessToken = await getAccessToken();
-    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive — connect in Settings first.' };
-
-    try {
-      const folderId = await findOrCreateFolder(accessToken);
-      const file = await findFile(accessToken, folderId);
-      if (!file) return { ok: false, error: 'No backup found in Drive yet — push from a device first.' };
-
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (!res.ok) return { ok: false, error: `Drive download failed (${res.status}).` };
-
-      const buf = Buffer.from(await res.arrayBuffer());
-      // Never let a bad download replace the real database — the same lesson mobile learned the
-      // hard way (a half-written file over the live database left the app unable to boot). The
-      // bytes must be a SQLite file and, when Drive reports one, exactly the expected size; they're
-      // then written to a temp file and renamed into place, so a crash mid-write can't leave a
-      // truncated database behind either.
-      const expectedSize = file.size ? Number(file.size) : null;
-      if (buf.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0' || (expectedSize !== null && buf.length !== expectedSize)) {
-        return { ok: false, error: 'The file downloaded from Drive was incomplete or not a database — your local data was left untouched.' };
-      }
-      const tempPath = `${dbFilePath}.download`;
-      fs.writeFileSync(tempPath, buf);
-      fs.renameSync(tempPath, dbFilePath);
-      // A plain, immediate fs write to the sidecar file, not store.setSetting — this has to
-      // survive the app.exit() that Auto Sync's pull-on-startup fires right after this returns,
-      // which a debounced ElectronDataStore write never would (see the top-of-file comment).
-      writeDriveSyncState({ lastPulledAt: new Date().toISOString(), driveFileModifiedTime: file.modifiedTime });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: String(err) };
-    }
+  /** The desktop half of the sync engine (packages/core/src/sync). `restart` must quit without saving
+   * the old data still in memory over the file that was just put in place. */
+  function createAdapter(
+    dbPath: string,
+    events: { onDataChanged: () => void; onStateChange: (state: SyncState) => void; restart: () => void }
+  ): SyncAdapter {
+    return {
+      isConnected: async () => status().connected,
+      isAutoSyncOn: async () => store.getSetting('autoSyncEnabled') === 'on',
+      readState: readDriveSyncState,
+      writeState: writeDriveSyncState,
+      findRemote,
+      upload: (existing) => upload(dbPath, existing),
+      async mergeRemote(file, lastSyncAt) {
+        return store.mergeFrom(await download(file), lastSyncAt, () => {
+          store.flush();
+          backups.create('before-sync');
+        });
+      },
+      async replaceLocal(file) {
+        const bytes = await download(file);
+        store.flush();
+        backups.create('before-pull');
+        const tempPath = `${dbPath}.download`;
+        fs.writeFileSync(tempPath, bytes);
+        replaceFile(tempPath, dbPath);
+        const now = new Date().toISOString();
+        writeDriveSyncState({ lastPulledAt: now, lastSyncedAt: now, driveFileModifiedTime: file.modifiedTime, dirty: false, needsDecision: false });
+        events.restart();
+      },
+      async backupRemote(file) {
+        backups.create('drive-copy', await download(file));
+      },
+      async markAsMaster() {
+        store.setSetting(DATA_EPOCH_KEY, new Date().toISOString());
+      },
+      onDataChanged: events.onDataChanged,
+      onStateChange: events.onStateChange,
+    };
   }
 
-  /** Auto-sync's pull-on-startup wrapper: looks up the remote file's modifiedTime and only does a
-   * real pull (which overwrites the local DB and relaunches the app — see pull() above/main.ts)
-   * when it's strictly newer than driveFileModifiedTime, the timestamp recorded after this
-   * device's own last successful push or pull. Without this check, calling pull() unconditionally
-   * on every startup would force-relaunch the app every single time it opens, even when nothing
-   * on Drive actually changed since last time. Never throws on a network failure — returns
-   * `{ ok: false, error }` so the caller can boot normally and show a transient failure toast
-   * instead of blocking startup. */
-  async function pullIfNewer(dbFilePath: string): Promise<DrivePullIfNewerResult> {
-    const accessToken = await getAccessToken();
-    if (!accessToken) return { ok: false, error: 'Not connected to Google Drive.', skipped: true };
-
-    try {
-      const folderId = await findOrCreateFolder(accessToken);
-      const file = await findFile(accessToken, folderId);
-      if (!file) return { ok: true, skipped: true }; // nothing pushed yet anywhere — nothing to pull
-
-      const lastKnown = readDriveSyncState().driveFileModifiedTime ?? null;
-      const isNewer = !lastKnown || new Date(file.modifiedTime).getTime() > new Date(lastKnown).getTime();
-      if (!isNewer) return { ok: true, skipped: true };
-
-      return await pull(dbFilePath);
-    } catch (err) {
-      return { ok: false, error: String(err) };
-    }
-  }
-
-  return { connect, disconnect, push, pull, pullIfNewer, uploadBookFile, downloadBookFile, status };
+  return { connect, disconnect, uploadBookFile, downloadBookFile, status, createAdapter };
 }

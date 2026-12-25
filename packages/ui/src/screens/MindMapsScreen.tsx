@@ -277,11 +277,11 @@ function MindMapWorkspace({
   onOpenReference: (node: MindMapNode) => Promise<string | void>;
 }) {
   const { renameMap } = useMindMapsStore();
-  const { onChange, flush, status } = useMindMapAutosave(map.id);
+  const { onChange, flush, status, revision } = useMindMapAutosave(map.id);
   const [title, setTitle] = useState(map.title);
   // Parsed once per opened map — the editor is uncontrolled after mount (it owns its own working
   // copy + undo history), so re-parsing on every save would only throw away nothing useful.
-  const initialData = useMemo(() => parseMindMapData(map.data), [map.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialData = useMemo(() => parseMindMapData(map.data), [map.id, revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Electron's default for a file dropped anywhere on the window is to *navigate* to it, replacing
   // the whole app. The canvas itself already handles drops, but one that lands just outside it (the
@@ -321,7 +321,7 @@ function MindMapWorkspace({
         </span>
       </div>
       <MindMapEditor
-        key={map.id}
+        key={`${map.id}:${revision}`}
         initialData={initialData}
         onChange={onChange}
         onOpenReference={onOpenReference}

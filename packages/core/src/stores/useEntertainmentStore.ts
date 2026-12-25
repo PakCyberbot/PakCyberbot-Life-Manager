@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Entertainment, type EntertainmentType } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 interface EntertainmentState {
   items: Entertainment[];
@@ -116,7 +117,9 @@ export const useEntertainmentStore = create<EntertainmentState>((set, get) => ({
   },
 
   async removeItem(id) {
+    const removed = get().items.find((i) => i.id === id);
     await getApi().db.remove('entertainment', id);
+    if (removed) announceDeleted('entertainment', id, removed.title);
     set({ items: get().items.filter((i) => i.id !== id) });
   },
 }));

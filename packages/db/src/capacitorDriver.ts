@@ -9,7 +9,8 @@
 
 import { Filesystem } from '@capacitor/filesystem';
 import { SQLiteConnection, CapacitorSQLite, type SQLiteDBConnection } from '@capacitor-community/sqlite';
-import { SCHEMA_STATEMENTS } from './schema';
+import { COLUMN_MIGRATIONS, EPHEMERAL_TABLES, SCHEMA_STATEMENTS, TRASH_DAYS } from './schema';
+import { planMerge, type MergeResult, type SqlReader } from './merge';
 import { decryptSecretWeb, encryptSecretWeb, SECRET_SETTING_KEYS_WEB } from './secretCryptoWeb';
 
 const DB_NAME = 'life-manager';
@@ -64,6 +65,13 @@ export interface MobileDataStore {
   update(table: string, id: string, patch: Record<string, unknown>): Promise<void>;
   remove(table: string, id: string): Promise<void>;
   hardRemove(table: string, id: string): Promise<void>;
+  /** Rows currently in Trash for one table, most recently deleted first. */
+  listDeleted<T>(table: string): Promise<T[]>;
+  /** Brings a soft-deleted row back. */
+  restore(table: string, id: string): Promise<void>;
+  /** Merges another copy of the database into this one, row by row. `readOther` queries that copy
+   * (see drive/readDatabase.ts). Calls `beforeApply` only if there is something to change. */
+  mergeFrom(readOther: SqlReader, lastSyncAt: string | null, beforeApply?: () => Promise<void>): Promise<MergeResult>;
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
   /** The real on-device path of the native SQLite file (via SQLiteDBConnection.getUrl()) — the exact same
@@ -194,36 +202,7 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
       await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
   }
-  await ensureColumn('exercises', 'videoUrl', 'TEXT');
-  await ensureColumn('exercises', 'videoThumbnail', 'TEXT');
-  await ensureColumn('entertainment', 'thumbnail', 'TEXT');
-  await ensureColumn('tasks', 'linkType', 'TEXT');
-  await ensureColumn('tasks', 'linkPath', 'TEXT');
-  await ensureColumn('tasks', 'linkHostname', 'TEXT');
-  await ensureColumn('tasks', 'linkTargetId', 'TEXT');
-  await ensureColumn('books', 'category', 'TEXT');
-  await ensureColumn('videos', 'category', 'TEXT');
-  await ensureColumn('newsCategories', 'url', 'TEXT');
-  await ensureColumn('newsCategories', 'previewImage', 'TEXT');
-  await ensureColumn('newsCategories', 'previewFavicon', 'TEXT');
-  await ensureColumn('wishlistItems', 'purchaseEntryId', 'TEXT');
-  await ensureColumn('goals', 'imageUrl', 'TEXT');
-  await ensureColumn('tasks', 'linkedMilestoneId', 'TEXT');
-  await ensureColumn('books', 'syncedToDrive', 'INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn('books', 'driveFileId', 'TEXT');
-  // DEFAULT 'short' backfills every existing row automatically — see electronDriver.ts's own note.
-  await ensureColumn('webLinks', 'readLength', "TEXT NOT NULL DEFAULT 'short'");
-  // Same DEFAULT-backfill trick for multiple named time tables — see electronDriver.ts's own note.
-  await ensureColumn('daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
-  await ensureColumn('timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
-  // Real bug found in review — see electronDriver.ts's own note: bookLocalFiles shipped with no
-  // deletedAt column, breaking every generic list()/create() call against it.
-  await ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
-  await ensureColumn('newsItems', 'category', 'TEXT');
-  await ensureColumn('wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'");
-  await ensureColumn('tasks', 'assignedWatchlist', 'INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn('links', 'updatedAt', 'TEXT');
-  await ensureColumn('links', 'deletedAt', 'TEXT');
+  for (const [table, column, definition] of COLUMN_MIGRATIONS) await ensureColumn(table, column, definition);
 
   async function tableIsEmpty(table: string): Promise<boolean> {
     const result = await db.query(`SELECT COUNT(*) as count FROM ${table}`);
@@ -323,6 +302,25 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
     }
   }
 
+  async function recordTombstone(table: string, id: string, at: string) {
+    if (EPHEMERAL_TABLES.has(table)) return;
+    await db.run(
+      'INSERT OR REPLACE INTO tombstones (id, tableName, rowId, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, NULL)',
+      [`${table}:${id}`, table, id, at, at]
+    );
+  }
+
+  const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
+  const allTables = (await db.query("SELECT name FROM sqlite_master WHERE type = 'table'")).values ?? [];
+  for (const { name } of allTables as { name: string }[]) {
+    if (['settings', 'tombstones', 'android_metadata'].includes(name) || name.startsWith('sqlite_')) continue;
+    const old = (await db.query(`SELECT id FROM ${name} WHERE deletedAt IS NOT NULL AND deletedAt < ?`, [cutoff])).values ?? [];
+    for (const { id } of old as { id: string }[]) {
+      await db.run(`DELETE FROM ${name} WHERE id = ?`, [id]);
+      await recordTombstone(name, id, new Date().toISOString());
+    }
+  }
+
   return {
     async list<T>(table: string, where?: Record<string, unknown>): Promise<T[]> {
       let sql = `SELECT * FROM ${table} WHERE deletedAt IS NULL`;
@@ -361,6 +359,30 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
 
     async hardRemove(table: string, id: string): Promise<void> {
       await db.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
+      await recordTombstone(table, id, new Date().toISOString());
+    },
+
+    async listDeleted<T>(table: string): Promise<T[]> {
+      const result = await db.query(`SELECT * FROM ${table} WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC`);
+      return (result.values ?? []) as T[];
+    },
+
+    async restore(table: string, id: string): Promise<void> {
+      await db.run(`UPDATE ${table} SET deletedAt = NULL, updatedAt = ? WHERE id = ?`, [new Date().toISOString(), id]);
+    },
+
+    async mergeFrom(readOther, lastSyncAt, beforeApply): Promise<MergeResult> {
+      const readOurs: SqlReader = async (sql, params = []) => (await db.query(sql, params as never[])).values ?? [];
+      const plan = await planMerge(readOurs, readOther, { lastSyncAt });
+      if (plan.statements.length > 0) {
+        await beforeApply?.();
+        // One transaction (the plugin's `true`): either every change lands or none do.
+        await db.executeSet(
+          plan.statements.map(({ sql, params }) => ({ statement: sql, values: params as never[] })),
+          true
+        );
+      }
+      return { changed: plan.statements.length, localAhead: plan.localAhead, replace: plan.replace };
     },
 
     async getSetting(key: string): Promise<string | null> {
@@ -372,10 +394,10 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
 
     async setSetting(key: string, value: string): Promise<void> {
       const stored = SECRET_SETTING_KEYS_WEB.has(key) && value ? await encryptSecretWeb(value) : value;
-      await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
-        key,
-        stored,
-      ]);
+      await db.run(
+        'INSERT INTO settings (key, value, updatedAt) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt',
+        [key, stored, new Date().toISOString()]
+      );
     },
 
     async getDatabaseFilePath(): Promise<string> {

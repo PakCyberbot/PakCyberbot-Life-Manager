@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   newId,
   nowIso,
+  toLocalDateKey,
   type SavingsEntry,
   type SavingsEntryType,
   type WishlistCategory,
@@ -10,6 +11,7 @@ import {
   type WishlistStatus,
 } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 // Money, simplified to a personal savings total + a wishlist — see
 // structure.md's Money section for why the original full accounts/
@@ -52,7 +54,18 @@ interface MoneyState {
   removeWishlistItem: (id: string) => Promise<void>;
 }
 
-export const useMoneyStore = create<MoneyState>((set, get) => ({
+export const useMoneyStore = create<MoneyState>((set, get) => {
+  async function logPurchase(itemId: string, title: string, amount: number) {
+    const entry = await get().addEntry({ amount, type: 'expense', note: `Purchased: ${title}`, date: toLocalDateKey(new Date()) });
+    await get().updateWishlistItem(itemId, { purchaseEntryId: entry.id });
+  }
+  async function undoPurchase(item: WishlistItem & { purchaseEntryId: string }) {
+    await getApi().db.remove('savingsEntries', item.purchaseEntryId);
+    set({ entries: get().entries.filter((e) => e.id !== item.purchaseEntryId) });
+    await get().updateWishlistItem(item.id, { purchaseEntryId: null });
+  }
+
+  return {
   entries: [],
   wishlist: [],
   loading: false,
@@ -90,7 +103,9 @@ export const useMoneyStore = create<MoneyState>((set, get) => ({
   },
 
   async removeEntry(id) {
+    const removed = get().entries.find((e) => e.id === id);
     await getApi().db.remove('savingsEntries', id);
+    if (removed) announceDeleted('savingsEntries', id, removed.note || (removed.type === 'add' ? 'Added' : 'Expense'));
     set({ entries: get().entries.filter((e) => e.id !== id) });
   },
 
@@ -127,10 +142,15 @@ export const useMoneyStore = create<MoneyState>((set, get) => ({
       estimatedCost: patch.estimatedCost ?? null,
       notes: patch.notes ?? null,
     });
-    // Purchased, and the price turned out cheaper/pricier than estimated — keep the already-deducted
-    // transaction honest rather than leaving it at the old estimate.
-    if (item?.status === 'done' && item.purchaseEntryId && patch.estimatedCost != null) {
-      await get().updateEntry(item.purchaseEntryId, { amount: patch.estimatedCost });
+    if (item?.status !== 'done') return;
+    // Already bought: its expense has to match the price, including one added or cleared afterwards.
+    const cost = patch.estimatedCost ?? 0;
+    if (item.purchaseEntryId) {
+      if (!get().entries.some((e) => e.id === item.purchaseEntryId)) return; // you deleted that expense yourself
+      if (cost > 0) await get().updateEntry(item.purchaseEntryId, { amount: cost });
+      else await undoPurchase({ ...item, purchaseEntryId: item.purchaseEntryId });
+    } else if (cost > 0) {
+      await logPurchase(id, patch.title, cost);
     }
   },
 
@@ -145,36 +165,29 @@ export const useMoneyStore = create<MoneyState>((set, get) => ({
         return;
       }
       if (item.estimatedCost && item.estimatedCost > 0) {
-        const entry = await get().addEntry({
-          amount: item.estimatedCost,
-          type: 'expense',
-          note: `Purchased: ${item.title}`,
-          date: nowIso().slice(0, 10),
-        });
-        await get().updateWishlistItem(id, { status, purchaseEntryId: entry.id });
-      } else {
-        // Nothing to deduct — no cost was ever set.
-        await get().updateWishlistItem(id, { status });
+        await logPurchase(id, item.title, item.estimatedCost);
       }
+      await get().updateWishlistItem(id, { status });
       return;
     }
 
     if (status !== 'done' && item.status === 'done' && item.purchaseEntryId) {
       // Leaving 'done' (back to planned, or cancelled) undoes the deduction — no phantom transaction
       // should survive the item no longer being marked purchased.
-      await get().removeEntry(item.purchaseEntryId);
-      await get().updateWishlistItem(id, { status, purchaseEntryId: null });
-      return;
+      await undoPurchase({ ...item, purchaseEntryId: item.purchaseEntryId });
     }
 
     await get().updateWishlistItem(id, { status });
   },
 
   async removeWishlistItem(id) {
+    const removed = get().wishlist.find((w) => w.id === id);
     await getApi().db.remove('wishlistItems', id);
+    if (removed) announceDeleted('wishlistItems', id, removed.title);
     set({ wishlist: get().wishlist.filter((w) => w.id !== id) });
   },
-}));
+  };
+});
 
 /** Total savings = signed sum of every entry (add − expense). */
 export function computeTotalSavings(entries: SavingsEntry[]): number {

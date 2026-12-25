@@ -14,7 +14,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import initSqlJs, { type Database } from 'sql.js';
-import { SCHEMA_STATEMENTS } from './schema';
+import { COLUMN_MIGRATIONS, EPHEMERAL_TABLES, SCHEMA_STATEMENTS, TRASH_DAYS } from './schema';
+import { planMerge, type MergeResult, type SqlReader } from './merge';
 import type { DataStore } from './DataStore';
 import { decryptSecret, encryptSecret, SECRET_SETTING_KEYS } from './secretCrypto';
 
@@ -111,6 +112,13 @@ export interface ElectronDataStore extends DataStore {
    * for potential recovery" trade-off doesn't apply — e.g. Library books/videos, which can also carry a sizable
    * data: URI cover/thumbnail that shouldn't linger in the DB forever after the user explicitly deletes the item. */
   hardRemove(table: string, id: string): void;
+  /** Rows currently in Trash for one table, most recently deleted first. */
+  listDeleted<T>(table: string): T[];
+  /** Brings a soft-deleted row back. */
+  restore(table: string, id: string): void;
+  /** Merges another copy of the database (raw file bytes) into this one, row by row. Calls
+   * `beforeApply` only if there is something to change, so the caller can take a backup first. */
+  mergeFrom(bytes: Uint8Array, lastSyncAt: string | null, beforeApply?: () => void): Promise<MergeResult>;
   replaceNewsItems(
     categoryId: string,
     items: Array<{
@@ -139,11 +147,35 @@ export interface ElectronDataStore extends DataStore {
   ): void;
 }
 
+/** Every SQLite file starts with these 16 bytes. */
+export function looksLikeSqlite(bytes: Uint8Array): boolean {
+  return bytes.length >= 100 && Buffer.from(bytes.subarray(0, 16)).toString('latin1') === 'SQLite format 3\0';
+}
+
+/** Renames `from` over `to`. Windows refuses while another program (antivirus, a backup tool) has the
+ * target open, usually for a few milliseconds, so this retries briefly before giving up. */
+export function replaceFile(from: string, to: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= 10 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * attempt);
+    }
+  }
+}
+
 export async function createElectronDataStore(dbFilePath: string): Promise<ElectronDataStore> {
   const SQL = await initSqlJs();
 
   const isFreshDb = !fs.existsSync(dbFilePath);
-  const db: Database = isFreshDb ? new SQL.Database() : new SQL.Database(fs.readFileSync(dbFilePath));
+  const existing = isFreshDb ? null : fs.readFileSync(dbFilePath);
+  // sql.js opens an empty or truncated file as a brand new database without complaint. That would
+  // quietly replace someone's data with an empty app, so treat it as the damage it is.
+  if (existing && !looksLikeSqlite(existing)) throw new Error('The database file is damaged.');
+  const db: Database = existing ? new SQL.Database(existing) : new SQL.Database();
   for (const statement of SCHEMA_STATEMENTS) db.run(statement);
 
   // Lightweight column migration: `CREATE TABLE IF NOT EXISTS` in SCHEMA_STATEMENTS
@@ -164,62 +196,26 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
       db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
   }
-  ensureColumn('exercises', 'videoUrl', 'TEXT');
-  ensureColumn('exercises', 'videoThumbnail', 'TEXT');
-  ensureColumn('entertainment', 'thumbnail', 'TEXT');
-  ensureColumn('tasks', 'linkType', 'TEXT');
-  ensureColumn('tasks', 'linkPath', 'TEXT');
-  ensureColumn('tasks', 'linkHostname', 'TEXT');
-  ensureColumn('tasks', 'linkTargetId', 'TEXT');
-  ensureColumn('books', 'category', 'TEXT');
-  ensureColumn('videos', 'category', 'TEXT');
-  ensureColumn('newsCategories', 'url', 'TEXT');
-  ensureColumn('newsCategories', 'previewImage', 'TEXT');
-  ensureColumn('newsCategories', 'previewFavicon', 'TEXT');
-  ensureColumn('wishlistItems', 'purchaseEntryId', 'TEXT');
-  ensureColumn('goals', 'imageUrl', 'TEXT');
-  ensureColumn('tasks', 'linkedMilestoneId', 'TEXT');
-  ensureColumn('books', 'syncedToDrive', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn('books', 'driveFileId', 'TEXT');
-  // DEFAULT 'short' backfills every existing row automatically (SQLite applies a NOT NULL
-  // column's DEFAULT to pre-existing rows on ALTER TABLE ADD COLUMN) — no separate migration
-  // needed for "every web link added before this shipped is a Short Read".
-  ensureColumn('webLinks', 'readLength', "TEXT NOT NULL DEFAULT 'short'");
-  // Same DEFAULT-backfill trick: every daySchedules/timeSlots row that existed before multiple
-  // named time tables shipped automatically becomes part of the 'default' one, with zero rows to
-  // migrate by hand — see seedDefaultTimeTable below for why 'default' specifically.
-  ensureColumn('daySchedules', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
-  ensureColumn('timeSlots', 'tableId', "TEXT NOT NULL DEFAULT 'default'");
-  // Real bug found in review: bookLocalFiles originally shipped with no deletedAt column at all,
-  // but DataStore's generic list()/create() unconditionally assume every table has one — every
-  // call against this table threw "no such column: deletedAt", silently breaking Library's whole
-  // Books tab (fetchBooks() rejects inside its own Promise.all, leaving `loading` stuck true
-  // forever). See schema.ts's own note on this table for the full story.
-  ensureColumn('bookLocalFiles', 'deletedAt', 'TEXT');
-  // The blog AI digest's per-item topic label (see summarizeBlogDigest in ai/news.ts) — null for
-  // every other newsItems row (RSS/Google-News digest items aren't categorized).
-  ensureColumn('newsItems', 'category', 'TEXT');
-  // DEFAULT 'want' backfills every pre-existing wishlist item automatically — same trick as
-  // webLinks.readLength above.
-  ensureColumn('wishlistItems', 'priority', "TEXT NOT NULL DEFAULT 'want'");
-  // Whether a goal/milestone task is pinned to the Goals screen's "Assigned Tasks" watchlist (see
-  // taskSlotLinks above) — DEFAULT 0 means no pre-existing task suddenly appears pinned.
-  ensureColumn('tasks', 'assignedWatchlist', 'INTEGER NOT NULL DEFAULT 0');
-  // Real (dormant) bug caught by schema.test.ts: the not-yet-used generic `links` table shipped
-  // with no updatedAt/deletedAt — harmless today since nothing writes to it yet, but it would have
-  // broken the instant a future feature did, the exact same way bookLocalFiles did. Nullable (not
-  // NOT NULL) since SQLite's ALTER TABLE can't add a NOT NULL column without a DEFAULT, and there's
-  // no real installs' existing `links` rows to backfill anyway (the table has only ever been
-  // empty).
-  ensureColumn('links', 'updatedAt', 'TEXT');
-  ensureColumn('links', 'deletedAt', 'TEXT');
+  for (const [table, column, definition] of COLUMN_MIGRATIONS) ensureColumn(table, column, definition);
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Written to a temporary file and then swapped in, so a crash or power cut mid-save leaves the
+  // previous good file in place instead of half a database.
   function writeToDisk() {
     fs.mkdirSync(path.dirname(dbFilePath), { recursive: true });
-    fs.writeFileSync(dbFilePath, Buffer.from(db.export()));
+    const tempPath = `${dbFilePath}.saving`;
+    const fd = fs.openSync(tempPath, 'w');
+    try {
+      fs.writeFileSync(fd, Buffer.from(db.export()));
+      fs.fsyncSync(fd); // the swap is only safe once the bytes are really on disk
+    } finally {
+      fs.closeSync(fd);
+    }
+    replaceFile(tempPath, dbFilePath);
   }
+
+  purgeOldTrash();
 
   // Per-table emptiness check rather than isFreshDb alone: a table added in
   // a later app version (e.g. quotes/newsCategories, both added after this
@@ -271,6 +267,29 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
     return rows;
   }
 
+  function recordTombstone(table: string, id: string, at: string) {
+    if (EPHEMERAL_TABLES.has(table)) return;
+    db.run('INSERT OR REPLACE INTO tombstones (id, tableName, rowId, createdAt, updatedAt, deletedAt) VALUES (?, ?, ?, ?, ?, NULL)', [
+      `${table}:${id}`,
+      table,
+      id,
+      at,
+      at,
+    ]);
+  }
+
+  function purgeOldTrash() {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString();
+    for (const { name } of queryAll<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+      if (name === 'settings' || name === 'tombstones' || name.startsWith('sqlite_')) continue;
+      for (const { id } of queryAll<{ id: string }>(`SELECT id FROM ${name} WHERE deletedAt IS NOT NULL AND deletedAt < ?`, [cutoff])) {
+        db.run(`DELETE FROM ${name} WHERE id = ?`, [id]);
+        recordTombstone(name, id, now.toISOString());
+      }
+    }
+  }
+
   return {
     list<T>(table: string, where?: Record<string, unknown>): T[] {
       let sql = `SELECT * FROM ${table} WHERE deletedAt IS NULL`;
@@ -316,7 +335,47 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
 
     hardRemove(table: string, id: string): void {
       db.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
+      recordTombstone(table, id, new Date().toISOString());
       persist();
+    },
+
+    listDeleted<T>(table: string): T[] {
+      return queryAll<T>(`SELECT * FROM ${table} WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC`);
+    },
+
+    restore(table: string, id: string): void {
+      db.run(`UPDATE ${table} SET deletedAt = NULL, updatedAt = ? WHERE id = ?`, [new Date().toISOString(), id]);
+      persist();
+    },
+
+    async mergeFrom(bytes, lastSyncAt, beforeApply): Promise<MergeResult> {
+      const other = new SQL.Database(bytes);
+      const readerFor = (database: Database): SqlReader => async (sql, params = []) => {
+        const stmt = database.prepare(sql);
+        stmt.bind(params as never);
+        const rows: Record<string, unknown>[] = [];
+        while (stmt.step()) rows.push(stmt.getAsObject());
+        stmt.free();
+        return rows;
+      };
+      try {
+        const plan = await planMerge(readerFor(db), readerFor(other), { lastSyncAt });
+        if (plan.statements.length > 0) {
+          beforeApply?.();
+          db.run('BEGIN');
+          try {
+            for (const { sql, params } of plan.statements) db.run(sql, params as never);
+            db.run('COMMIT');
+          } catch (err) {
+            db.run('ROLLBACK');
+            throw err;
+          }
+          flush();
+        }
+        return { changed: plan.statements.length, localAhead: plan.localAhead, replace: plan.replace };
+      } finally {
+        other.close();
+      }
     },
 
     getSetting(key: string): string | null {
@@ -327,10 +386,10 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
 
     setSetting(key: string, value: string): void {
       const stored = SECRET_SETTING_KEYS.has(key) && value ? encryptSecret(value) : value;
-      db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
-        key,
-        stored,
-      ]);
+      db.run(
+        'INSERT INTO settings (key, value, updatedAt) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt',
+        [key, stored, new Date().toISOString()]
+      );
       persist();
     },
 

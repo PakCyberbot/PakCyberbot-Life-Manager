@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
-import { Button, Dialog, ThemeProvider, Toast } from '@life-manager/ui';
+import { AppFeedback, Button, closeTopDialog, Dialog, ErrorBoundary, ThemeProvider } from '@life-manager/ui';
 import { MobileShell } from './layout/MobileShell';
 import type { MobileScreenId } from './navigation';
 import { scheduleTimeTableNotifications, TIME_TABLE_NOTIFICATIONS_SETTING_KEY } from './notifications/timeTableNotifications';
 import { scheduleCalendarNotifications, CALENDAR_NOTIFICATIONS_SETTING_KEY } from './notifications/calendarNotifications';
 import { useShareIntentCapture } from './native/useShareIntentCapture';
 import { runBackHandlers } from './native/backButtonStack';
-import { DB_RECOVERY_NOTICE_KEY } from '@life-manager/db/src/capacitorDriver';
 import { MobileDashboardScreen } from './screens/MobileDashboardScreen';
 import { MobileLibraryScreen } from './screens/MobileLibraryScreen';
 import { MoreScreen } from './screens/MoreScreen';
@@ -47,18 +46,6 @@ export function App() {
   const { loaded, load } = useSettingsStore();
   const { slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
   const { events, fetchEvents, loaded: calendarLoaded } = useCalendarStore();
-  const [autoSyncFailedMessage, setAutoSyncFailedMessage] = useState<string | null>(null);
-  // One-shot: capacitorDriver.ts leaves this behind when startup had to repair a damaged database.
-  const [dbRecoveryNotice, setDbRecoveryNotice] = useState<string | null>(() => {
-    try {
-      const notice = localStorage.getItem(DB_RECOVERY_NOTICE_KEY);
-      if (notice) localStorage.removeItem(DB_RECOVERY_NOTICE_KEY);
-      return notice;
-    } catch {
-      return null;
-    }
-  });
-
   const { pendingWebLinkShare, resolvePendingWebLinkShare, dismissPendingWebLinkShare } = useShareIntentCapture(setScreen);
 
   useEffect(() => {
@@ -75,7 +62,7 @@ export function App() {
   // standard Android bottom-tab back convention.
   useEffect(() => {
     const listenerPromise = CapacitorApp.addListener('backButton', () => {
-      if (runBackHandlers()) return;
+      if (closeTopDialog() || runBackHandlers()) return;
       const current = screenRef.current;
       if (SECTION_SCREENS.has(current)) {
         setScreen('more');
@@ -96,28 +83,6 @@ export function App() {
     if (!calendarLoaded) fetchEvents();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, timeTableLoaded, calendarLoaded]);
-
-  // Auto Sync: pull-on-startup. Unlike desktop (which runs this in main.ts before any renderer
-  // exists), mobile has no separate main process — this runs right here instead, once settings
-  // are loaded. A real (non-skipped) pull reloads the page itself (see mobileDriveSync.ts's
-  // pull()); a skip (nothing newer, or nothing pushed yet) or a failure both leave this screen as
-  // it is — failure additionally surfaces via the onAutoSyncFailed subscription below.
-  useEffect(() => {
-    if (!loaded) return;
-    getApi()
-      .settings.get('autoSyncEnabled')
-      .then(async (enabled) => {
-        if (enabled !== 'on') return;
-        const status = await getApi().drive.status();
-        if (!status.connected) return;
-        await getApi().drive.pullIfNewer?.();
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
-
-  useEffect(() => {
-    return getApi().drive.onAutoSyncFailed(setAutoSyncFailedMessage);
-  }, []);
 
   // Keeps notifications in sync across restarts if the user already turned
   // the setting on — re-scheduling is cheap (cancel-then-replace) and this
@@ -147,6 +112,7 @@ export function App() {
   return (
     <ThemeProvider>
       <MobileShell screen={screen} onNavigate={setScreen}>
+        <ErrorBoundary key={screen}>
         {screen === 'dashboard' && <MobileDashboardScreen onNavigate={setScreen} />}
         {screen === 'library' && <MobileLibraryScreen />}
         {screen === 'more' && <MoreScreen onNavigate={setScreen} />}
@@ -160,9 +126,9 @@ export function App() {
         {screen === 'health' && <HealthView onNavigate={setScreen} />}
         {screen === 'news' && <NewsView onNavigate={setScreen} />}
         {screen === 'mindMaps' && <MindMapsView onNavigate={setScreen} />}
+        </ErrorBoundary>
       </MobileShell>
-      <Toast message={autoSyncFailedMessage} onDismiss={() => setAutoSyncFailedMessage(null)} />
-      <Toast message={dbRecoveryNotice} onDismiss={() => setDbRecoveryNotice(null)} durationMs={15000} />
+      <AppFeedback />
       <Dialog
         open={!!pendingWebLinkShare}
         onClose={dismissPendingWebLinkShare}

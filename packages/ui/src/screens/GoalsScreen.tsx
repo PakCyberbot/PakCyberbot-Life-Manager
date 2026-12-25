@@ -184,6 +184,13 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
   const { tables: ttTables, slots: ttSlots, loaded: ttLoaded, fetchAll: fetchTimeTable } = useTimeTableStore();
   const [createOpen, setCreateOpen] = useState(false);
   const [detailGoal, setDetailGoal] = useState<Goal | null>(null);
+  const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
+  const confirmDeleteGoal = async (taskChoice: 'delete' | 'keep') => {
+    if (!deletingGoal) return;
+    await removeGoal(deletingGoal.id, taskChoice);
+    setDeletingGoal(null);
+    setDetailGoal(null);
+  };
   const [quickTaskDialogOpen, setQuickTaskDialogOpen] = useState(false);
   const [editingQuickTask, setEditingQuickTask] = useState<Task | null>(null);
   const [assigningTask, setAssigningTask] = useState<Task | null>(null);
@@ -217,7 +224,12 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
     clearGoalFocus();
   }, [goalFocus, loaded, goals, clearGoalFocus]);
 
-  const quickTasks = useMemo(() => tasks.filter((t) => !t.linkedGoalId), [tasks]);
+  // Includes tasks whose goal no longer exists: before deleting a goal asked about its tasks, they
+  // were left pointing at it and showed up nowhere.
+  const quickTasks = useMemo(
+    () => tasks.filter((t) => !t.linkedGoalId || (loaded && !goals.some((g) => g.id === t.linkedGoalId))),
+    [tasks, goals, loaded]
+  );
   const assignedWatchlistTasks = useMemo(() => tasks.filter((t) => t.assignedWatchlist === 1), [tasks]);
 
   return (
@@ -463,6 +475,24 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
         />
       )}
 
+      {deletingGoal && (
+        <Dialog open onClose={() => setDeletingGoal(null)} title={`Delete “${deletingGoal.title}”?`}>
+          <p className="text-sm text-muted">
+            It has {tasks.filter((t) => t.linkedGoalId === deletingGoal.id).length} task(s). What should happen to them? Either way you can
+            undo this.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDeletingGoal(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => void confirmDeleteGoal('delete')}>
+              Delete them too
+            </Button>
+            <Button onClick={() => void confirmDeleteGoal('keep')}>Move to Quick Tasks</Button>
+          </div>
+        </Dialog>
+      )}
+
       {detailGoal && (
         <GoalDetailDialog
           goal={goals.find((g) => g.id === detailGoal.id) ?? detailGoal}
@@ -470,8 +500,12 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
           onClose={() => setDetailGoal(null)}
           onUpdate={updateGoal}
           onDelete={async (id) => {
-            await removeGoal(id);
-            setDetailGoal(null);
+            const openTasks = tasks.filter((t) => t.linkedGoalId === id);
+            if (openTasks.length > 0) setDeletingGoal(goals.find((g) => g.id === id) ?? null);
+            else {
+              await removeGoal(id, 'delete');
+              setDetailGoal(null);
+            }
           }}
           onNavigate={onNavigate}
         />

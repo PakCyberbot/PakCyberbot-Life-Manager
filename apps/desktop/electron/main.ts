@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createElectronDataStore, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
-import { createDriveSync } from './driveSync';
+import { createElectronDataStore, looksLikeSqlite, replaceFile, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
+import { toLocalDateKey } from '@life-manager/shared';
+import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-manager/core/src/sync/syncEngine';
+import { createDriveSync, writeDriveSyncState } from './driveSync';
+import { createBackups, type Backups } from './backups';
 import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
 import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
@@ -19,8 +22,60 @@ import { checkAiHealth, type AiHealthResult } from './ai/health';
 // "@life-manager/desktop" folder. Set it explicitly before any app.getPath() call.
 app.setName('PakCyberbot Life Manager');
 
+// The whole database lives in this process's memory, so a second copy of the app would save over
+// this one's changes (and the other way round). Opening it again just brings this window forward.
+const isOnlyInstance = app.requestSingleInstanceLock();
+if (!isOnlyInstance) app.quit();
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 let store: ElectronDataStore | undefined;
 let mainWindow: BrowserWindow | undefined;
+let syncEngine: SyncEngine | undefined;
+
+/** Background work (sync, AI status) can finish after the window is gone, where sending would throw. */
+function sendToWindow(channel: string, ...args: unknown[]) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+}
+
+/** Restarts without the usual save-on-quit: used after the database file was replaced, when what's
+ * still in memory is the old data and must not be written over it. */
+function restartWithoutSaving() {
+  app.relaunch();
+  app.exit(0);
+}
+
+/** Opens the database. If the file is damaged, sets it aside (never deletes it) and falls back to
+ * the newest local backup that opens, so the app always starts. */
+async function openStore(dbPath: string, backups: Backups): Promise<{ store: ElectronDataStore; notice: string | null }> {
+  try {
+    return { store: await createElectronDataStore(dbPath), notice: null };
+  } catch (err) {
+    console.error('[main] could not open the database:', err);
+  }
+  const damagedPath = dbPath.replace(/\.sqlite$/, `.damaged-${Date.now()}.sqlite`);
+  replaceFile(dbPath, damagedPath);
+  for (const backup of backups.list()) {
+    try {
+      fs.copyFileSync(backups.pathOf(backup.id)!, dbPath);
+      const restored = await createElectronDataStore(dbPath);
+      return {
+        store: restored,
+        notice: `Your data file was damaged, so the backup from ${new Date(backup.createdAt).toLocaleString()} was opened instead. The damaged file was kept: ${damagedPath}`,
+      };
+    } catch {
+      fs.rmSync(dbPath, { force: true });
+    }
+  }
+  return {
+    store: await createElectronDataStore(dbPath),
+    notice: `Your data file was damaged and there was no backup to open, so the app started empty. The damaged file was kept: ${damagedPath}. If you use Google Drive sync, reconnect it in Settings to get your data back.`,
+  };
+}
 
 // --- AI status tracking -------------------------------------------------------
 // Neither Gemini, OpenAI, nor Anthropic expose a real "remaining credits"
@@ -43,7 +98,7 @@ export interface AiStatus {
 let lastAiStatus: AiStatus | null = null;
 
 function broadcastAiStatus() {
-  mainWindow?.webContents.send('ai:statusChanged', lastAiStatus);
+  sendToWindow('ai:statusChanged', lastAiStatus);
 }
 
 function setAiStatus(provider: AiProviderId, result: AiHealthResult) {
@@ -209,7 +264,8 @@ function openBookInAppWindow(input: { id: string; filePath: string; page: number
     if (!entry || !store) return;
     const updatedAt = new Date().toISOString();
     store.update('books', entry.bookId, { bookmarkPage: entry.currentPage, updatedAt });
-    mainWindow?.webContents.send('book:bookmarkUpdated', { id: entry.bookId, page: entry.currentPage });
+    syncEngine?.markChanged();
+    sendToWindow('book:bookmarkUpdated', { id: entry.bookId, page: entry.currentPage });
   });
 
   return { ok: true };
@@ -228,7 +284,18 @@ function openBookInAppWindow(input: { id: string; filePath: string; page: number
 // reimplementing rendering). Kept deliberately as minimal as that window too:
 // default frame, no custom chrome.
 
+/** Links come from web pages, feeds and AI-ranked results. Handing any other scheme (file:, or a
+ * program's own ms-…: links) to Windows could start something on this computer. */
+function isWebUrl(url: string): boolean {
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
 function openWebsitePreviewWindow(url: string, title?: string | null) {
+  if (!isWebUrl(url)) return { ok: false, error: 'Only web links (http or https) can be opened.' };
   const viewer = new BrowserWindow({
     width: 1000,
     height: 800,
@@ -239,6 +306,13 @@ function openWebsitePreviewWindow(url: string, title?: string | null) {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+  viewer.webContents.on('will-navigate', (event, next) => {
+    if (!isWebUrl(next)) event.preventDefault();
+  });
+  viewer.webContents.setWindowOpenHandler(({ url: next }) => {
+    if (isWebUrl(next)) void viewer.loadURL(next);
+    return { action: 'deny' };
   });
   viewer.loadURL(url);
   return { ok: true };
@@ -288,11 +362,20 @@ function openBookExternally(input: { filePath: string; page: number; readerPath?
 // user-pasted image URL (e.g. Entertainment posters) — the URL is always
 // something the user typed themselves, never something asked of an AI.
 
+const FETCH_TIMEOUT_MS = 20_000;
+/** Previews are stored inside the database, so a huge one would slow down every save and sync. */
+const MAX_PREVIEW_IMAGE_BYTES = 4 * 1024 * 1024;
+
+function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+}
+
 async function fetchImageAsDataUri(imageUrl: string): Promise<string | null> {
   try {
-    const imgRes = await fetch(imageUrl);
-    if (!imgRes.ok) return null;
+    const imgRes = await fetchWithTimeout(imageUrl);
+    if (!imgRes.ok || Number(imgRes.headers.get('content-length') ?? 0) > MAX_PREVIEW_IMAGE_BYTES) return null;
     const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length > MAX_PREVIEW_IMAGE_BYTES) return null;
     const contentType = imgRes.headers.get('content-type') ?? 'image/jpeg';
     return `data:${contentType};base64,${buf.toString('base64')}`;
   } catch {
@@ -307,7 +390,7 @@ async function fetchImageAsDataUri(imageUrl: string): Promise<string | null> {
 async function fetchYouTubeThumbnail(url: string): Promise<{ title: string | null; thumbnail: string | null } | null> {
   try {
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
-    const res = await fetch(oembedUrl);
+    const res = await fetchWithTimeout(oembedUrl);
     if (!res.ok) return null;
     const data = (await res.json()) as { title?: string; thumbnail_url?: string };
     const thumbnail = data.thumbnail_url ? await fetchImageAsDataUri(data.thumbnail_url) : null;
@@ -337,7 +420,7 @@ const ENTERTAINMENT_TYPE_HINT: Record<string, string> = {
 
 async function fetchWikipediaSummaryThumbnail(title: string): Promise<string | null> {
   try {
-    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+    const res = await fetchWithTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
     if (!res.ok) return null;
     const data = (await res.json()) as { thumbnail?: { source?: string } };
     return data.thumbnail?.source ?? null;
@@ -359,7 +442,7 @@ async function fetchWikipediaThumbnail(title: string, type: string): Promise<str
   // the type-hinted query, then fetch that resolved title's summary.
   if (!imageUrl) {
     try {
-      const searchRes = await fetch(
+      const searchRes = await fetchWithTimeout(
         `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=1&format=json`
       );
       if (searchRes.ok) {
@@ -417,7 +500,7 @@ interface WebPreview {
 
 async function fetchWebPreview(url: string): Promise<WebPreview | null> {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' } });
+    const res = await fetchWithTimeout(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' } });
     if (!res.ok) return null;
     const html = await res.text();
 
@@ -478,105 +561,84 @@ function buildNewsQuery(category: NewsCategoryRow): { query: string; framing: st
 }
 
 app.whenReady().then(async () => {
+  if (!isOnlyInstance) return;
   const dbPath = path.join(app.getPath('userData'), 'life-manager.sqlite');
-  store = await createElectronDataStore(dbPath);
-  const driveSync = createDriveSync(store);
+  const backups = createBackups(dbPath);
+  const opened = await openStore(dbPath, backups);
+  store = opened.store;
 
-  // --- Auto Sync: pull-on-startup ---------------------------------------------
-  // Runs before any IPC handler or window exists — a real (non-skipped) pull
-  // overwrites dbPath on disk, and this instance's in-memory store (just opened,
-  // holding the pre-pull data) would otherwise autosave right back over it. The
-  // same app.exit() pattern the manual 'drive:pull' handler below already uses
-  // for exactly this reason: app.exit() skips 'before-quit', so store.close()
-  // never runs and can't re-overwrite the freshly-pulled file. pullIfNewer()
-  // itself guards against relaunching on every single startup — only a remote
-  // file strictly newer than what this device last pushed/pulled triggers it.
-  let autoSyncPullFailedMessage: string | null = null;
-  if (store.getSetting('autoSyncEnabled') === 'on' && driveSync.status().connected) {
-    const result = await driveSync.pullIfNewer(dbPath);
-    if (result.ok && !result.skipped) {
-      app.relaunch();
-      app.exit(0);
-      return;
+  // --- Automatic backups ---
+  // One copy a day. Checked hourly too, for a computer that stays on for weeks.
+  const dailyBackup = () => {
+    try {
+      store!.flush();
+      backups.createDailyIfDue();
+    } catch (err) {
+      console.error('[main] daily backup failed:', err);
     }
-    if (!result.ok) autoSyncPullFailedMessage = result.error ?? 'Could not reach Google Drive.';
-  }
+  };
+  dailyBackup();
+  setInterval(dailyBackup, 60 * 60_000);
 
-  // --- Auto Sync: push-on-mutation ---------------------------------------------
-  // Debounced so a burst of edits (or a chain of onBlur commits) collapses into
-  // one push a few seconds after the *last* mutation, not one push per write.
-  // Fire-and-forget from the caller's perspective — never blocks the IPC
-  // response that triggered it.
-  let autoPushTimer: NodeJS.Timeout | null = null;
-  function scheduleAutoPush() {
-    if (store!.getSetting('autoSyncEnabled') !== 'on') return;
-    if (!driveSync.status().connected) return;
-    if (autoPushTimer) clearTimeout(autoPushTimer);
-    autoPushTimer = setTimeout(() => {
-      autoPushTimer = null;
-      driveSync.push(dbPath).catch(() => {
-        // Best-effort — a failed background push isn't surfaced with its own
-        // toast (unlike the startup pull); the next successful mutation's
-        // auto-push, or a manual Push from Settings, will retry naturally.
-      });
-    }, 3000);
-  }
+  // --- Drive sync ---
+  // Runs entirely in the background, after the window is up: starting the app never waits for the
+  // internet. Changes merged from another device are announced so open screens can reload.
+  const driveSync = createDriveSync(store, backups);
+  const engine = createSyncEngine(
+    driveSync.createAdapter(dbPath, {
+      onDataChanged: () => sendToWindow('drive:dataChanged'),
+      onStateChange: (state) => sendToWindow('drive:syncState', state),
+      restart: restartWithoutSaving,
+    })
+  );
+  syncEngine = engine;
 
-  // Real bug found live: a quick single edit (e.g. adding one web link) followed by closing the
-  // app well within the 3s debounce above left the scheduled push silently dropped — the
-  // setTimeout above never fires once the process exits, and nothing else ever retries it (the
-  // next launch's own pullIfNewer correctly sees nothing newer on Drive, since this device's own
-  // change never actually reached it). Flush any pending auto-push on quit rather than losing it:
-  // intercept 'before-quit', cancel the timer, push immediately, THEN let the app actually exit.
-  // A second, separate 'before-quit' listener (not a replacement for the existing module-level one
-  // that flushes the store to disk) — Electron fires every registered listener, and this one is
-  // added after that one, so the DB file on disk is already current by the time this reads it.
-  let quitPushInFlight = false;
+  // Closing the app within a few seconds of an edit used to lose the pending upload. Finish it
+  // first, but never hold up quitting for more than 8 seconds; anything still waiting is remembered
+  // and uploaded on the next launch.
+  let quitting = false;
   app.on('before-quit', (event) => {
-    if (!autoPushTimer || quitPushInFlight) return;
+    if (quitting || !engine.hasUnsavedChanges()) return;
     event.preventDefault();
-    quitPushInFlight = true;
-    clearTimeout(autoPushTimer);
-    autoPushTimer = null;
-    let settled = false;
-    const finishQuit = () => {
-      if (settled) return;
-      settled = true;
-      app.quit();
-    };
-    // Safety cap — never let a hung network request block quitting indefinitely.
-    setTimeout(finishQuit, 8000);
-    driveSync.push(dbPath).finally(finishQuit);
+    quitting = true;
+    const giveUp = new Promise((resolve) => setTimeout(resolve, 8000));
+    void Promise.race([engine.flush(), giveUp]).finally(() => app.quit());
   });
 
   ipcMain.handle('db:list', (_e, table: string, where?: Record<string, unknown>) => store!.list(table, where));
   ipcMain.handle('db:get', (_e, table: string, id: string) => store!.get(table, id));
   ipcMain.handle('db:create', async (_e, table: string, row: Record<string, unknown>) => {
     const result = await store!.create(table, row);
-    scheduleAutoPush();
+    engine.markChanged();
     return result;
   });
   ipcMain.handle('db:update', async (_e, table: string, id: string, patch: Record<string, unknown>) => {
     const result = await store!.update(table, id, patch);
-    scheduleAutoPush();
+    engine.markChanged();
     return result;
   });
   ipcMain.handle('db:remove', async (_e, table: string, id: string) => {
     const result = await store!.remove(table, id);
-    scheduleAutoPush();
+    engine.markChanged();
     return result;
   });
   ipcMain.handle('db:hardRemove', async (_e, table: string, id: string) => {
     const result = await store!.hardRemove(table, id);
-    scheduleAutoPush();
+    engine.markChanged();
     return result;
+  });
+
+  ipcMain.handle('db:listDeleted', (_e, table: string) => store!.listDeleted(table));
+  ipcMain.handle('db:restore', (_e, table: string, id: string) => {
+    store!.restore(table, id);
+    engine.markChanged();
   });
 
   ipcMain.handle('settings:get', (_e, key: string) => store!.getSetting(key));
   ipcMain.handle('settings:set', (_e, key: string, value: string) => {
-    const result = store!.setSetting(key, value);
-    scheduleAutoPush();
-    return result;
+    store!.setSetting(key, value);
+    engine.markChanged();
+    if (key === 'autoSyncEnabled') void engine.refresh();
   });
 
   ipcMain.handle('system:hostname', () => os.hostname());
@@ -590,7 +652,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('system:detectPdfReader', () => detectPdfReader());
   ipcMain.handle('system:openBookInApp', (_e, input) => openBookInAppWindow(input));
   ipcMain.handle('system:openBookExternally', (_e, input) => openBookExternally(input));
-  ipcMain.handle('system:openExternal', (_e, url: string) => shell.openExternal(url));
+  ipcMain.handle('system:openExternal', async (_e, url: string) => {
+    if (isWebUrl(url) || /^mailto:/i.test(url)) await shell.openExternal(url);
+  });
+  ipcMain.handle('system:startupNotice', () => opened.notice);
   ipcMain.handle('system:openWebsite', (_e, url: string, title?: string) => openWebsitePreviewWindow(url, title));
   ipcMain.handle('system:openLocalPath', async (_e, targetPath: string) => {
     if (!fs.existsSync(targetPath)) return { ok: false, error: 'This path does not exist on this machine.' };
@@ -640,6 +705,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('media:fetchWebPreview', (_e, url: string) => fetchWebPreview(url));
 
   ipcMain.handle('news:fetch', async (_e, categoryId: string) => {
+    const result = await refreshNewsCategory(categoryId);
+    if (result.ok) engine.markChanged();
+    return result;
+  });
+
+  async function refreshNewsCategory(categoryId: string) {
     const category = store!.get<NewsCategoryRow>('newsCategories', categoryId);
     if (!category) return { ok: false, error: 'Category not found.' };
 
@@ -734,7 +805,7 @@ app.whenReady().then(async () => {
     store!.update('newsCategories', categoryId, { lastFetchedAt: now, updatedAt: now });
 
     return { ok: true, items: store!.list('newsItems', { categoryId }), category: store!.get('newsCategories', categoryId) };
-  });
+  }
 
   ipcMain.handle('entertainment:generateVerdict', async (_e, input: { title: string; type: string }) => {
     const aiConfig = resolveAiConfig();
@@ -799,6 +870,7 @@ app.whenReady().then(async () => {
       }))
     );
     store!.update('jobSearches', searchId, { lastFetchedAt: now, updatedAt: now });
+    engine.markChanged();
 
     return { ok: true, jobs: store!.list('jobListings', { searchId }) };
   });
@@ -832,30 +904,26 @@ app.whenReady().then(async () => {
   ipcMain.handle('ai:listOpenCodeModels', () => listOpenCodeModels());
 
   ipcMain.handle('drive:status', () => driveSync.status());
-  ipcMain.handle('drive:connect', () => driveSync.connect());
-  ipcMain.handle('drive:disconnect', () => driveSync.disconnect());
-  ipcMain.handle('drive:push', () => driveSync.push(dbPath));
-  ipcMain.handle('drive:uploadBookFile', (_e, base64: string, filename: string) => driveSync.uploadBookFile(base64, filename));
-  ipcMain.handle('drive:downloadBookFile', (_e, driveFileId: string, bookId: string) => driveSync.downloadBookFile(driveFileId, bookId));
-  ipcMain.handle('drive:pull', async () => {
-    const result = await driveSync.pull(dbPath);
-    if (result.ok) {
-      // The running store still has the pre-pull data in memory, and would
-      // overwrite the freshly-pulled file the next time anything autosaves.
-      // Relaunching is the simplest way to guarantee every in-memory cache
-      // (the DB, every renderer store) reloads from what we just pulled.
-      // app.exit() (unlike quit()) skips 'before-quit'/'window-all-closed',
-      // so store.close() never runs and can't re-overwrite the pulled file.
-      app.relaunch();
-      app.exit(0);
-    }
+  ipcMain.handle('drive:connect', async () => {
+    const result = await driveSync.connect();
+    if (result.ok) void engine.refresh();
     return result;
   });
-
+  ipcMain.handle('drive:disconnect', () => {
+    driveSync.disconnect();
+    void engine.refresh();
+  });
+  ipcMain.handle('drive:push', () => engine.push());
+  ipcMain.handle('drive:pull', () => engine.resolve('keep-drive'));
+  ipcMain.handle('drive:syncNow', () => engine.syncNow());
+  ipcMain.handle('drive:resolve', (_e, choice: SyncResolution) => engine.resolve(choice));
+  ipcMain.handle('drive:syncState', () => engine.getState());
+  ipcMain.handle('drive:uploadBookFile', (_e, base64: string, filename: string) => driveSync.uploadBookFile(base64, filename));
+  ipcMain.handle('drive:downloadBookFile', (_e, driveFileId: string, bookId: string) => driveSync.downloadBookFile(driveFileId, bookId));
   ipcMain.handle('db:export', async () => {
     const win = BrowserWindow.getFocusedWindow();
     const options: Electron.SaveDialogOptions = {
-      defaultPath: `life-manager-backup-${new Date().toISOString().slice(0, 10)}.sqlite`,
+      defaultPath: `life-manager-backup-${toLocalDateKey(new Date())}.sqlite`,
       filters: [{ name: 'SQLite database', extensions: ['sqlite'] }],
     };
     const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
@@ -880,23 +948,38 @@ app.whenReady().then(async () => {
 
     const picked = result.filePaths[0];
     try {
-      // SQLite files always start with this exact 16-byte magic header — a
-      // cheap sanity check before overwriting the user's real data with
-      // whatever they happened to click on.
-      const header = Buffer.alloc(16);
-      const fd = fs.openSync(picked, 'r');
-      fs.readSync(fd, header, 0, 16, 0);
-      fs.closeSync(fd);
-      if (header.toString('utf-8') !== 'SQLite format 3 ') {
+      if (!looksLikeSqlite(fs.readFileSync(picked))) {
         return { ok: false, error: "That file doesn't look like a valid SQLite database." };
       }
+      replaceDatabase(picked, 'before-import');
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  });
 
-      fs.copyFileSync(picked, dbPath);
-      // Same reasoning as drive:pull above: relaunch via app.exit() so every
-      // in-memory cache reloads clean, and the pre-import data in memory
-      // can't sneak back in through a normal quit-flush.
-      app.relaunch();
-      app.exit(0);
+  /** Puts another file in place of the live database (keeping a backup) and restarts. The next sync
+   * will ask which version to keep instead of merging Drive's newer rows back in. */
+  function replaceDatabase(source: string, backupKind: 'before-import' | 'before-restore') {
+    const incoming = `${dbPath}.incoming`;
+    fs.copyFileSync(source, incoming); // first: making a backup can prune the one being restored
+    store!.flush();
+    backups.create(backupKind);
+    replaceFile(incoming, dbPath);
+    writeDriveSyncState({ dirty: true, needsDecision: true });
+    restartWithoutSaving();
+  }
+
+  ipcMain.handle('backup:list', () => backups.list());
+  ipcMain.handle('backup:create', () => {
+    store!.flush();
+    return backups.create('manual');
+  });
+  ipcMain.handle('backup:restore', (_e, id: string) => {
+    const source = backups.pathOf(id);
+    if (!source) return { ok: false, error: 'That backup no longer exists.' };
+    try {
+      replaceDatabase(source, 'before-restore');
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String(err) };
@@ -905,19 +988,17 @@ app.whenReady().then(async () => {
 
   mainWindow = await createWindow();
 
-  if (autoSyncPullFailedMessage) {
-    // Delayed past 'did-finish-load' — the renderer's App.tsx only starts listening for this
-    // event from inside a useEffect after it mounts, a moment after the page itself finishes
-    // loading; sending any earlier risks the main process firing before anything is subscribed
-    // (Electron IPC doesn't queue events for a listener that isn't registered yet).
-    const message = autoSyncPullFailedMessage;
-    mainWindow.webContents.once('did-finish-load', () => {
-      setTimeout(() => mainWindow?.webContents.send('drive:autoSyncFailed', message), 300);
-    });
-  }
+  engine.start();
+  // Coming back to the window is when another device's changes matter most.
+  let lastFocusSync = Date.now();
+  app.on('browser-window-focus', () => {
+    if (Date.now() - lastFocusSync < 60_000) return;
+    lastFocusSync = Date.now();
+    void engine.poke();
+  });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) void createWindow().then((win) => (mainWindow = win));
   });
 });
 

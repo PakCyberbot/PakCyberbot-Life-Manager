@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type CalendarEvent } from '@life-manager/shared';
 import { getApi } from '../api';
+import { announceDeleted } from './useFeedbackStore';
 
 export interface NewEventInput {
   title: string;
@@ -58,7 +59,9 @@ export const useCalendarStore = create<CalendarState>((set, get) => ({
   },
 
   async removeEvent(id) {
+    const removed = get().events.find((e) => e.id === id);
     await getApi().db.remove('events', id);
+    if (removed) announceDeleted('events', id, removed.title);
     set({ events: get().events.filter((e) => e.id !== id) });
   },
 }));

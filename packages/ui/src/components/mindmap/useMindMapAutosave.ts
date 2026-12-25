@@ -15,6 +15,17 @@ export function useMindMapAutosave(mapId: string) {
   const saveData = useMindMapsStore((s) => s.saveData);
   const pending = useRef<{ data: MindMapData; touch: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The map's data as this editor last loaded or saved it. If the store ever holds something else,
+  // another device's version was synced in, and the editor has to start again from that rather than
+  // save its own older copy over it.
+  const stored = useMindMapsStore((s) => s.maps.find((m) => m.id === mapId)?.data);
+  const known = useRef(stored);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (stored === undefined || stored === known.current || pending.current) return;
+    known.current = stored;
+    setRevision((r) => r + 1);
+  }, [stored]);
   const [status, setStatus] = useState<MindMapSaveStatus>('saved');
 
   const flush = useCallback(async () => {
@@ -25,6 +36,7 @@ export function useMindMapAutosave(mapId: string) {
     const next = pending.current;
     if (!next) return;
     pending.current = null;
+    known.current = JSON.stringify(next.data);
     setStatus('saving');
     try {
       await saveData(mapId, next.data, { touch: next.touch });
@@ -50,5 +62,5 @@ export function useMindMapAutosave(mapId: string) {
     [flush]
   );
 
-  return { onChange, flush, status };
+  return { onChange, flush, status, revision };
 }

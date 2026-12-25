@@ -55,6 +55,13 @@ export function createFakeApi(): LifeManagerApi {
     async hardRemove(table: string, id: string) {
       tableFor(table).delete(id);
     },
+    async listDeleted<T>(table: string) {
+      return [...tableFor(table).values()].filter((r) => r.deletedAt != null) as T[];
+    },
+    async restore(table: string, id: string) {
+      const row = tableFor(table).get(id);
+      if (row) tableFor(table).set(id, { ...row, deletedAt: null });
+    },
   };
 
   const settings: LifeManagerApi['settings'] = {

@@ -25,6 +25,7 @@
     // apps/mobile/tsconfig.json's matching comment for the same reasoning).
     "../../packages/db/src/DataStore.ts",
     "../../packages/db/src/schema.ts",
+    "../../packages/db/src/merge.ts",
     "../../packages/db/src/electronDriver.ts",
     "../../packages/db/src/secretCrypto.ts",
     "../../packages/db/src/index.ts"

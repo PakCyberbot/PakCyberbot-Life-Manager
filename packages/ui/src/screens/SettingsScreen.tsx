@@ -8,9 +8,6 @@ import {
   CalendarDays,
   CheckCircle2,
   Clapperboard,
-  Cloud,
-  CloudOff,
-  Download,
   ExternalLink,
   FolderOpen,
   FolderTree,
@@ -25,12 +22,12 @@ import {
   Sparkles,
   Target,
   Trash2,
-  Upload,
   Wallet,
   Wand2,
 } from 'lucide-react';
 import {
   getApi,
+  showToast,
   useAiStatusStore,
   useJobsStore,
   useNewsStore,
@@ -38,7 +35,6 @@ import {
   useSettingsStore,
   type ClockStyle,
   type ClockTimeFormat,
-  type DriveStatus,
 } from '@life-manager/core';
 import { TOGGLEABLE_SECTIONS, type AiProviderId, type JobSearch, type ToggleableSectionId } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -47,6 +43,9 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Switch } from '../components/ui/Switch';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
+import { DriveSyncCard } from '../components/settings/DriveSyncCard';
+import { BackupCard } from '../components/settings/BackupCard';
+import { TrashCard } from '../components/settings/TrashCard';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
 import { renderQuoteMarkdown } from '../lib/quoteMarkdown';
 // The repo root's version — bumped in lockstep with both apps on every release (see CLAUDE.md's
@@ -89,7 +88,7 @@ export function SettingsScreen() {
     const found = await autoDetectReader();
     setDetecting(false);
     if (!found) {
-      alert("Couldn't find Adobe Acrobat/Reader or Foxit Reader in their usual install locations — use Browse instead.");
+      showToast("Couldn't find Adobe Acrobat/Reader or Foxit Reader. Use Browse to pick it yourself.", { tone: 'error' });
     }
   };
 
@@ -97,7 +96,7 @@ export function SettingsScreen() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-muted">Appearance and what's coming next.</p>
+        <p className="mt-1 text-sm text-muted">How the app looks, syncs, backs up and uses AI.</p>
       </div>
 
       <Card>
@@ -159,8 +158,7 @@ export function SettingsScreen() {
         </CardHeader>
         <CardContent className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted">
-            Default for new accounts in Money and for Dashboard/Money's combined totals. Each account can still use
-            its own currency individually.
+            Used for every amount in the app: Savings, the Wishlist, the Dashboard and food prices.
           </p>
           <div className="w-20 shrink-0">
             <Field label="Code">
@@ -224,6 +222,8 @@ export function SettingsScreen() {
       <DriveSyncCard />
 
       <BackupCard />
+
+      <TrashCard />
 
       <AiProvidersCard />
 
@@ -325,244 +325,6 @@ function QuotesCard() {
 }
 
 // ---------------------------------------------------------------------------
-// Google Drive sync
-// ---------------------------------------------------------------------------
-
-function DriveSyncCard() {
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
-  const [status, setStatus] = useState<DriveStatus | null>(null);
-  const [busy, setBusy] = useState<'connect' | 'push' | 'pull' | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [autoSyncEnabled, setAutoSyncEnabledState] = useState(false);
-
-  const refreshStatus = async () => setStatus(await getApi().drive.status());
-
-  useEffect(() => {
-    Promise.all([getApi().settings.get('googleClientId'), getApi().settings.get('googleClientSecret')]).then(
-      ([id, secret]) => {
-        setClientId(id ?? '');
-        setClientSecret(secret ?? '');
-      }
-    );
-    getApi()
-      .settings.get('autoSyncEnabled')
-      .then((v) => setAutoSyncEnabledState(v === 'on'));
-    refreshStatus();
-  }, []);
-
-  const toggleAutoSync = async (next: boolean) => {
-    setAutoSyncEnabledState(next);
-    await getApi().settings.set('autoSyncEnabled', next ? 'on' : 'off');
-  };
-
-  const saveCredentials = async () => {
-    await getApi().settings.set('googleClientId', clientId.trim());
-    await getApi().settings.set('googleClientSecret', clientSecret.trim());
-  };
-
-  const connect = async () => {
-    await saveCredentials();
-    setBusy('connect');
-    setMessage(null);
-    const result = await getApi().drive.connect();
-    setBusy(null);
-    setMessage(result.ok ? `Connected${result.email ? ` as ${result.email}` : ''}.` : (result.error ?? 'Could not connect.'));
-    await refreshStatus();
-  };
-
-  const disconnect = async () => {
-    await getApi().drive.disconnect();
-    setMessage(null);
-    await refreshStatus();
-  };
-
-  const push = async () => {
-    setBusy('push');
-    setMessage(null);
-    const result = await getApi().drive.push();
-    setBusy(null);
-    setMessage(result.ok ? 'Pushed to Drive.' : (result.error ?? 'Push failed.'));
-    await refreshStatus();
-  };
-
-  const pull = async () => {
-    if (
-      !confirm(
-        'This replaces everything currently in the app with the backup from Google Drive. Anything added on this device since your last push will be lost. Continue?'
-      )
-    ) {
-      return;
-    }
-    setBusy('pull');
-    setMessage(null);
-    const result = await getApi().drive.pull();
-    // On success, main process relaunches the app — this line usually won't run.
-    if (!result.ok) {
-      setBusy(null);
-      setMessage(result.error ?? 'Pull failed.');
-    }
-  };
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Google Drive sync</CardTitle>
-        {status?.connected ? <Badge tone="success">Connected</Badge> : <Badge tone="warning">Not connected</Badge>}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="flex items-start gap-2 text-sm text-muted">
-          {status?.connected ? <Cloud size={16} className="mt-0.5 shrink-0" /> : <CloudOff size={16} className="mt-0.5 shrink-0" />}
-          Push uploads your local database to a "PakCyberbot Life Manager" folder in your own Google Drive (creating
-          it if needed). Pull downloads it back down, replacing what's on this device — useful for moving to another
-          computer. Uses the narrow <code className="text-xs">drive.file</code> scope: the app can only see the
-          folder/file it creates, nothing else in your Drive.
-        </p>
-
-        {!status?.connected && (
-          <div className="space-y-2 rounded-lg bg-background p-3">
-            <p className="text-xs text-muted">
-              Needs a free Google OAuth Client ID + Secret (Desktop app type) from Google Cloud Console — one-time
-              setup, see the chat for exact steps.
-            </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Field label="Client ID">
-                <Input value={clientId} onChange={(e) => setClientId(e.target.value)} onBlur={saveCredentials} placeholder="…apps.googleusercontent.com" />
-              </Field>
-              <Field label="Client Secret">
-                <Input
-                  type="password"
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  onBlur={saveCredentials}
-                  placeholder="GOCSPX-…"
-                />
-              </Field>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => getApi().system.openExternal('https://console.cloud.google.com/apis/credentials')}
-            >
-              <ExternalLink size={14} /> Open Google Cloud Console
-            </Button>
-          </div>
-        )}
-
-        {status?.connected && (
-          <div className="rounded-lg bg-background px-3 py-2 text-sm">
-            <p className="font-medium">{status.email ?? 'Connected'}</p>
-            <p className="text-xs text-muted">
-              Last pushed: {status.lastPushedAt ? new Date(status.lastPushedAt).toLocaleString() : 'never'} · Last
-              pulled: {status.lastPulledAt ? new Date(status.lastPulledAt).toLocaleString() : 'never'}
-            </p>
-          </div>
-        )}
-
-        {status?.connected && (
-          <label className="flex items-center justify-between gap-3 rounded-lg bg-background px-3 py-2.5">
-            <span className="text-sm">
-              <span className="font-medium">Auto Sync</span>
-              <span className="block text-xs text-muted">
-                Push automatically a few seconds after any change; pull automatically on startup if Drive has
-                something newer.
-              </span>
-            </span>
-            <Switch checked={autoSyncEnabled} onChange={toggleAutoSync} label="Auto Sync" />
-          </label>
-        )}
-
-        {message && <p className="text-sm text-muted">{message}</p>}
-
-        <div className="flex flex-wrap gap-2">
-          {!status?.connected ? (
-            <Button size="sm" onClick={connect} disabled={busy === 'connect' || !clientId.trim() || !clientSecret.trim()}>
-              {busy === 'connect' ? 'Waiting for sign-in…' : 'Connect Google Drive'}
-            </Button>
-          ) : (
-            <>
-              <Button size="sm" onClick={push} disabled={busy !== null}>
-                <Upload size={14} /> {busy === 'push' ? 'Pushing…' : 'Push to Drive'}
-              </Button>
-              <Button size="sm" variant="outline" onClick={pull} disabled={busy !== null}>
-                <Download size={14} /> {busy === 'pull' ? 'Pulling…' : 'Pull from Drive'}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={disconnect} disabled={busy !== null}>
-                Disconnect
-              </Button>
-            </>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Local backup (export / import)
-// ---------------------------------------------------------------------------
-
-function BackupCard() {
-  const [busy, setBusy] = useState<'export' | 'import' | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const exportDb = async () => {
-    setBusy('export');
-    setMessage(null);
-    const result = await getApi().backup.exportDatabase();
-    setBusy(null);
-    if (result.cancelled) return;
-    setMessage(result.ok ? `Exported to ${result.path}` : (result.error ?? 'Export failed.'));
-  };
-
-  const importDb = async () => {
-    if (
-      !confirm(
-        'This replaces everything currently in the app with the file you pick. Anything not backed up elsewhere will be lost. Continue?'
-      )
-    ) {
-      return;
-    }
-    setBusy('import');
-    setMessage(null);
-    const result = await getApi().backup.importDatabase();
-    // On success, main process relaunches the app — this line usually won't run.
-    if (result.cancelled) {
-      setBusy(null);
-      return;
-    }
-    if (!result.ok) {
-      setBusy(null);
-      setMessage(result.error ?? 'Import failed.');
-    }
-  };
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Local backup</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="flex items-start gap-2 text-sm text-muted">
-          <FolderOpen size={16} className="mt-0.5 shrink-0" />
-          A plain file copy of your whole database — no Google account needed. Export it anywhere (a USB drive, a
-          different folder, another sync tool of your own) and import it back on any device running this app.
-        </p>
-        {message && <p className="text-sm text-muted">{message}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={exportDb} disabled={busy !== null}>
-            <Download size={14} /> {busy === 'export' ? 'Exporting…' : 'Export database'}
-          </Button>
-          <Button size="sm" variant="outline" onClick={importDb} disabled={busy !== null}>
-            <Upload size={14} /> {busy === 'import' ? 'Importing…' : 'Import database'}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // AI providers
 // ---------------------------------------------------------------------------
 
@@ -579,6 +341,7 @@ const AI_USAGE_LOCATIONS = [
   'News & Updates — ranking and summarizing real articles',
   'Entertainment — "worth it" verdicts',
   'Earning Ways — idea suggestions and on-demand guides',
+  'Jobs — ranking and commenting on real listings',
   'Food & Nutrition — benefits/calories/considerations',
   'Blogs digest on the Dashboard — summarizing your saved blogs',
 ];
