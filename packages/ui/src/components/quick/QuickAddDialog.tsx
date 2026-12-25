@@ -5,6 +5,7 @@ import {
   showToast,
   useCalendarStore,
   useInboxStore,
+  useLoansStore,
   useMoneyStore,
   useNotesStore,
   useQuickAddStore,
@@ -13,10 +14,11 @@ import {
   useVideosStore,
   useWebLinksStore,
 } from '@life-manager/core';
-import { parseQuick, toLocalDateKey, type QuickKind, type QuickParse } from '@life-manager/shared';
+import { formatDate, parseQuick, toLocalDateKey, type QuickKind, type QuickParse } from '@life-manager/shared';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field, Input, Select, Textarea } from '../ui/FormControls';
+import { KNOWN_PEOPLE, KnownPeople, LoanReminderNote } from '../../planner/loanBits';
 
 const KINDS: { id: QuickKind; label: string; icon: LucideIcon }[] = [
   { id: 'task', label: 'Task', icon: CheckSquare },
@@ -57,10 +59,11 @@ function QuickAddDialog({
   const parsed = useMemo(() => parseQuick(text, new Date()), [text]);
   const kind = chosenKind ?? parsed.kind;
   const v: QuickParse = { ...parsed, ...edits, kind };
+  const isLoan = kind === 'money' && (v.moneyType === 'lent' || v.moneyType === 'borrowed');
   const edit = (patch: Partial<QuickParse>) => setEdits((e) => ({ ...e, ...patch }));
 
   const ready =
-    kind === 'link' ? !!v.url : kind === 'inbox' ? !!text.trim() : kind === 'money' ? !!v.amount && v.amount > 0 : !!v.title && (kind !== 'event' || !!v.date);
+    kind === 'link' ? !!v.url : kind === 'inbox' ? !!text.trim() : kind === 'money' ? !!v.amount && v.amount > 0 && (!isLoan || !!v.person?.trim()) : !!v.title && (kind !== 'event' || !!v.date);
 
   const save = async () => {
     if (!ready || saving) return;
@@ -76,8 +79,14 @@ function QuickAddDialog({
       if (end && end <= start) end.setDate(end.getDate() + 1);
       await useCalendarStore.getState().addEvent({ title: v.title, startAt: start.toISOString(), endAt: end?.toISOString() ?? null, allDay: !v.time, color: 'blue' });
       showToast(`Added to Calendar, ${start.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}.`, { tone: 'success' });
+    } else if (isLoan) {
+      const person = v.person!.trim();
+      const direction = v.moneyType as 'lent' | 'borrowed';
+      await useLoansStore.getState().add({ person, direction, amount: v.amount!, date: today, dueDate: v.date, notes: v.title || null, settledAt: null });
+      const back = v.date ? `, due ${formatDate(v.date)}` : '';
+      showToast(direction === 'lent' ? `Noted: ${person} owes you${back}.` : `Noted: you owe ${person}${back}.`, { tone: 'success' });
     } else if (kind === 'money') {
-      await useMoneyStore.getState().addEntry({ amount: v.amount!, type: v.moneyType, note: v.title || null, date: v.date ?? today });
+      await useMoneyStore.getState().addEntry({ amount: v.amount!, type: v.moneyType as 'add' | 'expense', note: v.title || null, date: v.date ?? today });
       showToast(v.moneyType === 'add' ? 'Added to Savings.' : 'Expense recorded.', { tone: 'success' });
     } else if (kind === 'link') {
       // Both fetch a title and picture first or afterwards; there's no need to wait for that here.
@@ -108,7 +117,7 @@ function QuickAddDialog({
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={'Try "dentist Tuesday 5pm" or "500 groceries"'}
+          placeholder={'Try "dentist Tuesday 5pm" or "lent Ali 500 until Friday"'}
           aria-label="What to add"
           className="!text-base"
         />
@@ -138,7 +147,7 @@ function QuickAddDialog({
         ) : kind === 'inbox' ? (
           <p className="text-xs text-muted">Saved as you typed it. Turn it into a task, event, goal or note from your Inbox.</p>
         ) : (
-          <Field label={kind === 'money' ? 'Note' : 'Title'}>
+          <Field label={isLoan ? 'Note (optional)' : kind === 'money' ? 'Note' : 'Title'}>
             <Input value={v.title} onChange={(e) => edit({ title: e.target.value })} />
           </Field>
         )}
@@ -149,7 +158,7 @@ function QuickAddDialog({
           </Field>
         )}
         {kind === 'money' && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_1.3fr]">
+          <div className={clsx('grid grid-cols-2 gap-3', !isLoan && 'sm:grid-cols-[1fr_1fr_1.3fr]')}>
             <Field label={`Amount (${currency})`}>
               <Input type="number" min="0" step="any" value={v.amount ?? ''} onChange={(e) => edit({ amount: e.target.value ? Number(e.target.value) : null })} />
             </Field>
@@ -157,13 +166,28 @@ function QuickAddDialog({
               <Select value={v.moneyType} onChange={(e) => edit({ moneyType: e.target.value as QuickParse['moneyType'] })}>
                 <option value="expense">Spent</option>
                 <option value="add">Added</option>
+                <option value="lent">Lent</option>
+                <option value="borrowed">Borrowed</option>
               </Select>
             </Field>
-            <Field label="Date">
-              <Input type="date" value={v.date ?? toLocalDateKey(new Date())} onChange={(e) => edit({ date: e.target.value || null })} />
-            </Field>
+            {isLoan ? (
+              <>
+                <Field label={v.moneyType === 'lent' ? 'To' : 'From'}>
+                  <Input list={KNOWN_PEOPLE} autoComplete="off" value={v.person ?? ''} onChange={(e) => edit({ person: e.target.value })} />
+                </Field>
+                <Field label="Return date (optional)">
+                  <Input type="date" value={v.date ?? ''} onChange={(e) => edit({ date: e.target.value || null })} />
+                </Field>
+              </>
+            ) : (
+              <Field label="Date">
+                <Input type="date" value={v.date ?? toLocalDateKey(new Date())} onChange={(e) => edit({ date: e.target.value || null })} />
+              </Field>
+            )}
           </div>
         )}
+        {isLoan && v.date && <LoanReminderNote />}
+        {isLoan && <KnownPeople />}
         {kind === 'task' && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Due">

@@ -50,6 +50,24 @@ describe('parseQuick', () => {
     expect(p(text)).toMatchObject({ kind: 'money', amount, moneyType, title });
   });
 
+  it.each([
+    ['lent Ali 5000 return friday', 'lent', 'Ali', 5000, '2026-03-13', ''],
+    ['lent 5k to Ali Raza until 5 April', 'lent', 'Ali Raza', 5000, '2026-04-05', ''],
+    ['Ali borrowed 700 from me for books', 'lent', 'Ali', 700, null, 'books'],
+    ['Ali owes me 300', 'lent', 'Ali', 300, null, ''],
+    ['borrowed 2,000 from Sara till 5 apr for rent', 'borrowed', 'Sara', 2000, '2026-04-05', 'rent'],
+    ['I borrowed from Sara 2000 will return in 2 weeks', 'borrowed', 'Sara', 2000, '2026-03-25', ''],
+    ['Sara lent me 900 due tomorrow', 'borrowed', 'Sara', 900, '2026-03-12', ''],
+    ['i owe Sara 150', 'borrowed', 'Sara', 150, null, ''],
+    ['borrowed 400', 'borrowed', null, 400, null, ''],
+  ])('loan: %s', (text, moneyType, person, amount, date, title) => {
+    expect(p(text)).toMatchObject({ kind: 'money', moneyType, person, amount, date, title });
+  });
+
+  it('a borrowed thing with no amount stays a task', () => {
+    expect(p('return borrowed book to Ali friday')).toMatchObject({ kind: 'task', title: 'return borrowed book to Ali', person: null });
+  });
+
   it('links, notes and priority', () => {
     expect(p('https://example.com/a?b=5pm good read')).toMatchObject({ kind: 'link', url: 'https://example.com/a?b=5pm', title: 'good read' });
     expect(p('note: idea for tuesday 5pm')).toMatchObject({ kind: 'note', title: 'idea for tuesday 5pm' });

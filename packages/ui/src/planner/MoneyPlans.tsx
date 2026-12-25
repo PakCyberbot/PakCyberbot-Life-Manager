@@ -30,6 +30,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { Field, Input, Select } from '../components/ui/FormControls';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { GoalField, RowActions } from './bits';
+import { KNOWN_PEOPLE, KnownPeople, LoanReminderNote } from './loanBits';
 
 const CYCLES: Record<BillCycle, string> = { weekly: 'Every week', monthly: 'Every month', quarterly: 'Every three months', yearly: 'Every year' };
 const useMoneyText = () => {
@@ -57,7 +58,8 @@ export function MoneyPlans() {
   );
 }
 
-function PlanCard({ icon, title, summary, onAdd, addLabel, empty, children }: { icon: ReactNode; title: string; summary?: ReactNode; onAdd: () => void; addLabel: string; empty: string | null; children: ReactNode }) {
+/** `dialogs` is apart from `children`, which an empty card doesn't show. */
+function PlanCard({ icon, title, summary, onAdd, addLabel, empty, dialogs, children }: { icon: ReactNode; title: string; summary?: ReactNode; onAdd: () => void; addLabel: string; empty: string | null; dialogs: ReactNode; children: ReactNode }) {
   return (
     <Card className="p-5">
       <div className="mb-3 flex items-center gap-2">
@@ -71,6 +73,7 @@ function PlanCard({ icon, title, summary, onAdd, addLabel, empty, children }: { 
         </Button>
       </div>
       {empty ? <p className="text-sm text-muted">{empty}</p> : <div className="space-y-2">{children}</div>}
+      {dialogs}
     </Card>
   );
 }
@@ -107,6 +110,12 @@ function TargetsCard() {
       addLabel="New saving target"
       onAdd={() => setForm({ target: null })}
       empty={targets.length === 0 ? "Pick something to save for and see when you'll get there." : null}
+      dialogs={
+        <>
+          {form && <TargetDialog target={form.target} onClose={() => setForm(null)} />}
+          {adding && <DepositDialog target={adding} onClose={() => setAdding(null)} />}
+        </>
+      }
     >
       {targets.map((t) => {
         const p = targetProgress(t, deposits, today);
@@ -132,8 +141,6 @@ function TargetsCard() {
           </div>
         );
       })}
-      {form && <TargetDialog target={form.target} onClose={() => setForm(null)} />}
-      {adding && <DepositDialog target={adding} onClose={() => setAdding(null)} />}
     </PlanCard>
   );
 }
@@ -283,6 +290,22 @@ function BillsCard() {
       addLabel="New bill"
       onAdd={() => setForm({ bill: null })}
       empty={items.length === 0 ? "Add what renews, and be reminded before you're charged." : null}
+      dialogs={
+        <>
+          {form && <BillDialog bill={form.bill} onClose={() => setForm(null)} />}
+          {paying && (
+            <Dialog open onClose={() => setPaying(null)} title={`Paid ${paying.name}?`}>
+              <p className="text-sm text-muted">Record {text(paying.amount)} as an expense too? It would be taken off your savings total.</p>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button variant="outline" onClick={() => void pay(false)}>
+                  Just mark paid
+                </Button>
+                <Button onClick={() => void pay(true)}>Paid, record expense</Button>
+              </div>
+            </Dialog>
+          )}
+        </>
+      }
     >
       {sorted.map((b) => (
         <div key={b.id} className={clsx('flex flex-wrap items-center gap-x-1 rounded-lg bg-background py-2 pl-3 pr-1', !b.active && 'opacity-60')}>
@@ -306,18 +329,6 @@ function BillsCard() {
           </span>
         </div>
       ))}
-      {form && <BillDialog bill={form.bill} onClose={() => setForm(null)} />}
-      {paying && (
-        <Dialog open onClose={() => setPaying(null)} title={`Paid ${paying.name}?`}>
-          <p className="text-sm text-muted">Record {text(paying.amount)} as an expense too? It would be taken off your savings total.</p>
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onClick={() => void pay(false)}>
-              Just mark paid
-            </Button>
-            <Button onClick={() => void pay(true)}>Paid, record expense</Button>
-          </div>
-        </Dialog>
-      )}
     </PlanCard>
   );
 }
@@ -441,6 +452,7 @@ function LoansCard() {
       addLabel="New loan"
       onAdd={() => setForm({ loan: null })}
       empty={items.length === 0 ? 'Lent or borrowed something? Note it here.' : null}
+      dialogs={form && <LoanDialog loan={form.loan} onClose={() => setForm(null)} />}
     >
       {open.map(row)}
       {settled.length > 0 && (
@@ -449,7 +461,6 @@ function LoansCard() {
           <div className="space-y-2">{settled.map(row)}</div>
         </details>
       )}
-      {form && <LoanDialog loan={form.loan} onClose={() => setForm(null)} />}
     </PlanCard>
   );
 }
@@ -478,7 +489,7 @@ function LoanDialog({ loan, onClose }: { loan: Loan | null; onClose: () => void 
       >
         <div className="grid grid-cols-2 gap-3">
           <Field label="Person">
-            <Input autoFocus value={person} onChange={(e) => setPerson(e.target.value)} />
+            <Input autoFocus list={KNOWN_PEOPLE} autoComplete="off" value={person} onChange={(e) => setPerson(e.target.value)} />
           </Field>
           <Field label="Who owes">
             <Select value={direction} onChange={(e) => setDirection(e.target.value as Loan['direction'])}>
@@ -496,6 +507,8 @@ function LoanDialog({ loan, onClose }: { loan: Loan | null; onClose: () => void 
         <Field label="Due back (optional)">
           <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </Field>
+        {dueDate && <LoanReminderNote />}
+        <KnownPeople />
         <Field label="Notes (optional)">
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>

@@ -74,6 +74,18 @@ describe('reminders', () => {
     expect(got).toEqual(['05 8 work', '05 9 Task', '05 9 Net', '05 15 Dr', "06 9 Sam's birthday", '06 10 rest', '06 14 Dr']);
     expect(noticesBetween(data, from, to, { ...ALL, slots: false, tasks: false }, 9)).toHaveLength(4);
   });
+  it('follows a loan from the day before until it is settled', () => {
+    const loan = (id: string, more: object) => ({ id, person: 'Ali', direction: 'lent', amount: 5, date: '2026-09-01', dueDate: '2026-10-06', ...more, ...row });
+    const data = { ...empty, loans: [loan('l', {}), loan('b', { direction: 'borrowed', person: 'Sara', dueDate: '2026-09-22' }), loan('s', { settledAt: '2026-10-01' }), loan('n', { dueDate: null })] } as unknown as ReminderData;
+    const got = noticesBetween(data, from, new Date(2026, 9, 14), ALL, 9).map((n) => `${toLocalDateKey(n.at).slice(8)} ${n.title}: ${n.body}`);
+    expect(got).toEqual([
+      '05 Ali owes you money: Due back tomorrow',
+      '06 Ali owes you money: Due back today',
+      '06 You owe Sara money: Was due back 2 weeks ago',
+      '13 Ali owes you money: Was due back a week ago',
+      '13 You owe Sara money: Was due back 3 weeks ago',
+    ]);
+  });
   it('never gives the same reminder to two neighbouring checks', () => {
     const data = { ...empty, tables: [table('default')], slots: [slot('x', 1, '08:00', '09:00')] };
     const eight = new Date(2026, 9, 5, 8);

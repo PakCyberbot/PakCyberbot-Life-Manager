@@ -15,7 +15,7 @@ import {
   type ToggleableSectionId,
 } from './index';
 import { remindersBetween } from './calendar';
-import { addDaysKey, daysSinceTouchDue, type Bill, type Loan, type Person } from './planner';
+import { addDaysKey, daysBetweenKeys, daysSinceTouchDue, type Bill, type Loan, type Person } from './planner';
 import { tableOn } from './timegrid';
 
 export type ReminderKind = 'events' | 'slots' | 'tasks' | 'appointments' | 'birthdays' | 'money' | 'people';
@@ -26,7 +26,7 @@ export const REMINDER_KINDS: { id: ReminderKind; label: string; hint: string; se
   { id: 'tasks', label: 'Tasks and goals', hint: 'On the morning they are due', section: 'goals' },
   { id: 'appointments', label: 'Doctor appointments', hint: 'A day and an hour before', section: 'health' },
   { id: 'birthdays', label: 'Birthdays', hint: 'On the morning', section: 'calendar' },
-  { id: 'money', label: 'Bills and loans', hint: 'As early as each bill asks, and on the day', section: 'money' },
+  { id: 'money', label: 'Bills and loans', hint: 'As early as each bill asks; for loans the day before, on the day, and weekly until settled', section: 'money' },
   { id: 'people', label: 'Keeping in touch', hint: "When it's been longer than you wanted", section: 'people' },
 ];
 
@@ -129,8 +129,13 @@ export function noticesBetween(data: ReminderData, from: Date, to: Date, on: Rec
         add({ key: `bill:${b.id}:${day}`, kind: 'money', title: b.name, body, at: morning, section: 'money', refId: b.id });
       }
       for (const l of data.loans) {
-        if (l.settledAt || l.dueDate !== day) continue;
-        add({ key: `loan:${l.id}:${day}`, kind: 'money', title: `Loan: ${l.person}`, body: 'Due today', at: morning, section: 'money', refId: l.id });
+        if (l.settledAt || !l.dueDate) continue;
+        // The day before, on the day, then once a week while it's still open.
+        const late = daysBetweenKeys(l.dueDate, day);
+        if (late < -1 || (late > 0 && late % 7 !== 0)) continue;
+        const title = l.direction === 'lent' ? `${l.person} owes you money` : `You owe ${l.person} money`;
+        const when = late < 0 ? 'Due back tomorrow' : late === 0 ? 'Due back today' : `Was due back ${late / 7 === 1 ? 'a week' : `${late / 7} weeks`} ago`;
+        add({ key: `loan:${l.id}:${day}`, kind: 'money', title, body: l.notes ? `${when} · ${l.notes}` : when, at: morning, section: 'money', refId: l.id });
       }
     }
     if (on.people) {

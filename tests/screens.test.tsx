@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeApi } from '@test-utils/fakeApi';
-import { refreshLoadedStores, useFeedbackStore, useSettingsStore, type LifeManagerApi } from '@life-manager/core';
+import { refreshLoadedStores, useFeedbackStore, useQuickAddStore, useSettingsStore, type LifeManagerApi } from '@life-manager/core';
 import { newId, TOGGLEABLE_SECTIONS } from '@life-manager/shared';
 import { App as DesktopApp, sectionMeta } from '@life-manager/ui';
 import { App as PhoneApp } from '../apps/mobile/src/App';
@@ -179,6 +179,33 @@ describe('everyday things', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getAllByText('Learn to sail').length).toBeGreaterThan(0);
     expect(await api.db.list('goals')).toMatchObject([{ title: 'Learn to sail', status: 'active' }]);
+  });
+
+  it('every + in Savings opens its form while the list is still empty', async () => {
+    await start(<DesktopApp />);
+    await open('Savings');
+    for (const [button, title] of [
+      ['New saving target', 'New saving target'],
+      ['New bill', 'New bill'],
+      ['New loan', 'New loan'],
+      [/Wishlist item/, /wishlist/i],
+      [/Add \/ Expense/, /./],
+    ] as const) {
+      click((await screen.findAllByRole('button', { name: button }))[0]);
+      const dialog = await screen.findByRole('dialog', { name: title });
+      click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
+  it('lent money typed into Quick Add becomes a loan with a return date', async () => {
+    await start(<DesktopApp />);
+    useQuickAddStore.getState().openQuickAdd({ text: 'lent Ali 500 until tomorrow' });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('To')).toHaveProperty('value', 'Ali');
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(async () => expect(await api.db.list('loans')).toMatchObject([{ person: 'Ali', direction: 'lent', amount: 500, dueDate: expect.stringMatching(/^\d{4}-/), settledAt: null }]));
+    expect(await api.db.list('savingsEntries')).toHaveLength(0);
   });
 
   it('a deleted thought comes back with Undo', async () => {

@@ -14,7 +14,9 @@ export interface QuickParse {
   time: string | null;
   endTime: string | null;
   amount: number | null;
-  moneyType: 'add' | 'expense';
+  /** `lent` and `borrowed` are loans: `person` is who with, `date` when it's due back. */
+  moneyType: 'add' | 'expense' | 'lent' | 'borrowed';
+  person: string | null;
   url: string | null;
   priority: 'low' | 'medium' | 'high';
 }
@@ -57,6 +59,7 @@ export function parseQuick(input: string, now: Date): QuickParse {
     endTime: null,
     amount: null,
     moneyType: 'expense',
+    person: null,
     url: null,
     priority: 'medium',
   };
@@ -130,13 +133,37 @@ export function parseQuick(input: string, now: Date): QuickParse {
   if (!out.time) {
     const amount = String.raw`(?:rs\.?\s*|pkr\s*|usd\s*|[$€£₹]\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(k)?(?:\s*(?:rs|pkr|usd|dollars|rupees))?`;
     const read = (n: string, k?: string) => Number(n.replace(/,/g, '')) * (k ? 1000 : 1);
+    // "lent Ali 5000 return friday": the date is already out of the text by now.
+    const word = String.raw`(?!(?:i|me|my|for|on|by|until|till|due|return|returns|back|before|money|some)[\s,.])[^\s\d,.$€£₹+-][^\s\d,]*`;
+    const name = String.raw`(${word}(?:\s+${word}){0,2})`;
+    const loan = (type: 'lent' | 'borrowed', nameFirst: boolean) => (m: RegExpMatchArray) => {
+      const [person, n, k] = nameFirst ? [m[1], m[2], m[3]] : [m[3], m[1], m[2]];
+      out.amount = read(n, k);
+      if (!(out.amount > 0)) return false;
+      out.kind = 'money';
+      out.moneyType = type;
+      out.person = person ?? null;
+      return true;
+    };
+    const isLoan =
+      take(String.raw`${name}\s+(?:lent|loaned)\s+me\s+${amount}`, loan('borrowed', true)) ||
+      take(String.raw`${name}\s+(?:owes(?:\s+me)?|borrowed)\s+${amount}(?:\s+from\s+me)?`, loan('lent', true)) ||
+      take(String.raw`(?:i\s+)?(?:lent|loaned)\s+(?:to\s+)?${name}\s+${amount}`, loan('lent', true)) ||
+      take(String.raw`(?:i\s+)?(?:lent|loaned)\s+${amount}(?:\s+to\s+${name})?`, loan('lent', false)) ||
+      take(String.raw`(?:i\s+)?(?:borrowed\s+(?:from\s+)?|owe\s+)${name}\s+${amount}`, loan('borrowed', true)) ||
+      take(String.raw`(?:i\s+)?(?:borrowed|owe)\s+${amount}(?:\s+(?:from|to)\s+${name})?`, loan('borrowed', false));
+    if (isLoan) {
+      rest = rest.replace(/(?<=\s)(?:(?:will|to|should)\s+)?(?:be\s+)?(?:return(?:s|ed|ing)?|(?:give|pay|gives|pays)\s+(?:it\s+)?back|due(?:\s+back)?|back|until|till|before)(?:\s+(?:it|on|by))?(?=\s)/gi, ' ');
+      rest = rest.replace(/^\s*for\s/i, ' ');
+    }
     const money = (type: 'add' | 'expense') => (m: RegExpMatchArray) => {
       out.amount = read(m[1], m[2]);
       out.moneyType = type;
       out.kind = 'money';
       return out.amount > 0;
     };
-    take(String.raw`(?:spent|paid)\s+${amount}(?:\s+(?:on|for))?`, money('expense')) ||
+    isLoan ||
+      take(String.raw`(?:spent|paid)\s+${amount}(?:\s+(?:on|for))?`, money('expense')) ||
       take(String.raw`(?:earned|received|saved|got\s+paid)\s+${amount}(?:\s+(?:from|for))?`, money('add')) ||
       take(String.raw`\+\s*${amount}`, money('add')) ||
       take(String.raw`-\s*${amount}`, money('expense')) ||
