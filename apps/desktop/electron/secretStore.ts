@@ -6,33 +6,37 @@ import fs from 'node:fs';
 import { replaceFile } from '@life-manager/db/src/electronDriver';
 import type { SecretStore } from '@life-manager/db/src/secrets';
 
-export function createSecretStore(filePath: string): SecretStore {
+export async function openSecretStore(filePath: string): Promise<SecretStore> {
   let stored: Record<string, string> = {};
   try {
     stored = JSON.parse(fs.readFileSync(filePath, 'utf8')) ?? {};
   } catch {
     // Not made yet, or unreadable: the keys have to be entered again.
   }
-  const read = (key: string): string | null => {
-    const value = stored[key];
-    if (typeof value !== 'string') return null;
-    if (value.startsWith('plain:')) return value.slice(6);
+  const values = new Map<string, string>();
+  for (const [key, value] of Object.entries(stored)) {
     try {
-      return safeStorage.decryptString(Buffer.from(value, 'base64'));
+      values.set(key, value.startsWith('plain:') ? value.slice(6) : (await safeStorage.decryptStringAsync(Buffer.from(value, 'base64'))).result);
     } catch {
-      return null;
+      // From another computer or Windows account: treated as never set.
     }
+  }
+
+  let lastSave: Promise<void> = Promise.resolve();
+  const save = async (key: string, value: string) => {
+    // Windows always has encryption. If some system doesn't, still not in the database.
+    const encrypted = value !== '' && (await safeStorage.isAsyncEncryptionAvailable());
+    stored = { ...stored, [key]: encrypted ? (await safeStorage.encryptStringAsync(value)).toString('base64') : `plain:${value}` };
+    fs.writeFileSync(`${filePath}.saving`, JSON.stringify(stored), { mode: 0o600, flush: true });
+    replaceFile(`${filePath}.saving`, filePath);
   };
   return {
-    get: read,
+    get: (key) => values.get(key) ?? null,
     set(key, value) {
-      if (read(key) === value) return;
-      // Windows always has encryption. If some system doesn't, still not in the database.
-      const next = value && safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(value).toString('base64') : `plain:${value}`;
-      const all = { ...stored, [key]: next };
-      fs.writeFileSync(`${filePath}.saving`, JSON.stringify(all), { mode: 0o600, flush: true });
-      replaceFile(`${filePath}.saving`, filePath);
-      stored = all;
+      if (values.get(key) === value) return lastSave;
+      values.set(key, value);
+      lastSave = lastSave.catch(() => {}).then(() => save(key, value)); // in order: the newest value is saved last
+      return lastSave;
     },
   };
 }

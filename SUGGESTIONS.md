@@ -248,7 +248,7 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] 🏁 **I3. Password-protected backups** 🔁 `M`
 - [x] 🏁 **I4. App lock on desktop** 🖥️ `M`
 - [x] 🏁 **I5. Only open safe links** 🖥️ `S`: links, including ones from news feeds, go to Windows without checking that they are http or https
-- [x] **I6. Upgrade Electron** 🖥️ `M`: version 31 no longer gets security updates
+- [x] 🏁 **I6. Upgrade Electron** 🖥️ `M`: version 31 no longer gets security updates
 - [ ] **I7. Stronger Google sign-in and website preview windows** 🔁 `S`: add PKCE/state checks to sign-in and limit what preview pages can open
 - [x] 🏁 **I8. Privacy mode** 🔁 `S`: one click hides money and health numbers, useful when recording videos
 

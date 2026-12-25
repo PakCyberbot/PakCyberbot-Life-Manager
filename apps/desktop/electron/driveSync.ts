@@ -148,7 +148,7 @@ export function createDriveSync(store: ElectronDataStore, backups: Backups) {
   }
 
   function disconnect(): void {
-    store.setSetting('googleRefreshToken', '');
+    void store.setSetting('googleRefreshToken', '');
     store.setSetting('googleConnectedEmail', '');
     // The next account's Drive has its own history. Comparing against this one's could hide changes.
     writeDriveSyncState({ driveFileModifiedTime: undefined, lastSyncedAt: undefined });
@@ -236,7 +236,7 @@ export function createDriveSync(store: ElectronDataStore, backups: Backups) {
             });
             return;
           }
-          store.setSetting('googleRefreshToken', tokenData.refresh_token);
+          await store.setSetting('googleRefreshToken', tokenData.refresh_token);
 
           let email: string | undefined;
           try {

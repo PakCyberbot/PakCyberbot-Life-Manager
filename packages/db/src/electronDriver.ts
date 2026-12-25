@@ -107,7 +107,8 @@ export interface ElectronDataStore extends DataStore {
   /** Old copies of API keys were just moved out of the database, so Drive's copy still has them. */
   movedSecrets: boolean;
   getSetting(key: string): string | null;
-  setSetting(key: string, value: string): void;
+  /** A promise only for a secret: it's done once that is safely stored. */
+  setSetting(key: string, value: string): void | Promise<void>;
   /** Forces an immediate synchronous write to disk, without closing the store — use before copying the DB file out. */
   flush(): void;
   /** Genuinely deletes the row (unlike `remove`, which only sets deletedAt). Used where soft-delete's "keep it around
@@ -394,8 +395,8 @@ export async function createElectronDataStore(dbFilePath: string, secrets: Secre
       return queryAll<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])[0]?.value ?? null;
     },
 
-    setSetting(key: string, value: string): void {
-      if (SECRET_SETTING_KEYS.has(key)) return void secrets.set(key, value);
+    setSetting(key: string, value: string): void | Promise<void> {
+      if (SECRET_SETTING_KEYS.has(key)) return secrets.set(key, value);
       db.run(
         'INSERT INTO settings (key, value, updatedAt) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt',
         [key, value, new Date().toISOString()]

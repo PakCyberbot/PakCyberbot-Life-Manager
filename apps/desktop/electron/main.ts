@@ -10,7 +10,7 @@ import type { DeviceSettings, OpenRequest } from '@life-manager/core/src/api';
 import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-manager/core/src/sync/syncEngine';
 import { createDriveSync, writeDriveSyncState } from './driveSync';
 import { createBackups, type Backups } from './backups';
-import { createSecretStore } from './secretStore';
+import { openSecretStore } from './secretStore';
 import type { SecretStore } from '@life-manager/db/src/secrets';
 import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core/src/backupFile';
 import { createDeviceSettings } from './deviceSettings';
@@ -53,6 +53,23 @@ let syncEngine: SyncEngine | undefined;
 /** Background work (sync, AI status) can finish after the window is gone, where sending would throw. */
 function sendToWindow(channel: string, ...args: unknown[]) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+}
+
+/** Open and Save windows start in the folder used last; Electron would start in Downloads each time. */
+let lastFolder: string | undefined;
+async function askOpen(options: Electron.OpenDialogOptions) {
+  const win = BrowserWindow.getFocusedWindow();
+  const start = { defaultPath: lastFolder, ...options };
+  const result = win ? await dialog.showOpenDialog(win, start) : await dialog.showOpenDialog(start);
+  if (result.filePaths[0]) lastFolder = path.dirname(result.filePaths[0]);
+  return result;
+}
+async function askSave(options: Electron.SaveDialogOptions & { defaultPath: string }) {
+  const win = BrowserWindow.getFocusedWindow();
+  const start = { ...options, defaultPath: path.join(lastFolder ?? app.getPath('documents'), options.defaultPath) };
+  const result = win ? await dialog.showSaveDialog(win, start) : await dialog.showSaveDialog(start);
+  if (result.filePath) lastFolder = path.dirname(result.filePath);
+  return result;
 }
 
 /** Restarts without the usual save-on-quit: used after the database file was replaced, when what's
@@ -213,9 +230,8 @@ async function createWindow(hidden = false) {
     // Dev-mode only: surface renderer console output (including uncaught
     // React/module errors) in this process's stdout, since it otherwise
     // only goes to DevTools where nothing outside the app can see it.
-    win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
-      const levelLabel = ['LOG', 'WARN', 'ERROR'][level] ?? 'LOG';
-      console.log(`[renderer:${levelLabel}] ${message} (${sourceId}:${line})`);
+    win.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+      console.log(`[renderer:${level}] ${message} (${sourceId}:${lineNumber})`);
     });
   }
 
@@ -232,17 +248,21 @@ async function createWindow(hidden = false) {
 // Rather than shelling out to Edge/Adobe/Foxit — none of which expose any way
 // to ask "what page is the user looking at" from outside the process — this
 // opens the PDF in a plain Electron BrowserWindow with Chromium's own built-in
-// PDF viewer (webPreferences.plugins: true). That viewer updates the window's
-// URL fragment (#page=N) as the user scrolls, which we *can* observe from the
-// main process via did-navigate-in-page, since it's our own window. On close,
-// whatever page it last reported is written back as the book's bookmark —
-// genuinely automatic, no manual "what page were you on" step required.
+// PDF viewer (webPreferences.plugins: true). The page being read is asked from
+// that viewer every second (its address does not follow scrolling), and on close
+// the last one becomes the book's bookmark.
 
 const openReaderWindows = new Map<number, { bookId: string; currentPage: number }>();
 
-function parsePageFromUrl(url: string): number | null {
-  const match = url.match(/[#?&]page=(\d+)/);
-  return match ? Number(match[1]) : null;
+/** The page showing in Chromium's PDF viewer, or null while it loads. */
+async function pageInViewer(contents: Electron.WebContents): Promise<number | null> {
+  try {
+    const viewer = contents.mainFrame.framesInSubtree.find((f) => f.url.startsWith('chrome-extension://'));
+    const page: unknown = await viewer?.executeJavaScript(`document.querySelector('pdf-viewer').viewport.getMostVisiblePage() + 1`);
+    return typeof page === 'number' && page > 0 ? page : null;
+  } catch {
+    return null;
+  }
 }
 
 function openBookInAppWindow(input: { id: string; filePath: string; page: number }) {
@@ -263,20 +283,26 @@ function openBookInAppWindow(input: { id: string; filePath: string; page: number
     },
   });
 
-  openReaderWindows.set(viewer.id, { bookId: id, currentPage: Math.max(1, page) });
+  const windowId = viewer.id; // still readable once the window is gone
+  openReaderWindows.set(windowId, { bookId: id, currentPage: Math.max(1, page) });
 
   const fileUrl = `${pathToFileURL(filePath).href}#page=${Math.max(1, page)}`;
   viewer.loadURL(fileUrl);
 
-  viewer.webContents.on('did-navigate-in-page', (_e, url) => {
-    const entry = openReaderWindows.get(viewer.id);
-    const parsed = parsePageFromUrl(url);
-    if (entry && parsed) entry.currentPage = parsed;
-  });
+  // Until the viewer has gone to the saved page it reports page 1, which must not replace the bookmark.
+  let arrived = false;
+  const asking = setInterval(async () => {
+    const now = await pageInViewer(viewer.webContents);
+    const entry = openReaderWindows.get(windowId);
+    if (!entry || !now) return;
+    if (now === entry.currentPage) arrived = true;
+    if (arrived || now > 1) entry.currentPage = now;
+  }, 1000);
 
   viewer.on('closed', () => {
-    const entry = openReaderWindows.get(viewer.id);
-    openReaderWindows.delete(viewer.id);
+    clearInterval(asking);
+    const entry = openReaderWindows.get(windowId);
+    openReaderWindows.delete(windowId);
     if (!entry || !store) return;
     const updatedAt = new Date().toISOString();
     store.update('books', entry.bookId, { bookmarkPage: entry.currentPage, updatedAt });
@@ -596,7 +622,7 @@ app.whenReady().then(async () => {
   if (!isOnlyInstance) return;
   const dbPath = path.join(app.getPath('userData'), 'life-manager.sqlite');
   const backups = createBackups(dbPath);
-  const opened = await openStore(dbPath, backups, createSecretStore(path.join(app.getPath('userData'), 'secrets.json')));
+  const opened = await openStore(dbPath, backups, await openSecretStore(path.join(app.getPath('userData'), 'secrets.json')));
   store = opened.store;
   if (store.movedSecrets) writeDriveSyncState({ dirty: true }); // replace Drive's copy, which still has them
 
@@ -727,8 +753,8 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('settings:get', (_e, key: string) => store!.getSetting(key));
-  ipcMain.handle('settings:set', (_e, key: string, value: string) => {
-    store!.setSetting(key, value);
+  ipcMain.handle('settings:set', async (_e, key: string, value: string) => {
+    await store!.setSetting(key, value);
     engine.markChanged();
     if (key === 'autoSyncEnabled') void engine.refresh();
   });
@@ -761,9 +787,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('system:saveFile', async (_e, file: { name: string; base64: string }) => {
     const name = path.basename(file.name);
     const extension = path.extname(name).slice(1);
-    const options: Electron.SaveDialogOptions = { defaultPath: name, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] };
-    const win = BrowserWindow.getFocusedWindow();
-    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    const options = { defaultPath: name, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] };
+    const result = await askSave(options);
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
     try {
       await fs.promises.writeFile(result.filePath, Buffer.from(file.base64, 'base64'));
@@ -782,25 +807,22 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('dialog:pickPdf', async () => {
-    const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ['openFile'],
       filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
     };
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const result = await askOpen(options);
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
   });
   ipcMain.handle('dialog:pickExecutable', async () => {
-    const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ['openFile'],
       filters: process.platform === 'win32' ? [{ name: 'Executable', extensions: ['exe'] }] : [],
     };
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const result = await askOpen(options);
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
   });
   ipcMain.handle('dialog:pickFileOrFolder', async (_e, kind: 'file' | 'folder') => {
-    const win = BrowserWindow.getFocusedWindow();
     // Electron's own docs: on Windows/Linux, combining ['openFile', 'openDirectory']
     // in one dialog silently collapses to a directory-only picker — there is no
     // single native dialog offering a real choice between the two on those
@@ -808,7 +830,7 @@ app.whenReady().then(async () => {
     // property here. (macOS is the one platform where combining them works as
     // a toggle, but a single-property dialog works fine there too.)
     const options: Electron.OpenDialogOptions = { properties: [kind === 'folder' ? 'openDirectory' : 'openFile'] };
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const result = await askOpen(options);
     if (result.canceled || result.filePaths.length === 0) return null;
     const picked = result.filePaths[0];
     return { path: picked, isFolder: fs.statSync(picked).isDirectory() };
@@ -1044,12 +1066,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('drive:uploadBookFile', (_e, base64: string, filename: string) => driveSync.uploadBookFile(base64, filename));
   ipcMain.handle('drive:downloadBookFile', (_e, driveFileId: string, bookId: string) => driveSync.downloadBookFile(driveFileId, bookId));
   ipcMain.handle('db:export', async (_e, password?: string) => {
-    const win = BrowserWindow.getFocusedWindow();
-    const options: Electron.SaveDialogOptions = {
+    const options = {
       defaultPath: `life-manager-backup-${toLocalDateKey(new Date())}.${password ? LOCKED_BACKUP_EXTENSION : 'sqlite'}`,
       filters: [password ? { name: 'Locked backup', extensions: [LOCKED_BACKUP_EXTENSION] } : { name: 'SQLite database', extensions: ['sqlite'] }],
     };
-    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    const result = await askSave(options);
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
     try {
       store!.flush(); // guarantee the copy reflects the very latest state, not whatever the debounced autosave last wrote
@@ -1064,12 +1085,11 @@ app.whenReady().then(async () => {
   /** A picked file waiting for its password. */
   let lockedImport: Uint8Array | null = null;
   ipcMain.handle('db:import', async () => {
-    const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ['openFile'],
       filters: [{ name: 'Life Manager data', extensions: ['sqlite', 'db', LOCKED_BACKUP_EXTENSION] }],
     };
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const result = await askOpen(options);
     if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true };
 
     const picked = result.filePaths[0];
