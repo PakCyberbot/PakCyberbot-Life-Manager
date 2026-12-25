@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
-import { Check, ExternalLink, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, ExternalLink, Sparkles, X } from 'lucide-react';
 import clsx from 'clsx';
 import { getApi, useWebLinksStore } from '@life-manager/core';
 import { parseArticle, type ArticleBlock, type WebLink } from '@life-manager/shared';
 import { Button } from '../components/ui/Button';
 import { useBackButton } from '../components/ui/Dialog';
+import { SummaryDialog } from '../ai/SummaryDialog';
 import { useRemembered } from '../lib/useRemembered';
 
 const SIZES = ['small', 'medium', 'large', 'larger'] as const;
@@ -21,6 +22,7 @@ const BLOCK_CLASS: Record<ArticleBlock['kind'], string> = {
 /** A saved web page as clean text. Works offline. */
 export function ArticleReader({ link, onClose }: { link: WebLink; onClose: () => void }) {
   const [size, setSize] = useRemembered<(typeof SIZES)[number]>('articleSize', 'medium', [...SIZES]);
+  const [summarising, setSummarising] = useState(false);
   const { updateWebLink } = useWebLinksStore();
   const article = parseArticle(link.article);
   useBackButton(onClose);
@@ -54,6 +56,9 @@ export function ArticleReader({ link, onClose }: { link: WebLink; onClose: () =>
         <button onClick={() => step(1)} disabled={size === 'larger'} aria-label="Larger text" title="Larger text" className={clsx(tool, 'w-9 text-lg font-semibold leading-none')}>
           A
         </button>
+        <button onClick={() => setSummarising(true)} aria-label="Summarise" title="Summarise" className={tool}>
+          <Sparkles size={17} />
+        </button>
         <button onClick={() => void getApi().system.openExternal(link.url)} aria-label="Open the original page" title="Open the original page" className={tool}>
           <ExternalLink size={17} />
         </button>
@@ -85,6 +90,15 @@ export function ArticleReader({ link, onClose }: { link: WebLink; onClose: () =>
           )}
         </article>
       </div>
+      {summarising && (
+        <SummaryDialog
+          title={link.title || article.title}
+          part="the article"
+          text={article.blocks.map((b) => (b.kind === 'item' ? `- ${b.text}` : b.text)).join('\n\n')}
+          source={link.url}
+          onClose={() => setSummarising(false)}
+        />
+      )}
     </div>
   );
 }

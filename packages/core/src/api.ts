@@ -5,6 +5,7 @@
 // differently, e.g. calling into @capacitor-community/sqlite instead of IPC).
 
 import type { AiProviderId, BackupInfo, ToggleableSectionId } from '@life-manager/shared';
+import type { AiModel } from './ai/apiProviders';
 import type { SyncOutcome, SyncResolution, SyncState } from './sync/syncEngine';
 
 export interface DbApi {
@@ -329,12 +330,19 @@ export interface AiApi {
   checkStatus(): Promise<AiStatus | null>;
   /** Fires whenever the cached status changes (explicit check, or ambiently after any AI feature call). Returns an unsubscribe function. */
   onStatusChanged(callback: (status: AiStatus | null) => void): () => void;
-  /** Live list of models this machine's opencode CLI install/account can actually use right now
-   * (`opencode models`), for Settings' model picker — fetched fresh rather than hardcoded, since
-   * available models depend on the user's own opencode account and change over time. Empty array
-   * on any failure (opencode not installed, not signed in, etc.), never throws. Desktop-only —
-   * mobile has no shell access to run a CLI at all. */
-  listOpenCodeModels(): Promise<string[]>;
+  /** What can be picked for a provider right now, asked of the provider itself. */
+  listModels(provider: AiProviderId): Promise<{ models: AiModel[]; error?: string }>;
+  /** Who a question would go to, or null if no AI is set up. */
+  target(): Promise<AiTarget | null>;
+  ask(prompt: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>;
+}
+
+export interface AiTarget {
+  provider: AiProviderId;
+  /** Asked instead when the first one fails. */
+  fallback: AiProviderId | null;
+  /** Nothing leaves this computer. */
+  local: boolean;
 }
 
 export interface LifeManagerApi {

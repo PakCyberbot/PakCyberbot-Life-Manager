@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
-import { AppWindow, Bookmark, BookmarkCheck, Copy, Highlighter, List, NotebookPen, RotateCw, StickyNote, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AppWindow, Bookmark, BookmarkCheck, Copy, Highlighter, List, NotebookPen, RotateCw, Sparkles, StickyNote, X, ZoomIn, ZoomOut } from 'lucide-react';
 import clsx from 'clsx';
 import { showToast, useBooksStore, useHighlightsStore, useNotesStore } from '@life-manager/core';
 import {
@@ -19,6 +19,7 @@ import { Button } from '../components/ui/Button';
 import { Dialog, useBackButton } from '../components/ui/Dialog';
 import { Field, Textarea } from '../components/ui/FormControls';
 import { PageNumberDial } from '../components/ui/PageNumberDial';
+import { BookSummary } from './BookSummary';
 import '../lib/pdfCover'; // points pdf.js at its worker
 
 /** Pages drawn on each side of the current one. All of a long book at once would exhaust a phone. */
@@ -120,6 +121,7 @@ export function PdfReader({
   const [pinchScale, setPinchScale] = useState(1);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [editing, setEditing] = useState<Highlight | null>(null);
+  const [summarising, setSummarising] = useState(false);
 
   useEffect(() => {
     if (!highlightsLoaded) void fetchHighlights();
@@ -341,6 +343,9 @@ export function PdfReader({
             <AppWindow size={17} />
           </button>
         )}
+        <button onClick={() => setSummarising(true)} disabled={!pdf} title="Summarise a chapter" aria-label="Summarise a chapter" className={tool}>
+          <Sparkles size={17} />
+        </button>
         <button onClick={() => setPanel(panel === 'highlights' ? null : 'highlights')} disabled={!pdf} title="Highlights and notes" aria-label="Highlights and notes" className={clsx(tool, panel === 'highlights' && 'text-primary')}>
           <Highlighter size={17} />
         </button>
@@ -481,6 +486,8 @@ export function PdfReader({
       )}
 
       {editing && <HighlightDialog highlight={editing} onClose={() => setEditing(null)} />}
+
+      {summarising && pdf && <BookSummary book={book} pdf={pdf} page={currentPage} onClose={() => setSummarising(false)} />}
 
       {askOnClose && (
         <Dialog open onClose={() => setAskOnClose(false)} title={`Bookmark page ${currentPage}?`} className="max-w-xs">

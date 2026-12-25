@@ -229,16 +229,16 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 
 ## 8. AI
 
-- [x] **H1. Ask your life** 🔁 `L`: "What did I spend on food?", "What's overdue?". It shows which data it will send first
+- [x] 🏁 **H1. Ask your life** 🔁 `L`: "What did I spend on food?", "What's overdue?". It shows which data it will send first
 - [x] 🏁 **H2. Type naturally** 🔁 `M`: "dentist Tuesday 5pm" becomes an event you confirm
-- [x] **H3. Break a goal into milestones and tasks** 🖥️ `M`: you approve each one
-- [x] **H4. AI weekly review** 🖥️ `M`: patterns, wins and one suggestion
+- [x] 🏁 **H3. Break a goal into milestones and tasks** 🖥️ `M`: you approve each one
+- [x] 🏁 **H4. AI weekly review** 🖥️ `M`: patterns, wins and one suggestion
 - [ ] **H5. Plan my day** 🖥️ `M`: fits due tasks into free time slots
-- [x] **H6. Summarise a book chapter or saved article** 🖥️ `M`
+- [x] 🏁 **H6. Summarise a book chapter or saved article** 🖥️ `M`
 - [ ] **H7. Edit your framework inside the app** 🖥️ `M`
   `framework.md` is still mostly placeholders, although AI verdicts use it. The installed app reads its own bundled copy, so editing the project file doesn't change it until a rebuild.
-- [x] **H8. Choose the AI model per provider** 🖥️ `S`: only opencode has a model picker; the others are fixed in code
-- [x] **H9. Local AI with Ollama** 🖥️ `M`: private, free and offline
+- [x] 🏁 **H8. Choose the AI model per provider** 🖥️ `S`: only opencode has a model picker; the others are fixed in code
+- [x] 🏁 **H9. Local AI with Ollama** 🖥️ `M`: private, free and offline
 
 ## 9. Security and privacy
 

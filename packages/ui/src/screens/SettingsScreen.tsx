@@ -1,9 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
   Briefcase,
-  CheckCircle2,
   Clapperboard,
   ExternalLink,
   FolderOpen,
@@ -12,16 +10,13 @@ import {
   Newspaper,
   Plus,
   Quote as QuoteIcon,
-  RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react';
 import {
   getApi,
   showToast,
-  useAiStatusStore,
   useJobsStore,
   useNewsStore,
   useQuotesStore,
@@ -29,7 +24,7 @@ import {
   type ClockStyle,
   type ClockTimeFormat,
 } from '@life-manager/core';
-import { TOGGLEABLE_SECTIONS, type AiProviderId, type JobSearch } from '@life-manager/shared';
+import { TOGGLEABLE_SECTIONS, type JobSearch } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { ThemePicker } from '../theme/ThemePicker';
 import { useRemembered } from '../lib/useRemembered';
@@ -41,6 +36,7 @@ import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { DriveSyncCard } from '../components/settings/DriveSyncCard';
 import { SampleDataCard } from '../components/settings/SampleDataCard';
 import { RemindersCard } from '../components/settings/RemindersCard';
+import { AiProvidersCard } from '../components/settings/AiProvidersCard';
 import { BackupCard } from '../components/settings/BackupCard';
 import { TrashCard } from '../components/settings/TrashCard';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
@@ -432,244 +428,6 @@ function QuotesCard() {
             </Button>
           </div>
         </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AI providers
-// ---------------------------------------------------------------------------
-
-const PROVIDERS: { id: AiProviderId; label: string; keyLabel?: string; keyPlaceholder?: string; consoleUrl?: string; cli?: boolean }[] = [
-  { id: 'gemini', label: 'Google Gemini', keyLabel: 'Gemini API key', keyPlaceholder: 'AIza…', consoleUrl: 'https://aistudio.google.com/apikey' },
-  { id: 'openai', label: 'OpenAI', keyLabel: 'OpenAI API key', keyPlaceholder: 'sk-…', consoleUrl: 'https://platform.openai.com/api-keys' },
-  { id: 'anthropic', label: 'Anthropic (Claude)', keyLabel: 'Anthropic API key', keyPlaceholder: 'sk-ant-…', consoleUrl: 'https://console.anthropic.com/settings/keys' },
-  { id: 'claude-cli', label: 'Claude Code CLI (local)', cli: true },
-  { id: 'codex-cli', label: 'Codex CLI (local)', cli: true },
-  { id: 'opencode-cli', label: 'opencode CLI (local)', cli: true },
-];
-
-const AI_USAGE_LOCATIONS = [
-  'News & Updates — ranking and summarizing real articles',
-  'Entertainment — "worth it" verdicts',
-  'Earning Ways — idea suggestions and on-demand guides',
-  'Jobs — ranking and commenting on real listings',
-  'Food & Nutrition — benefits/calories/considerations',
-  'Blogs digest on the Dashboard — summarizing your saved blogs',
-];
-
-function AiProvidersCard() {
-  const [activeProvider, setActiveProvider] = useState<AiProviderId>('gemini');
-  const [fallbackProvider, setFallbackProviderState] = useState<AiProviderId | 'none'>('none');
-  const [keys, setKeys] = useState<Record<string, string>>({ gemini: '', openai: '', anthropic: '' });
-  const [opencodeModel, setOpencodeModelState] = useState('');
-  const [opencodeModels, setOpencodeModels] = useState<string[]>([]);
-  const [loadingModels, setLoadingModels] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const { status: aiStatus, checking, load: loadAiStatus, checkNow, subscribe: subscribeAiStatus } = useAiStatusStore();
-
-  useEffect(() => {
-    Promise.all([
-      getApi().settings.get('aiProvider'),
-      getApi().settings.get('aiFallbackProvider'),
-      getApi().settings.get('geminiApiKey'),
-      getApi().settings.get('openaiApiKey'),
-      getApi().settings.get('anthropicApiKey'),
-      getApi().settings.get('aiOpencodeModel'),
-    ]).then(([provider, fallback, gemini, openai, anthropic, opencodeModelSetting]) => {
-      setActiveProvider((provider as AiProviderId) || 'gemini');
-      setFallbackProviderState((fallback as AiProviderId) || 'none');
-      setKeys({ gemini: gemini ?? '', openai: openai ?? '', anthropic: anthropic ?? '' });
-      setOpencodeModelState(opencodeModelSetting ?? '');
-      setLoaded(true);
-    });
-    loadAiStatus();
-    subscribeAiStatus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // opencode is the only CLI provider with a real "list the models I can use" command to build a
-  // picker from (see providers.ts's listOpenCodeModels) — fetched live, on demand, only once
-  // opencode is actually picked as the active or fallback provider, rather than on every Settings
-  // open, since it's a real CLI call (confirmed live: ~1-2s), not a cheap local lookup.
-  const needsOpencodeModels = activeProvider === 'opencode-cli' || fallbackProvider === 'opencode-cli';
-  const refreshOpencodeModels = async () => {
-    setLoadingModels(true);
-    const models = await getApi().ai.listOpenCodeModels();
-    setOpencodeModels(models);
-    setLoadingModels(false);
-  };
-  useEffect(() => {
-    if (loaded && needsOpencodeModels && opencodeModels.length === 0 && !loadingModels) refreshOpencodeModels();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, needsOpencodeModels]);
-
-  const selectProvider = async (id: AiProviderId) => {
-    setActiveProvider(id);
-    await getApi().settings.set('aiProvider', id);
-  };
-
-  const selectFallback = async (id: AiProviderId | 'none') => {
-    setFallbackProviderState(id);
-    await getApi().settings.set('aiFallbackProvider', id === 'none' ? '' : id);
-  };
-
-  const saveKey = async (id: AiProviderId, value: string) => {
-    setKeys((k) => ({ ...k, [id]: value }));
-    await getApi().settings.set(`${id}ApiKey`, value.trim());
-  };
-
-  const selectOpencodeModel = async (model: string) => {
-    setOpencodeModelState(model);
-    await getApi().settings.set('aiOpencodeModel', model);
-  };
-
-  if (!loaded) return null;
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>AI provider</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="flex items-start gap-2 text-sm text-muted">
-          <Sparkles size={16} className="mt-0.5 shrink-0" />
-          The API providers each work via their own API key — the only officially supported way for
-          a third-party app to use any of them (a ChatGPT Plus or Claude Pro/Max subscription can't
-          be used here). The three local CLI options instead shell out to that CLI tool already
-          installed and signed in on this machine — no key stored for those. Keys are encrypted at
-          rest.
-        </p>
-
-        <div className="rounded-lg bg-background p-3 text-xs text-muted">
-          <p className="mb-1.5 font-medium text-foreground">Where AI is used in this app</p>
-          <ul className="list-inside list-disc space-y-0.5">
-            {AI_USAGE_LOCATIONS.map((loc) => (
-              <li key={loc}>{loc}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div
-          className={clsx(
-            'flex items-center justify-between gap-3 rounded-lg px-3 py-2.5',
-            aiStatus?.ok ? 'bg-emerald-500/10' : aiStatus && !aiStatus.ok ? 'bg-red-500/10' : 'bg-background'
-          )}
-        >
-          <div className="flex min-w-0 items-start gap-2 text-xs">
-            {aiStatus?.ok ? (
-              <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-500" />
-            ) : aiStatus && !aiStatus.ok ? (
-              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-red-500" />
-            ) : (
-              <Sparkles size={15} className="mt-0.5 shrink-0 text-muted" />
-            )}
-            <div className="min-w-0">
-              {aiStatus ? (
-                <>
-                  <p className={aiStatus.ok ? 'font-medium text-emerald-500' : 'font-medium text-red-500'}>
-                    {PROVIDERS.find((p) => p.id === aiStatus.provider)?.label ?? aiStatus.provider}
-                    {aiStatus.ok ? ' is working' : aiStatus.rateLimited ? ' — usage limit reached' : ' — unavailable'}
-                  </p>
-                  {!aiStatus.ok && aiStatus.error && <p className="mt-0.5 text-muted">{aiStatus.error}</p>}
-                  <p className="mt-0.5 text-muted">Checked {new Date(aiStatus.checkedAt).toLocaleTimeString()}</p>
-                </>
-              ) : (
-                <p className="text-muted">Not checked yet — no provider exposes a real "remaining credits" number, so this checks whether it responds right now.</p>
-              )}
-            </div>
-          </div>
-          <Button variant="outline" size="sm" onClick={checkNow} disabled={checking} className="shrink-0">
-            <RefreshCw size={12} className={checking ? 'animate-spin' : undefined} /> {checking ? 'Checking…' : 'Check now'}
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Active provider">
-            <Select value={activeProvider} onChange={(e) => selectProvider(e.target.value as AiProviderId)}>
-              {PROVIDERS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Fallback provider (optional)">
-            <Select value={fallbackProvider} onChange={(e) => selectFallback(e.target.value as AiProviderId | 'none')}>
-              <option value="none">None</option>
-              {PROVIDERS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
-        <p className="text-xs text-muted">
-          If the active provider fails (bad key, usage limit reached), News & Updates and the
-          Blogs digest automatically retry once with the fallback provider before giving up.
-        </p>
-
-        <div className="space-y-3">
-          {PROVIDERS.filter((p) => !p.cli).map((p) => (
-            <div key={p.id} className="space-y-1.5 rounded-lg bg-background p-3">
-              <div className="flex items-center justify-between">
-                <Field label={p.keyLabel!} className="flex-1">
-                  <Input
-                    type="password"
-                    value={keys[p.id]}
-                    onChange={(e) => saveKey(p.id, e.target.value)}
-                    placeholder={p.keyPlaceholder}
-                  />
-                </Field>
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => getApi().system.openExternal(p.consoleUrl!)}>
-                <ExternalLink size={12} /> Get a {p.label} key
-              </Button>
-            </div>
-          ))}
-          {PROVIDERS.filter((p) => p.cli).map((p) => (
-            <div key={p.id} className="rounded-lg bg-background p-3 text-xs text-muted">
-              <span className="font-medium text-foreground">{p.label}</span> — uses the{' '}
-              <code className="rounded bg-surface px-1 py-0.5">{p.id.replace('-cli', '')}</code> command already
-              installed and signed in on this machine. No key needed here; sign in via that CLI's own{' '}
-              <code className="rounded bg-surface px-1 py-0.5">login</code> command outside this app.
-            </div>
-          ))}
-        </div>
-
-        {needsOpencodeModels && (
-          <div className="space-y-2 rounded-lg bg-background p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-foreground">opencode model</p>
-              <Button variant="ghost" size="sm" onClick={refreshOpencodeModels} disabled={loadingModels}>
-                <RefreshCw size={12} className={loadingModels ? 'animate-spin' : undefined} /> {loadingModels ? 'Fetching…' : 'Refresh list'}
-              </Button>
-            </div>
-            <p className="text-xs text-muted">
-              Fetched live from <code className="rounded bg-surface px-1 py-0.5">opencode models</code> — the real
-              list this machine's opencode account can actually use right now, not a hardcoded guess.
-            </p>
-            {loadingModels && opencodeModels.length === 0 ? (
-              <p className="text-xs text-muted">Fetching the model list…</p>
-            ) : opencodeModels.length === 0 ? (
-              <p className="text-xs text-muted">
-                Could not fetch a model list — make sure <code className="rounded bg-surface px-1 py-0.5">opencode</code> is
-                installed and signed in, then Refresh.
-              </p>
-            ) : (
-              <Select value={opencodeModel} onChange={(e) => selectOpencodeModel(e.target.value)}>
-                <option value="">Default (let opencode choose)</option>
-                {opencodeModels.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </div>
-        )}
       </CardContent>
     </Card>
   );

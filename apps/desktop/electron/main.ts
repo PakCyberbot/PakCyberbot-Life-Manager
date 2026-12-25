@@ -17,7 +17,8 @@ import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
 import { fetchJobsForSearch } from './ai/jobs';
 import { generateFoodInfo } from './ai/food';
-import { describeLastAiError, getLastAiError, isCliProvider, listOpenCodeModels, type AiProviderId } from './ai/providers';
+import { callAIWithFallback, describeLastAiError, getLastAiError, isCliProvider, listModels, type AiProviderId } from './ai/providers';
+import { modelSettingKey, OLLAMA_URL } from '@life-manager/core/src/ai/apiProviders';
 import { checkAiHealth, type AiHealthResult } from './ai/health';
 
 // Without this, Electron derives the app name from package.json's "main"
@@ -115,39 +116,37 @@ function setAiStatus(provider: AiProviderId, result: AiHealthResult) {
   broadcastAiStatus();
 }
 
-/** Reads the configured primary (+ optional fallback) AI provider/key pair from settings, shared
- * by every AI feature handler below instead of each repeating the same `getSetting` calls. A CLI
- * provider (claude-cli/codex-cli/opencode-cli) needs no API key to count as "configured" — it
- * authenticates via that CLI's own local sign-in, never a key this app holds — so the usual
- * `if (!apiKey) return null` guard the three API providers need would otherwise wrongly treat a
- * properly-set-up CLI provider as unconfigured. Returns null only when nothing usable is set up at
- * all (an API provider with no key, and no CLI provider selected).
- *
- * Also attaches `model` (from the `aiOpencodeModel` setting) whenever the provider in question is
- * `opencode-cli` — the only CLI provider with a real "list the models I can use" command to build
- * a Settings picker from (see `listOpenCodeModels` in providers.ts); `claude-cli`/`codex-cli` have
- * no such command, so `model` stays undefined for them and they just use their own CLI default. */
-function resolveAiConfig(): {
+interface AiChoice {
   provider: AiProviderId;
   apiKey: string;
   model?: string;
-  fallback: { provider: AiProviderId; apiKey: string; model?: string } | null;
-} | null {
-  const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-  const apiKey = store!.getSetting(`${provider}ApiKey`) ?? '';
-  if (!isCliProvider(provider) && !apiKey) return null;
-  const model = provider === 'opencode-cli' ? store!.getSetting('aiOpencodeModel') || undefined : undefined;
+}
 
-  const fallbackProvider = (store!.getSetting('aiFallbackProvider') as AiProviderId | '' | null) || null;
-  let fallback: { provider: AiProviderId; apiKey: string; model?: string } | null = null;
-  if (fallbackProvider && fallbackProvider !== provider) {
-    const fallbackApiKey = store!.getSetting(`${fallbackProvider}ApiKey`) ?? '';
-    if (isCliProvider(fallbackProvider) || fallbackApiKey) {
-      const fallbackModel = fallbackProvider === 'opencode-cli' ? store!.getSetting('aiOpencodeModel') || undefined : undefined;
-      fallback = { provider: fallbackProvider, apiKey: fallbackApiKey, model: fallbackModel };
-    }
+/** A provider with what it needs to be used, or null if it isn't set up. A CLI signs in by itself,
+ * and Ollama needs only an address. */
+function aiChoice(provider: AiProviderId): AiChoice | null {
+  const apiKey = isCliProvider(provider) ? '' : provider === 'ollama' ? store!.getSetting('ollamaUrl') || OLLAMA_URL : (store!.getSetting(`${provider}ApiKey`) ?? '');
+  if (!isCliProvider(provider) && !apiKey) return null;
+  return { provider, apiKey, model: store!.getSetting(modelSettingKey(provider)) || undefined };
+}
+
+const activeProvider = () => (store!.getSetting('aiProvider') as AiProviderId | null) || 'gemini';
+
+/** The provider every AI feature uses, and the one to try when it fails. */
+function resolveAiConfig(): (AiChoice & { fallback: AiChoice | null }) | null {
+  const first = aiChoice(activeProvider());
+  if (!first) return null;
+  const second = store!.getSetting('aiFallbackProvider') as AiProviderId | '' | null;
+  return { ...first, fallback: second && second !== first.provider ? aiChoice(second) : null };
+}
+
+/** Whether an address is this computer itself. */
+function isThisComputer(address: string): boolean {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(address).hostname);
+  } catch {
+    return false;
   }
-  return { provider, apiKey, model, fallback };
 }
 
 /** Call right after any real AI feature request completes, to passively keep the status fresh without a separate check call. */
@@ -1000,21 +999,28 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('ai:getStatus', () => lastAiStatus);
   ipcMain.handle('ai:checkStatus', async () => {
-    const provider = (store!.getSetting('aiProvider') as AiProviderId | null) ?? 'gemini';
-    const apiKey = store!.getSetting(`${provider}ApiKey`) ?? '';
-    if (!isCliProvider(provider) && !apiKey) {
-      setAiStatus(provider, { ok: false, rateLimited: false, error: 'No API key configured for this provider.' });
-      return lastAiStatus;
-    }
-    const model = provider === 'opencode-cli' ? store!.getSetting('aiOpencodeModel') || undefined : undefined;
-    const result = await checkAiHealth(provider, apiKey, model);
-    setAiStatus(provider, result);
+    const provider = activeProvider();
+    const choice = aiChoice(provider);
+    setAiStatus(provider, choice ? await checkAiHealth(provider, choice.apiKey, choice.model) : { ok: false, rateLimited: false, error: 'No API key yet for this provider.' });
     return lastAiStatus;
   });
-  // Live list of models this machine's opencode install/account can actually use right now, for
-  // Settings' model picker — see providers.ts's listOpenCodeModels for why this is fetched rather
-  // than hardcoded.
-  ipcMain.handle('ai:listOpenCodeModels', () => listOpenCodeModels());
+  ipcMain.handle('ai:listModels', (_e, provider: AiProviderId) => {
+    const choice = aiChoice(provider);
+    return choice ? listModels(provider, choice.apiKey) : { models: [], error: 'Add the API key first.' };
+  });
+  ipcMain.handle('ai:target', () => {
+    const ai = resolveAiConfig();
+    if (!ai) return null;
+    const local = (c: AiChoice | null) => !c || (c.provider === 'ollama' && isThisComputer(c.apiKey));
+    return { provider: ai.provider, fallback: ai.fallback?.provider ?? null, local: local(ai) && local(ai.fallback) };
+  });
+  ipcMain.handle('ai:ask', async (_e, prompt: string) => {
+    const ai = resolveAiConfig();
+    if (!ai) return { ok: false, error: 'No AI provider configured. Set one up in Settings.' };
+    const text = await callAIWithFallback(ai.provider, ai.apiKey, ai.fallback?.provider ?? null, ai.fallback?.apiKey ?? '', prompt, ai.model, ai.fallback?.model);
+    syncAiStatusFromLastCall(ai.provider);
+    return text ? { ok: true, text } : { ok: false, error: describeLastAiError() ?? 'The AI did not give a usable answer.' };
+  });
 
   ipcMain.handle('drive:status', () => driveSync.status());
   ipcMain.handle('drive:connect', async () => {

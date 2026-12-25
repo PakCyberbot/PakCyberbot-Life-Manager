@@ -59,3 +59,4 @@ export { DatedFilter, datedDetail, DatedLabel, openDatedItem, useDatedItems } fr
 export { PdfReader } from './library/PdfReader';
 export { ArticleReader } from './library/ArticleReader';
 export { BookProgress, NothingFound, PickDialog, ReadingStrip, TagList, TagsField, useLibraryView, useReadingPace } from './library/LibraryBits';
+export { AskHost } from './ai/AskDialog';

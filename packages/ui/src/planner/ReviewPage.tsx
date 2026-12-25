@@ -25,7 +25,9 @@ import {
   type Task,
   type ToggleableSectionId,
   type TopItem,
+  weekPrompt,
 } from '@life-manager/shared';
+import { AiRequest } from '../ai/AiRequest';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { DueText } from '../components/ui/DueText';
@@ -288,12 +290,48 @@ function WeekReview({ monday, isCurrent, onNavigate }: { monday: string; isCurre
   const inWeek = (key: string) => key >= monday && key <= sunday;
 
   const finished = tasks.filter((t) => t.status === 'done' && t.completedAt && inWeek(toLocalDateKey(new Date(t.completedAt))));
-  const spent = entries.filter((e) => e.type === 'expense' && inWeek(toLocalDateKey(parseLocalDate(e.date)))).reduce((sum, e) => sum + e.amount, 0);
+  const spentFrom = (from: string) =>
+    entries
+      .filter((e) => e.type === 'expense')
+      .filter((e) => {
+        const key = toLocalDateKey(parseLocalDate(e.date));
+        return key >= from && key <= addDaysKey(from, 6);
+      })
+      .reduce((sum, e) => sum + e.amount, 0);
+  const spent = spentFrom(monday);
   const habitDays = useMemo(
     () => habits.reduce((sum, h) => sum + [...doneDates(doneByRef, h.id)].filter((d) => d >= monday && d <= addDaysKey(monday, 6)).length, 0),
     [habits, doneByRef, monday]
   );
   const wins = finished.filter((t) => t.linkedGoalId);
+  const today = toLocalDateKey(new Date());
+  const lastDay = sunday < today ? sunday : today;
+  const facts = weekPrompt({
+    from: monday,
+    to: lastDay,
+    finished: finished.map((t) => t.title),
+    overdue: tasks.filter((t) => t.status !== 'done' && t.dueDate && toLocalDateKey(parseLocalDate(t.dueDate)) < lastDay).map((t) => t.title),
+    goals: goals
+      .filter((g) => g.status === 'active')
+      .map((g) => ({
+        title: g.title,
+        progressPct: g.progressPct,
+        doneThisWeek: wins.filter((t) => t.linkedGoalId === g.id).length,
+        open: tasks.filter((t) => t.linkedGoalId === g.id && t.status !== 'done').length,
+      })),
+    habits: habits
+      .filter((h) => !h.archived)
+      .map((h) => ({
+        title: h.title,
+        done: [...doneDates(doneByRef, h.id)].filter(inWeek).length,
+        planned: h.timesPerWeek || h.daysOfWeek.split(',').filter(Boolean).length,
+      })),
+    spent: formatCurrency(spent, currency),
+    spentBefore: formatCurrency(spentFrom(addDaysKey(monday, -7)), currency),
+    wentWell: review?.wentWell ?? '',
+    improve: review?.improve ?? '',
+    notes: review?.notes ?? '',
+  });
 
   return (
     <div className="space-y-4">
@@ -372,6 +410,30 @@ function WeekReview({ monday, isCurrent, onNavigate }: { monday: string; isCurre
           </Section>
         </>
       )}
+      <Section title={isCurrent ? '5. A second opinion' : 'A second opinion'} hint="The AI looks for patterns, wins and one thing to try. Fill in the rest first for a better answer.">
+        {review?.aiSummary && <WeekAnswer text={review.aiSummary} />}
+        <AiRequest prompt={facts} label={review?.aiSummary ? 'Ask again' : 'Review my week'} onAnswer={(text) => save({ aiSummary: text.trim() })} />
+      </Section>
+    </div>
+  );
+}
+
+function WeekAnswer({ text }: { text: string }) {
+  return (
+    <div className="private mb-4 select-text space-y-1 rounded-xl bg-background p-4 text-sm leading-relaxed">
+      {text
+        .split('\n')
+        .map((l) => l.replace(/^#+\s*|\*\*/g, '').trim())
+        .filter(Boolean)
+        .map((l, i) =>
+          /^(patterns|wins|one suggestion):?$/i.test(l) ? (
+            <h4 key={i} className="pt-2 text-sm font-semibold first:pt-0">
+              {l.replace(/:$/, '')}
+            </h4>
+          ) : (
+            <p key={i}>{l.replace(/^[-*]\s+/, '• ')}</p>
+          )
+        )}
     </div>
   );
 }

@@ -10,6 +10,10 @@ interface QuickAddState {
   onSaved: (() => void) | null;
   openQuickAdd: (initial?: { text?: string; kind?: QuickKind; onSaved?: () => void }) => void;
   close: () => void;
+  /** The question in "Ask your life", or null while it's closed. */
+  asking: string | null;
+  openAsk: (question?: string) => void;
+  closeAsk: () => void;
 }
 
 /** The one "+" form, openable from anywhere: a button, a shortcut, search, a widget. */
@@ -20,4 +24,7 @@ export const useQuickAddStore = create<QuickAddState>((set) => ({
   onSaved: null,
   openQuickAdd: (initial) => set({ open: true, text: initial?.text ?? '', kind: initial?.kind ?? null, onSaved: initial?.onSaved ?? null }),
   close: () => set({ open: false }),
+  asking: null,
+  openAsk: (question = '') => set({ asking: question }),
+  closeAsk: () => set({ asking: null }),
 }));

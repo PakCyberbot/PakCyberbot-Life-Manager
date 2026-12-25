@@ -300,11 +300,17 @@ Sits right below Calendar in the sidebar, and is deliberately a different concep
 
 Chromium's native `<input type="date">`/`time`/`datetime-local"` only opens its calendar/clock popup when you hit its small indicator icon exactly — otherwise it just looks like a plain text field you have to type into, which is what prompted this fix. The shared `Input` component (`packages/ui/src/components/ui/FormControls.tsx`) now calls the input's own `showPicker()` on click anywhere in the field for those types, same effect as clicking the icon precisely. Paired with a `color-scheme: light`/`dark` CSS rule (toggled alongside the `.dark` class ThemeProvider already sets) so the native popup and its icon actually render in a color scheme that's visible against a dark-mode field, rather than the icon defaulting to a barely-visible dark-on-dark render. Applies everywhere in the app that uses `Input` with one of those types — no per-screen changes needed.
 
-### AI providers — API key only, by design
+### AI providers
 
-Settings has an "AI provider" section supporting **Gemini, OpenAI, and Anthropic (Claude)**, each via its own API key (`apps/desktop/electron/ai/providers.ts`), switchable instantly. This is deliberately **not** "log in with your ChatGPT Plus / Claude Pro subscription" — that isn't a real integration path for a third-party app: OpenAI bills API usage completely separately from ChatGPT Plus by design, and Claude's subscription access is scoped to Anthropic's own apps (Claude.ai, Claude Code — which built this feature). The only way to fake subscription-login access would be scraping the web app's session, which violates both platforms' Terms of Service and risks the account — not implemented, and won't be.
+Gemini, OpenAI and Anthropic with the user's own API key, Ollama on their own computer, or a command-line tool they are signed in to (Claude Code, Codex, opencode). Each has a model picker filled from the provider's live list, and a second provider can take over when the first fails. Subscription logins (ChatGPT Plus, Claude Pro) are not offered to other apps by those companies, so they are not an option here.
 
-Model names are pinned as constants and **will** go stale — this was discovered firsthand mid-build when a live test against `gemini-2.5-flash` came back `404` with the API itself recommending `gemini-3.6-flash` as the replacement. If a provider starts failing, check the model constant first.
+**AI help on request**: Ask your life, breaking a goal down, a second opinion on the week, and summaries of chapters and articles. All show the exact text and its receiver before sending. Notes on how: CLAUDE.md, "Multi-provider AI".
+
+### Later additions, in short
+
+- **Calendar**: week and day views with drag to move, repeats, multi-day events, several reminders, `.ics` import and export. Time Table routines can switch themselves on between two dates.
+- **Library**: search, tags, reading progress and streaks, PDF highlights, articles saved for offline reading, and "Pick for me".
+- **Goals and Mind Maps**: a goals timeline; mind map templates, tidy up, PNG and PDF export, and turning an idea into a goal or task.
 
 ### AI provider status — "is it working right now," not "how many credits are left"
 

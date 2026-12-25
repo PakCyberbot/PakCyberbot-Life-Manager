@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight, Search, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
-import { useSettingsStore } from '@life-manager/core';
+import { useQuickAddStore, useSettingsStore } from '@life-manager/core';
 import { arrangeSections, Card, Input, searchEntries, sectionMeta, useSearchEntries } from '@life-manager/ui';
 import { isMobileSection, type MobileScreenId } from '../navigation';
 
@@ -34,6 +34,14 @@ export function MoreScreen({ onNavigate }: { onNavigate: (s: MobileScreenId) => 
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search everything" aria-label="Search everything" className="!py-2.5 !pl-9" />
       </div>
+      <Card className="overflow-hidden">
+        <button onClick={() => useQuickAddStore.getState().openAsk(query.trim())} className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-background">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Sparkles size={17} />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{query.trim() ? `Ask “${query.trim()}”` : 'Ask your life'}</span>
+        </button>
+      </Card>
       {query.trim() ? (
         found.length === 0 ? (
           <p className="text-sm text-muted">Nothing matches “{query.trim()}”.</p>

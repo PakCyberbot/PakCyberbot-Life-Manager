@@ -6,7 +6,7 @@
 // importing callAI from the mobile-local provider file instead of the
 // desktop one.
 
-import { callAI, type AiProviderId } from './mobileAiProviders';
+import { askMobileAi, type MobileAi } from './mobileAiProviders';
 
 export interface RawNewsItem {
   title: string;
@@ -50,7 +50,7 @@ async function fetchGoogleNewsRss(query: string, limit = 12): Promise<RawNewsIte
   return items;
 }
 
-async function rankWithAI(provider: AiProviderId, apiKey: string, items: RawNewsItem[], framing: string): Promise<Map<number, string>> {
+async function rankWithAI(ais: MobileAi[], items: RawNewsItem[], framing: string): Promise<Map<number, string>> {
   const listText = items.map((it, i) => `${i + 1}. ${it.title} (${it.source ?? 'unknown source'})`).join('\n');
   const prompt =
     `Here are recent news headlines:\n${listText}\n\n` +
@@ -59,7 +59,7 @@ async function rankWithAI(provider: AiProviderId, apiKey: string, items: RawNews
     '[{"index": 1, "summary": "one sentence on why this matters"}], using the index numbers from the list above. ' +
     'No markdown fences, no other text.';
 
-  const rawText = await callAI(provider, apiKey, prompt);
+  const { text: rawText } = await askMobileAi(ais, prompt);
   if (!rawText) return new Map();
 
   const match = rawText.match(/\[[\s\S]*\]/);
@@ -80,18 +80,18 @@ async function rankWithAI(provider: AiProviderId, apiKey: string, items: RawNews
 export async function fetchNewsForCategory(
   query: string,
   framing: string,
-  ai: { provider: AiProviderId; apiKey: string } | null
+  ais: MobileAi[]
 ): Promise<{ items: NewsItemResult[]; error?: string }> {
   const raw = await fetchGoogleNewsRss(query);
   if (raw.length === 0) {
     return { items: [], error: 'No results found — try a different name or location.' };
   }
 
-  if (!ai) {
+  if (!ais.length) {
     return { items: raw.slice(0, 8).map((r) => ({ ...r, summary: null })) };
   }
 
-  const ranked = await rankWithAI(ai.provider, ai.apiKey, raw, framing);
+  const ranked = await rankWithAI(ais, raw, framing);
   if (ranked.size === 0) {
     return { items: raw.slice(0, 8).map((r) => ({ ...r, summary: null })) };
   }
@@ -132,10 +132,10 @@ function htmlToPlainText(html: string): string {
 export async function summarizeBlogDigest(
   url: string,
   blogName: string,
-  ai: { provider: AiProviderId; apiKey: string } | null,
+  ais: MobileAi[],
   customPrompt?: string | null
 ): Promise<{ items: NewsItemResult[] }> {
-  if (!ai) return { items: [] };
+  if (!ais.length) return { items: [] };
 
   let html: string;
   try {
@@ -163,7 +163,7 @@ export async function summarizeBlogDigest(
     'Respond with ONLY a JSON array like [{"title": "the post title", "summary": "one sentence on what it covers and why it matters", ' +
     '"category": "short topic label"}]. No markdown fences, no other text.';
 
-  const rawText = await callAI(ai.provider, ai.apiKey, prompt);
+  const { text: rawText } = await askMobileAi(ais, prompt);
   if (!rawText) return { items: [] };
 
   const match = rawText.match(/\[[\s\S]*\]/);

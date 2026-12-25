@@ -313,16 +313,21 @@ export interface WebLink extends BaseRow {
  * user-supplied feed URL fetched and AI-ranked the same way the other digest types are, just from
  * a real feed instead of a Google News search — reuses the same `url` column 'blog' already has. */
 export type NewsCategoryType = 'custom' | 'global-politics' | 'country' | 'city' | 'blog' | 'rss';
-/** Kept in sync manually with the identical type in apps/desktop/electron/ai/providers.ts — this
- * package can't import main-process-only code, so the UI's own copy has to be hand-maintained.
- * The three *-cli ids are local CLI tools (claude/codex/opencode in non-interactive prompt mode)
- * used as a *fallback* when the primary API-key provider fails — see aiFallbackProvider in
- * useSettingsStore and structure.md's AI section. */
-export type AiProviderId = 'gemini' | 'openai' | 'anthropic' | 'claude-cli' | 'codex-cli' | 'opencode-cli';
+/** The *-cli ones run a tool installed on this computer; `ollama` is a model on this computer. */
+export type AiProviderId = 'gemini' | 'openai' | 'anthropic' | 'ollama' | 'claude-cli' | 'codex-cli' | 'opencode-cli';
 export const CLI_PROVIDER_IDS: AiProviderId[] = ['claude-cli', 'codex-cli', 'opencode-cli'];
 export function isCliProviderId(id: AiProviderId): boolean {
-  return (CLI_PROVIDER_IDS as string[]).includes(id);
+  return CLI_PROVIDER_IDS.includes(id);
 }
+export const AI_PROVIDER_LABEL: Record<AiProviderId, string> = {
+  gemini: 'Google Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic (Claude)',
+  ollama: 'Ollama (this computer)',
+  'claude-cli': 'Claude Code CLI',
+  'codex-cli': 'Codex CLI',
+  'opencode-cli': 'opencode CLI',
+};
 
 export interface NewsCategory extends BaseRow {
   type: NewsCategoryType;
@@ -847,3 +852,6 @@ export * from './timegrid';
 export * from './dated';
 export * from './reminders';
 export * from './ics';
+export * from './lenientJson';
+export * from './ask';
+export * from './aiHelp';

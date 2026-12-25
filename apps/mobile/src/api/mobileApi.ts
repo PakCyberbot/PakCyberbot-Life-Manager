@@ -44,7 +44,7 @@ import { createMobileDriveSync, writeDriveSyncState } from '../drive/mobileDrive
 import { createMobileBackups, type MobileBackups } from './mobileBackups';
 import { LocalFileOpener } from '../native/localFileOpener';
 import { buildNewsQuery, fetchNewsForCategory, summarizeBlogDigest } from '../news/mobileNewsFetch';
-import type { AiProviderId } from '../news/mobileAiProviders';
+import { askMobileAi, mobileAis } from '../news/mobileAiProviders';
 
 const NOT_AVAILABLE = 'Not available on mobile in this version.';
 
@@ -517,12 +517,11 @@ function buildNews(store: MobileDataStore, markChanged: () => void): NewsApi {
         if (preview.title && category.name === category.url) patch.name = preview.title;
         await store.update('newsCategories', categoryId, patch);
 
-        const provider = ((await store.getSetting('aiProvider')) as AiProviderId | null) ?? 'gemini';
-        const apiKey = await store.getSetting(`${provider}ApiKey`);
-        if (apiKey) {
+        const ais = await mobileAis((key) => store.getSetting(key));
+        if (ais.length) {
           const blogName = typeof patch.name === 'string' ? patch.name : category.name;
           const blogDigestPrompt = await store.getSetting('blogDigestPrompt');
-          const digest = await summarizeBlogDigest(category.url, blogName, { provider, apiKey }, blogDigestPrompt);
+          const digest = await summarizeBlogDigest(category.url, blogName, ais, blogDigestPrompt);
           const existing = await store.list<NewsItem>('newsItems', { categoryId });
           await Promise.all(existing.map((item) => store.hardRemove('newsItems', item.id)));
           await Promise.all(
@@ -550,11 +549,9 @@ function buildNews(store: MobileDataStore, markChanged: () => void): NewsApi {
       const built = buildNewsQuery(category);
       if ('error' in built) return { ok: false, error: built.error };
 
-      const provider = ((await store.getSetting('aiProvider')) as AiProviderId | null) ?? 'gemini';
-      const apiKey = await store.getSetting(`${provider}ApiKey`);
-      const ai = apiKey ? { provider, apiKey } : null;
+      const ais = await mobileAis((key) => store.getSetting(key));
 
-      const result = await fetchNewsForCategory(built.query, built.framing, ai);
+      const result = await fetchNewsForCategory(built.query, built.framing, ais);
       if (result.error) return { ok: false, error: result.error };
 
       // No replaceNewsItems driver method on mobile (only list/create/hardRemove exist generically)
@@ -590,12 +587,23 @@ const earningWays: EarningWaysApi = {
 };
 const jobs: JobsApi = { fetch: async () => ({ ok: false, error: NOT_AVAILABLE }) };
 const food: FoodApi = { generateInfo: async () => ({ ok: false, error: NOT_AVAILABLE }) };
-const ai: AiApi = {
-  getStatus: async () => null,
-  checkStatus: async () => null,
-  onStatusChanged: () => () => {},
-  listOpenCodeModels: async () => [],
-};
+function buildAi(store: MobileDataStore): AiApi {
+  const ais = () => mobileAis((key) => store.getSetting(key));
+  return {
+    getStatus: async () => null,
+    checkStatus: async () => null,
+    onStatusChanged: () => () => {},
+    listModels: async () => ({ models: [], error: NOT_AVAILABLE }),
+    target: async () => {
+      const [first, second] = await ais();
+      return first ? { provider: first.provider, fallback: second?.provider ?? null, local: false } : null;
+    },
+    ask: async (prompt) => {
+      const reply = await askMobileAi(await ais(), prompt);
+      return reply.text === null ? { ok: false, error: reply.error } : { ok: true, text: reply.text };
+    },
+  };
+}
 
 export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
   const backups = createMobileBackups(store);
@@ -628,6 +636,6 @@ export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
     earningWays,
     jobs,
     food,
-    ai,
+    ai: buildAi(store),
   };
 }

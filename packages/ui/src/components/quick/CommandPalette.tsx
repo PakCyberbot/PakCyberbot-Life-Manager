@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CornerDownLeft, EyeOff, Moon, Plus, RefreshCw, Search, type LucideIcon } from 'lucide-react';
+import { CornerDownLeft, EyeOff, Moon, Plus, RefreshCw, Search, Sparkles, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useQuickAddStore, useSettingsStore, useSyncStore } from '@life-manager/core';
 import { TOGGLEABLE_SECTIONS } from '@life-manager/shared';
@@ -33,7 +33,7 @@ export function CommandPalette({ onClose, onNavigate }: { onClose: () => void; o
   }, []);
 
   const rows = useMemo<Row[]>(() => {
-    const quickAdd = useQuickAddStore.getState().openQuickAdd;
+    const { openQuickAdd: quickAdd, openAsk } = useQuickAddStore.getState();
     const screens: Row[] = (['dashboard', ...TOGGLEABLE_SECTIONS.filter((id) => enabledSections[id] !== false), 'settings'] as ScreenId[]).map((id) => ({
       key: `screen:${id}`,
       title: sectionMeta(id).label,
@@ -48,12 +48,13 @@ export function CommandPalette({ onClose, onNavigate }: { onClose: () => void; o
       action('New event', Plus, () => quickAdd({ kind: 'event' })),
       action('Record money added or spent', Plus, () => quickAdd({ kind: 'money' })),
       action('Save a link', Plus, () => quickAdd({ kind: 'link' })),
+      action('Ask your life', Sparkles, () => openAsk()),
       action(resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', Moon, () => setPreference(resolved === 'dark' ? 'light' : 'dark')),
       action(prefs.privacyMode ? 'Turn privacy mode off' : 'Turn privacy mode on', EyeOff, () => void setPref('privacyMode', !prefs.privacyMode)),
       ...(connected ? [action('Sync now', RefreshCw, () => void useSyncStore.getState().syncNow())] : []),
     ];
     const q = query.trim();
-    if (!q) return [...actions.slice(0, 4), ...screens];
+    if (!q) return [...actions.slice(0, 5), ...screens];
     const items: Row[] = entries.map((e) => ({
       ...e,
       run: () => {
@@ -63,6 +64,7 @@ export function CommandPalette({ onClose, onNavigate }: { onClose: () => void; o
     }));
     return [
       ...searchEntries([...screens, ...actions, ...items], q),
+      { ...action(`Ask “${q}”`, Sparkles, () => openAsk(q)), detail: 'Ask your life', tone: 'text-primary' },
       { ...action(`Add “${q}”`, Plus, () => quickAdd({ text: q })), detail: 'Quick add', tone: 'text-primary' },
     ];
   }, [query, entries, enabledSections, prefs.privacyMode, setPref, resolved, setPreference, connected, onNavigate]);

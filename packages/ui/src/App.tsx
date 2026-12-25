@@ -5,6 +5,7 @@ import { ThemeProvider } from './theme/ThemeProvider';
 import { AppFeedback } from './components/feedback/AppFeedback';
 import { Welcome } from './components/feedback/Welcome';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
+import { AskHost } from './ai/AskDialog';
 import { CommandPalette } from './components/quick/CommandPalette';
 import { AppShell } from './layout/AppShell';
 import { useHistory } from './layout/useHistory';
@@ -94,6 +95,7 @@ export function App() {
         </ErrorBoundary>
       </AppShell>
       {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} onNavigate={navigate} />}
+      <AskHost onNavigate={navigate} />
       <Welcome onOpenSettings={() => navigate('settings')} />
       <AppFeedback />
     </ThemeProvider>

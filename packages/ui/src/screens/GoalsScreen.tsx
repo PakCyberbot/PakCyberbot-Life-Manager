@@ -18,11 +18,13 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   Target,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { BreakDownDialog } from '../ai/BreakDownDialog';
 import {
   getApi,
   useBooksStore,
@@ -727,6 +729,7 @@ function GoalDetailDialog({
   // existed — same state below, just a different render branch, so switching between them never
   // loses anything mid-edit.
   const [mode, setMode] = useState<'view' | 'edit'>('view');
+  const [breakingDown, setBreakingDown] = useState(false);
   const [newMilestone, setNewMilestone] = useState('');
   // Also doubles as the milestone quick-add: { milestoneId: null } for goal-level "Add task",
   // { milestoneId: m.id } for a milestone's own "Add task" — both open the same full TaskDialog
@@ -784,7 +787,12 @@ function GoalDetailDialog({
   return (
     <Dialog open onClose={onClose} title={goal.title} className="max-w-xl" savesAsYouGo>
       <div className="space-y-4">
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {goal.status !== 'completed' && (
+            <Button size="sm" variant="outline" onClick={() => setBreakingDown(true)}>
+              <Sparkles size={13} /> Break it down
+            </Button>
+          )}
           <Button size="sm" variant={mode === 'edit' ? 'primary' : 'outline'} onClick={() => setMode(mode === 'edit' ? 'view' : 'edit')}>
             {mode === 'edit' ? (
               <>
@@ -1129,6 +1137,7 @@ function GoalDetailDialog({
           await assignTask(taskId, { linkedGoalId: goal.id, linkedMilestoneId: assignExistingFor?.milestoneId ?? null });
         }}
       />
+      {breakingDown && <BreakDownDialog goal={goal} onClose={() => setBreakingDown(false)} />}
     </Dialog>
   );
 }

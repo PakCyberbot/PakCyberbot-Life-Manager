@@ -3,6 +3,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { getApi, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
 import {
   AppFeedback,
+  AskHost,
   Button,
   closeTopDialog,
   Dialog,
@@ -128,6 +129,7 @@ export function App() {
         {screen === 'people' && <PeoplePage onBack={() => openFromSection('more')} />}
         </ErrorBoundary>
       </MobileShell>
+      <AskHost onNavigate={openShared} />
       <Welcome sections={MOBILE_SECTIONS} onOpenSettings={() => setScreen('settings')} />
       <AppFeedback />
       <Dialog

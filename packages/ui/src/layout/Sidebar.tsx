@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Eye, EyeOff, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Eye, EyeOff, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, Search, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
 import { useAiStatusStore, useQuickAddStore, useSettingsStore } from '@life-manager/core';
 import type { ToggleableSectionId } from '@life-manager/shared';
@@ -149,6 +149,14 @@ export function Sidebar({
           )}
         >
           <Search size={15} /> {!small && <kbd className="font-sans text-xs">Ctrl K</kbd>}
+        </button>
+        <button
+          onClick={() => useQuickAddStore.getState().openAsk()}
+          title="Ask your life"
+          aria-label="Ask your life"
+          className={clsx('flex items-center justify-center rounded-xl border border-border py-2 text-muted hover:text-foreground', !small && 'px-2.5')}
+        >
+          <Sparkles size={15} />
         </button>
       </div>
 

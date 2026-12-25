@@ -1,5 +1,6 @@
 export * from './api';
 export * from './prefs';
+export { DEFAULT_MODELS, modelSettingKey, OLLAMA_URL, type AiModel } from './ai/apiProviders';
 export * from './sampleData';
 export * from './stores/createListStore';
 export * from './stores/plannerStores';
