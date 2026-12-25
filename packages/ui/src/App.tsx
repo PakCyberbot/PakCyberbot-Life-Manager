@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { useQuickAddStore, useSettingsStore } from '@life-manager/core';
+import { getApi, useQuickAddStore, useSettingsStore, useUiFocusStore } from '@life-manager/core';
 import type { ToggleableSectionId } from '@life-manager/shared';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { AppFeedback } from './components/feedback/AppFeedback';
@@ -40,6 +40,17 @@ export function App() {
     if (screen !== 'dashboard' && screen !== 'settings' && enabledSections[screen as ToggleableSectionId] === false) navigate('dashboard');
   }, [screen, enabledSections, navigate]);
 
+  // A clicked notification, or something picked from the tray menu.
+  useEffect(
+    () =>
+      getApi().system.onOpenRequest(({ section, refId, quickAdd }) => {
+        if (quickAdd) useQuickAddStore.getState().openQuickAdd();
+        if (section === 'calendar' && refId) useUiFocusStore.getState().setEventFocus(refId);
+        if (section) navigate(section);
+      }),
+    [navigate]
+  );
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
@@ -62,7 +73,7 @@ export function App() {
           <Suspense fallback={null}>
             {screen === 'dashboard' && <DashboardScreen onNavigate={navigate} />}
             {screen === 'goals' && <GoalsScreen onNavigate={navigate} />}
-            {screen === 'calendar' && <CalendarScreen />}
+            {screen === 'calendar' && <CalendarScreen onNavigate={navigate} />}
             {screen === 'timeTable' && <TimeTableScreen onNavigate={navigate} />}
             {screen === 'money' && <MoneyScreen />}
             {screen === 'library' && <LibraryScreen />}

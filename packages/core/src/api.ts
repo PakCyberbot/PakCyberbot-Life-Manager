@@ -4,7 +4,7 @@
 // and reusable once a mobile/web shell exists (they'd just implement the same shape
 // differently, e.g. calling into @capacitor-community/sqlite instead of IPC).
 
-import type { AiProviderId, BackupInfo } from '@life-manager/shared';
+import type { AiProviderId, BackupInfo, ToggleableSectionId } from '@life-manager/shared';
 import type { SyncOutcome, SyncResolution, SyncState } from './sync/syncEngine';
 
 export interface DbApi {
@@ -44,6 +44,19 @@ export interface BookmarkUpdate {
   page: number;
 }
 
+/** Choices for this computer alone; they don't sync. */
+export interface DeviceSettings {
+  closeToTray: boolean;
+  startWithWindows: boolean;
+}
+
+/** Something outside the window asked for a place in the app: a clicked notification or the tray menu. */
+export interface OpenRequest {
+  section?: ToggleableSectionId;
+  refId?: string;
+  quickAdd?: boolean;
+}
+
 /** Main-process only capabilities: filesystem, native dialogs, launching external apps. */
 export interface SystemApi {
   hostname(): Promise<string>;
@@ -52,6 +65,10 @@ export interface SystemApi {
   startupNotice(): Promise<string | null>;
   /** Reads a file as base64, or null if it doesn't exist on this machine. */
   readFileAsBase64(path: string): Promise<string | null>;
+  /** null where there's no such thing (the phone). */
+  getDeviceSettings(): Promise<DeviceSettings | null>;
+  setDeviceSettings(patch: Partial<DeviceSettings>): Promise<DeviceSettings>;
+  onOpenRequest(callback: (request: OpenRequest) => void): () => void;
   /** Best-effort scan of common install locations for Adobe/Foxit. */
   detectPdfReader(): Promise<DetectedReader | null>;
   /**

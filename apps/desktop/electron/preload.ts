@@ -31,6 +31,13 @@ const api: LifeManagerApi = {
       return () => ipcRenderer.removeListener('book:bookmarkUpdated', listener);
     },
     openLocalPath: (path) => ipcRenderer.invoke('system:openLocalPath', path),
+    getDeviceSettings: () => ipcRenderer.invoke('device:get'),
+    setDeviceSettings: (patch) => ipcRenderer.invoke('device:set', patch),
+    onOpenRequest: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, request: Parameters<typeof callback>[0]) => callback(request);
+      ipcRenderer.on('app:open', listener);
+      return () => ipcRenderer.removeListener('app:open', listener);
+    },
     saveFile: (file) => ipcRenderer.invoke('system:saveFile', file),
   },
   dialog: {

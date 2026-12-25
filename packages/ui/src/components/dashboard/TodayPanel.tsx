@@ -51,7 +51,10 @@ export function useToday(): Today {
     if (!healthLoaded) void fetchHealth();
     if (!slotsLoaded) void fetchTimeTable();
     for (const s of [bills, loans, people, reviews]) if (!s.loaded) void s.fetch();
-    const timer = setInterval(() => setNow(new Date()), 30_000);
+    const timer = setInterval(() => {
+      setNow(new Date());
+      useTimeTableStore.getState().refreshActiveTable();
+    }, 30_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

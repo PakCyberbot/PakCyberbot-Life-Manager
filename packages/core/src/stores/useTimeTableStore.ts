@@ -1,22 +1,27 @@
 import { create } from 'zustand';
-import { DEFAULT_TIME_TABLE_ID, newId, nowIso, type DaySchedule, type TimeSlot, type TimeTable } from '@life-manager/shared';
+import { autoRangeKey, autoTableOn, DEFAULT_TIME_TABLE_ID, newId, nowIso, tableOn, toLocalDateKey, type DaySchedule, type TimeSlot, type TimeTable } from '@life-manager/shared';
 import { getApi } from '../api';
+import { ACTIVE_TABLE_SETTING_KEY, SKIPPED_AUTO_TABLE_SETTING_KEY } from '../timeTableKeys';
 import { announceDeleted } from './useFeedbackStore';
 // Same cross-store cleanup pattern as useTasksStore/useMilestonesStore — only ever called via
 // getState() from inside an async function body, never at module-eval time.
 import { useTaskSlotLinksStore } from './useTaskSlotLinksStore';
 
-const ACTIVE_TABLE_SETTING_KEY = 'activeTimeTableId';
-
 interface TimeTableState {
   tables: TimeTable[]; // every named time table (Normal routine, Holiday, ...)
-  activeTableId: string; // which one the UI is currently showing/editing
+  activeTableId: string; // the one in use today, which the UI shows and edits
+  usualTableId: string | null;
+  skippedAutoTable: string | null;
   schedules: DaySchedule[]; // every table's schedules at once — cheap at this scale, avoids a fetch per table switch
   slots: TimeSlot[]; // every table's slots at once, same reasoning
   loaded: boolean;
 
   fetchAll: () => Promise<void>;
   setActiveTable: (id: string) => Promise<void>;
+  /** Works out the table in use again, once a new day may have started. */
+  refreshActiveTable: () => void;
+  /** The days this table switches itself on; null for never. */
+  setTableDates: (id: string, dates: { from: string; to: string } | null) => Promise<void>;
   createTable: (name: string) => Promise<TimeTable>;
   renameTable: (id: string, name: string) => Promise<void>;
   /** The 'default' table can never be removed — there must always be at least one. Falls back to
@@ -54,24 +59,49 @@ async function seedTableSchedules(tableId: string): Promise<DaySchedule[]> {
 export const useTimeTableStore = create<TimeTableState>((set, get) => ({
   tables: [],
   activeTableId: DEFAULT_TIME_TABLE_ID,
+  usualTableId: null,
+  skippedAutoTable: null,
   schedules: [],
   slots: [],
   loaded: false,
 
   async fetchAll() {
-    const [tables, schedules, slots, activeTableIdRaw] = await Promise.all([
+    const [tables, schedules, slots, usualTableId, skippedAutoTable] = await Promise.all([
       getApi().db.list<TimeTable>('timeTables'),
       getApi().db.list<DaySchedule>('daySchedules'),
       getApi().db.list<TimeSlot>('timeSlots'),
       getApi().settings.get(ACTIVE_TABLE_SETTING_KEY),
+      getApi().settings.get(SKIPPED_AUTO_TABLE_SETTING_KEY),
     ]);
-    const activeTableId = activeTableIdRaw && tables.some((t) => t.id === activeTableIdRaw) ? activeTableIdRaw : DEFAULT_TIME_TABLE_ID;
-    set({ tables, schedules, slots, activeTableId, loaded: true });
+    set({ tables, schedules, slots, usualTableId, skippedAutoTable, loaded: true });
+    get().refreshActiveTable();
   },
 
   async setActiveTable(id) {
-    await getApi().settings.set(ACTIVE_TABLE_SETTING_KEY, id);
-    set({ activeTableId: id });
+    const auto = autoTableOn(get().tables, toLocalDateKey(new Date()));
+    if (auto) {
+      const skippedAutoTable = auto.id === id ? '' : autoRangeKey(auto);
+      await getApi().settings.set(SKIPPED_AUTO_TABLE_SETTING_KEY, skippedAutoTable);
+      set({ skippedAutoTable });
+    }
+    if (auto?.id !== id) {
+      await getApi().settings.set(ACTIVE_TABLE_SETTING_KEY, id);
+      set({ usualTableId: id });
+    }
+    get().refreshActiveTable();
+  },
+
+  refreshActiveTable() {
+    const { tables, usualTableId, skippedAutoTable, activeTableId } = get();
+    const next = tableOn(tables, usualTableId, skippedAutoTable, toLocalDateKey(new Date()));
+    if (next !== activeTableId) set({ activeTableId: next });
+  },
+
+  async setTableDates(id, dates) {
+    const patch = { autoFrom: dates?.from ?? null, autoTo: dates?.to ?? null, updatedAt: nowIso() };
+    await getApi().db.update('timeTables', id, patch);
+    set({ tables: get().tables.map((t) => (t.id === id ? { ...t, ...patch } : t)) });
+    get().refreshActiveTable();
   },
 
   async createTable(name) {
@@ -100,13 +130,12 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
       getApi().db.remove('timeTables', id),
     ]);
     announceDeleted('timeTables', id, get().tables.find((t) => t.id === id)?.name ?? 'time table');
-    const wasActive = get().activeTableId === id;
     set({
       tables: get().tables.filter((t) => t.id !== id),
       schedules: get().schedules.filter((s) => s.tableId !== id),
       slots: get().slots.filter((s) => s.tableId !== id),
     });
-    if (wasActive) await get().setActiveTable(DEFAULT_TIME_TABLE_ID);
+    get().refreshActiveTable();
   },
 
   async updateSchedule(dayOfWeek, patch) {

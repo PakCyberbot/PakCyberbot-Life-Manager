@@ -40,6 +40,7 @@ import { Switch } from '../components/ui/Switch';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { DriveSyncCard } from '../components/settings/DriveSyncCard';
 import { SampleDataCard } from '../components/settings/SampleDataCard';
+import { RemindersCard } from '../components/settings/RemindersCard';
 import { BackupCard } from '../components/settings/BackupCard';
 import { TrashCard } from '../components/settings/TrashCard';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
@@ -182,6 +183,11 @@ export function SettingsScreen() {
         </CardContent>
       </Card>
       ),
+    },
+    {
+      tab: 'general',
+      words: 'reminders notifications windows tray start background birthdays bills tasks',
+      card: <RemindersCard platform="desktop" />,
     },
     {
       tab: 'general',

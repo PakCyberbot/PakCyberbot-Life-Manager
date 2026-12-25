@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Cake, CalendarClock, CalendarCheck2, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Cake, CalendarClock, CalendarCheck2, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useBirthdaysStore, useCalendarStore, useUiFocusStore } from '@life-manager/core';
 import {
   ageAtOccurrence,
@@ -15,6 +15,8 @@ import {
   toLocalDateKey,
   upcomingOccurrences,
   type Birthday,
+  type DatedItem,
+  type ToggleableSectionId,
   type CalendarEvent,
   type EventOccurrence,
 } from '@life-manager/shared';
@@ -25,12 +27,16 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { EventDialog } from '../components/calendar/EventDialog';
 import { eventColor } from '../components/calendar/eventColors';
+import { CalendarGrid } from '../components/calendar/CalendarGrid';
+import { DatedFilter, datedDetail, DatedLabel, openDatedItem, useDatedItems } from '../components/calendar/datedItems';
+import { IcsDialog } from '../components/calendar/IcsDialog';
 import { useRemembered } from '../lib/useRemembered';
 import clsx from 'clsx';
 
 type Tab = 'upcoming' | 'archived';
+type View = 'month' | 'week' | 'day';
 
-export function CalendarScreen() {
+export function CalendarScreen({ onNavigate }: { onNavigate: (s: ToggleableSectionId) => void }) {
   const { events, fetchEvents, removeEvent, loaded } = useCalendarStore();
   const { birthdays, fetchBirthdays, addBirthday, updateBirthday, removeBirthday, loaded: birthdaysLoaded } = useBirthdaysStore();
   const [cursor, setCursor] = useState(() => new Date());
@@ -38,6 +44,9 @@ export function CalendarScreen() {
   /** The event form: an event being edited, or null for a new one, and the day it was opened from. */
   const [eventForm, setEventForm] = useState<{ event: CalendarEvent | null; day: Date } | null>(null);
   const [tab, setTab] = useRemembered<Tab>('calendar', 'upcoming', ['upcoming', 'archived']);
+  const [view, setView] = useRemembered<View>('calendar-view', 'month', ['month', 'week', 'day']);
+  const [icsOpen, setIcsOpen] = useState(false);
+  const dated = useDatedItems();
   const [birthdayDialogOpen, setBirthdayDialogOpen] = useState(false);
   const [editingBirthday, setEditingBirthday] = useState<Birthday | null>(null);
 
@@ -65,7 +74,28 @@ export function CalendarScreen() {
     );
   }, [birthdays]);
 
-  const monthLabel = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const gridDays = useMemo(() => {
+    const day = (n: number) => new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + n);
+    return view === 'day' ? [day(0)] : Array.from({ length: 7 }, (_x, i) => day(i - cursor.getDay()));
+  }, [cursor, view]);
+  const short = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const periodLabel =
+    view === 'month'
+      ? cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+      : view === 'day'
+        ? cursor.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+        : `${short(gridDays[0])} – ${short(gridDays[6])}`;
+  const step = (by: 1 | -1) =>
+    setCursor(
+      view === 'month'
+        ? new Date(cursor.getFullYear(), cursor.getMonth() + by, 1)
+        : new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + by * (view === 'week' ? 7 : 1))
+    );
+  const datedByDay = useMemo(() => {
+    const map = new Map<string, DatedItem[]>();
+    for (const item of dated) map.set(item.day, [...(map.get(item.day) ?? []), item]);
+    return map;
+  }, [dated]);
   const cells = useMemo(() => {
     const year = cursor.getFullYear();
     const month = cursor.getMonth();
@@ -100,7 +130,11 @@ export function CalendarScreen() {
     return occurrencesBetween(events, new Date(cursor.getFullYear(), cursor.getMonth(), 1), monthEnd).length;
   }, [events, cursor]);
 
-  const now = new Date();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const today = toLocalDateKey(now);
 
   const { upcoming, archived } = useMemo(() => {
@@ -109,8 +143,7 @@ export function CalendarScreen() {
       .map((event) => ({ event, start: eventStart(event), end: eventStart(event) }))
       .sort((a, b) => b.start.getTime() - a.start.getTime());
     return { upcoming: upcomingOccurrences(events, now), archived: past };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events]);
+  }, [events, now]);
 
   const openEditDialog = (event: CalendarEvent, day?: Date) =>
     setEventForm({ event, day: day ?? nextOccurrence(event, new Date())?.start ?? eventStart(event) });
@@ -131,31 +164,67 @@ export function CalendarScreen() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
           <p className="mt-1 text-sm text-muted">
-            Click a day to add or view events. {eventsThisMonth > 0 && `${eventsThisMonth} event${eventsThisMonth === 1 ? '' : 's'} this month.`}
+            {view === 'month' ? 'Click a day to add or view events.' : 'Drag an event to move it, or its lower edge to change how long it is.'} {eventsThisMonth > 0 && `${eventsThisMonth} event${eventsThisMonth === 1 ? '' : 's'} this month.`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+            {(['month', 'week', 'day'] as const).map((v) => (
+              <button
+                key={v}
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+                className={clsx('rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors', view === v ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground')}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
           <Button variant="outline" size="sm" onClick={() => setCursor(new Date())}>
             Today
           </Button>
-          <Button variant="outline" size="icon" title="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
+          <Button variant="outline" size="icon" title={`Previous ${view}`} onClick={() => step(-1)}>
             <ChevronLeft size={16} />
           </Button>
-          <span className="w-36 text-center text-sm font-medium">{monthLabel}</span>
-          <Button variant="outline" size="icon" title="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
+          <span className={clsx('text-center text-sm font-medium', view === 'day' ? 'w-52' : 'w-36')}>{periodLabel}</span>
+          <Button variant="outline" size="icon" title={`Next ${view}`} onClick={() => step(1)}>
             <ChevronRight size={16} />
           </Button>
           <Button size="sm" onClick={() => setEventForm({ event: null, day: new Date(now.getFullYear(), now.getMonth(), now.getDate()) })}>
             <Plus size={14} /> New event
           </Button>
+          <Button variant="outline" size="icon" title="Import or export (Google Calendar, .ics)" onClick={() => setIcsOpen(true)}>
+            <ArrowLeftRight size={15} />
+          </Button>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-border">
+      <DatedFilter />
+
+      {view !== 'month' && (
+        <CalendarGrid
+          days={gridDays}
+          dated={dated}
+          now={now}
+          onOpenEvent={openEditDialog}
+          onOpenDated={(i) => openDatedItem(i, onNavigate)}
+          onNew={(day) => setEventForm({ event: null, day })}
+          onOpenDay={
+            view === 'week'
+              ? (d) => {
+                  setCursor(d);
+                  setView('day');
+                }
+              : undefined
+          }
+        />
+      )}
+
+      <div className={clsx('overflow-hidden rounded-2xl border border-border', view !== 'month' && 'hidden')}>
         <div className="grid grid-cols-7 border-b border-border bg-surface/60 text-center text-xs font-medium text-muted">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
             <div key={d} className={clsx('py-2', (i === 0 || i === 6) && 'text-accentCalendar/70')}>
@@ -168,6 +237,10 @@ export function CalendarScreen() {
             const key = toLocalDateKey(date);
             const dayEvents = occurrencesByDay.get(key) ?? [];
             const dayBirthdays = birthdaysByMonthDay.get(`${date.getMonth() + 1}-${date.getDate()}`) ?? [];
+            const dayDated = datedByDay.get(key) ?? [];
+            const eventRoom = dayBirthdays.length > 0 ? 2 : 3;
+            const datedRoom = Math.max(0, eventRoom - dayEvents.length);
+            const more = Math.max(0, dayEvents.length - eventRoom) + Math.max(0, dayDated.length - datedRoom);
             const isToday = key === today;
             const isWeekend = date.getDay() === 0 || date.getDay() === 6;
             return (
@@ -198,15 +271,16 @@ export function CalendarScreen() {
                       <span className="truncate">🎂 {b.name}</span>
                     </div>
                   ))}
-                  {dayEvents.slice(0, dayBirthdays.length > 0 ? 2 : 3).map(({ event: e, start }) => (
+                  {dayEvents.slice(0, eventRoom).map(({ event: e, start }) => (
                     <div key={`${e.id}:${start.getTime()}`} className="flex items-center gap-1 truncate text-[11px]">
                       <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', eventColor(e.color).className)} />
                       <span className="truncate">{e.title}</span>
                     </div>
                   ))}
-                  {dayEvents.length > (dayBirthdays.length > 0 ? 2 : 3) && (
-                    <span className="text-[11px] text-muted">+{dayEvents.length - (dayBirthdays.length > 0 ? 2 : 3)} more</span>
-                  )}
+                  {dayDated.slice(0, datedRoom).map((i) => (
+                    <DatedLabel key={i.id} item={i} className="text-[11px]" />
+                  ))}
+                  {more > 0 && <span className="text-[11px] text-muted">+{more} more</span>}
                 </div>
               </button>
             );
@@ -327,6 +401,8 @@ export function CalendarScreen() {
         <DayDialog
           date={selectedDate}
           occurrences={occurrencesByDay.get(toLocalDateKey(selectedDate)) ?? []}
+          dated={datedByDay.get(toLocalDateKey(selectedDate)) ?? []}
+          onOpenDated={(i) => openDatedItem(i, onNavigate)}
           onClose={() => setSelectedDate(null)}
           onEdit={(o) => {
             setSelectedDate(null);
@@ -339,6 +415,7 @@ export function CalendarScreen() {
           onRemove={removeEvent}
         />
       )}
+      {icsOpen && <IcsDialog onClose={() => setIcsOpen(false)} />}
       {eventForm && <EventDialog event={eventForm.event} day={eventForm.day} onClose={() => setEventForm(null)} />}
     </div>
   );
@@ -381,6 +458,8 @@ function EventCard({
 function DayDialog({
   date,
   occurrences,
+  dated,
+  onOpenDated,
   onClose,
   onEdit,
   onNew,
@@ -388,6 +467,8 @@ function DayDialog({
 }: {
   date: Date;
   occurrences: EventOccurrence[];
+  dated: DatedItem[];
+  onOpenDated: (i: DatedItem) => void;
   onClose: () => void;
   onEdit: (o: EventOccurrence) => void;
   onNew: () => void;
@@ -396,7 +477,7 @@ function DayDialog({
   return (
     <Dialog open onClose={onClose} title={date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}>
       <div className="space-y-1.5">
-        {occurrences.length === 0 && <p className="text-sm text-muted">No events yet.</p>}
+        {occurrences.length + dated.length === 0 && <p className="text-sm text-muted">No events yet.</p>}
         {occurrences.map((o) => (
           <div key={o.event.id} className="flex items-center gap-2.5 rounded-lg bg-background px-3 py-2 text-sm">
             <span className={clsx('h-2 w-2 shrink-0 rounded-full', eventColor(o.event.color).className)} />
@@ -410,6 +491,12 @@ function DayDialog({
               </button>
             )}
           </div>
+        ))}
+        {dated.map((i) => (
+          <button key={i.id} onClick={() => onOpenDated(i)} className="flex w-full items-center gap-2.5 rounded-lg bg-background px-3 py-2 text-left text-sm hover:text-accentCalendar">
+            <DatedLabel item={i} className="flex-1 gap-2" />
+            <span className="shrink-0 text-xs text-muted">{datedDetail(i)}</span>
+          </button>
         ))}
       </div>
       <div className="mt-4 flex justify-end gap-2">

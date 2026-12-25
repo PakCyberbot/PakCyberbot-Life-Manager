@@ -1,6 +1,8 @@
 // Layout choices the user makes, stored as one JSON setting each so they follow them to every device.
 // Read with useSettingsStore((s) => s.prefs.x), write with setPref('x', value).
 
+import type { ReminderKind } from '@life-manager/shared';
+
 export interface CardLayout {
   /** Card ids in the user's order; ones missing here go last. */
   order: string[];
@@ -8,6 +10,8 @@ export interface CardLayout {
   /** Overrides a card's own default width. */
   wide: Record<string, boolean>;
 }
+
+export type ReminderSwitches = Record<ReminderKind, boolean>;
 
 export interface Prefs {
   sidebar: { order: string[]; groupOf: Record<string, string>; pinned: string[] };
@@ -17,6 +21,13 @@ export interface Prefs {
   /** Phone bottom bar, between Dashboard and More. */
   mobileTabs: string[];
   privacyMode: boolean;
+  /** Kinds of dated things the calendar leaves out. */
+  calendarHidden: string[];
+  /** Which reminders each kind of device shows; chosen separately so one doesn't repeat the other. */
+  remindersDesktop: ReminderSwitches;
+  remindersMobile: ReminderSwitches;
+  /** The hour that once-a-day reminders come. */
+  reminderHour: number;
   /** The welcome setup was finished or skipped. */
   welcomed: boolean;
 }
@@ -29,6 +40,11 @@ export const DEFAULT_PREFS: Prefs = {
   dashboardMobile: emptyLayout,
   mobileTabs: ['goals', 'calendar', 'library'],
   privacyMode: false,
+  calendarHidden: [],
+  remindersDesktop: { events: true, slots: true, tasks: true, appointments: true, birthdays: true, money: true, people: true },
+  // Android has to ask for permission first, so on the phone they start off.
+  remindersMobile: { events: false, slots: false, tasks: false, appointments: false, birthdays: false, money: false, people: false },
+  reminderHour: 9,
   welcomed: false,
 };
 

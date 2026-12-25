@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
+import { getApi, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
 import {
   AppFeedback,
   Button,
@@ -13,13 +13,13 @@ import {
   PeoplePage,
   ReviewPage,
   ThemeProvider,
+  TimeTableScreen,
   Welcome,
 } from '@life-manager/ui';
 import { MobileShell } from './layout/MobileShell';
 import type { ToggleableSectionId } from '@life-manager/shared';
 import { isMobileSection, MOBILE_SECTIONS, type MobileScreenId } from './navigation';
-import { scheduleTimeTableNotifications, TIME_TABLE_NOTIFICATIONS_SETTING_KEY } from './notifications/timeTableNotifications';
-import { scheduleCalendarNotifications, CALENDAR_NOTIFICATIONS_SETTING_KEY } from './notifications/calendarNotifications';
+import { rescheduleReminders, startReminders } from './notifications/reminders';
 import { useShareIntentCapture } from './native/useShareIntentCapture';
 import { runBackHandlers } from './native/backButtonStack';
 import { MobileDashboardScreen } from './screens/MobileDashboardScreen';
@@ -44,8 +44,6 @@ export function App() {
   const [screen, setScreen] = useState<MobileScreenId>('dashboard');
   const screenRef = useRef(screen);
   const { loaded, load } = useSettingsStore();
-  const { slots, activeTableId, fetchAll: fetchTimeTable, loaded: timeTableLoaded } = useTimeTableStore();
-  const { events, fetchEvents, loaded: calendarLoaded } = useCalendarStore();
   const { pendingWebLinkShare, resolvePendingWebLinkShare, dismissPendingWebLinkShare } = useShareIntentCapture(setScreen);
 
   useEffect(() => {
@@ -74,36 +72,28 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!loaded) load();
-    if (!timeTableLoaded) fetchTimeTable();
-    if (!calendarLoaded) fetchEvents();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, timeTableLoaded, calendarLoaded]);
+    if (!loaded) void load();
+  }, [loaded, load]);
 
-  // Keeps notifications in sync across restarts if the user already turned
-  // the setting on — re-scheduling is cheap (cancel-then-replace) and this
-  // only fires once both settings and Time Table data are actually loaded.
   useEffect(() => {
-    if (!loaded || !timeTableLoaded) return;
-    getApi()
-      .settings.get(TIME_TABLE_NOTIFICATIONS_SETTING_KEY)
-      .then((value) => {
-        if (value === 'on') void scheduleTimeTableNotifications(slots.filter((s) => s.tableId === activeTableId));
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, timeTableLoaded, slots, activeTableId]);
-
-  // Same reschedule-on-boot pattern as Time Table above, for Calendar's own 1-day-before/at-time
-  // notification pair.
-  useEffect(() => {
-    if (!loaded || !calendarLoaded) return;
-    getApi()
-      .settings.get(CALENDAR_NOTIFICATIONS_SETTING_KEY)
-      .then((value) => {
-        if (value === 'on') void scheduleCalendarNotifications(events);
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, calendarLoaded, events]);
+    if (!loaded) return;
+    void startReminders((section, refId) => {
+      if (!isMobileSection(section)) return;
+      if (section === 'calendar') useUiFocusStore.getState().setEventFocus(refId);
+      setScreen(section);
+    });
+    // Data that arrived from another device can bring or remove reminders.
+    const stopListening = getApi().drive.onDataChanged(() => rescheduleReminders());
+    // The app may have been in the background since yesterday.
+    const resumed = CapacitorApp.addListener('resume', () => {
+      useTimeTableStore.getState().refreshActiveTable();
+      rescheduleReminders();
+    });
+    return () => {
+      stopListening();
+      void resumed.then((handle) => handle.remove());
+    };
+  }, [loaded]);
 
   // Every section's own back arrow asks for 'more'; one with its own tab came from Today instead.
   const openFromSection = (to: MobileScreenId) => setScreen(to === 'more' ? backTarget(screen) : to);
@@ -130,6 +120,7 @@ export function App() {
         {screen === 'health' && <HealthView onNavigate={openFromSection} />}
         {screen === 'news' && <NewsView onNavigate={openFromSection} />}
         {screen === 'mindMaps' && <MindMapsView onNavigate={openFromSection} />}
+        {screen === 'timeTable' && <TimeTableScreen onBack={() => openFromSection('more')} onNavigate={openShared} />}
         {screen === 'inbox' && <InboxPage onBack={() => openFromSection('more')} onNavigate={openShared} />}
         {screen === 'habits' && <HabitsPage onBack={() => openFromSection('more')} />}
         {screen === 'review' && <ReviewPage onBack={() => openFromSection('more')} onNavigate={openShared} />}

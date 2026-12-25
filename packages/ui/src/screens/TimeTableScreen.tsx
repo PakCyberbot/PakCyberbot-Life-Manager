@@ -1,8 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Clock, Copy, LayoutList, Pencil, Plus, Repeat2, Sunrise, Sunset, Trash2, Watch } from 'lucide-react';
+import { AlertTriangle, CalendarRange, Check, Clock, Copy, LayoutList, Pencil, Plus, Repeat2, Sunrise, Sunset, Trash2, Watch, CalendarClock } from 'lucide-react';
 import { useTaskSlotLinksStore, useTasksStore, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
-import { DAY_NAMES, DEFAULT_TIME_TABLE_ID, formatMinutes, minutesBetween, type TimeSlot, type TimeTable } from '@life-manager/shared';
-import { AreaField } from '../planner/bits';
+import {
+  addDaysKey,
+  autoTableOn,
+  DAY_MINUTES,
+  DAY_NAMES,
+  DEFAULT_TIME_TABLE_ID,
+  formatDate,
+  formatMinutes,
+  fromMinutesOfDay,
+  minutesBetween,
+  slotsOverlapping,
+  toLocalDateKey,
+  toMinutesOfDay,
+  type TimeSlot,
+  type TimeTable,
+  type ToggleableSectionId,
+} from '@life-manager/shared';
+import { AreaField, Page } from '../planner/bits';
+import { TimeGrid } from '../components/calendar/TimeGrid';
+import { useRemembered } from '../lib/useRemembered';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
@@ -11,7 +29,6 @@ import { ProgressBar } from '../components/ui/ProgressBar';
 import { EmptyState } from '../components/ui/EmptyState';
 import { TimeTableClock } from '../components/timetable/ClockView';
 import { LiveRotatingClock } from '../components/timetable/LiveRotatingClock';
-import type { ScreenId } from '../navigation';
 import clsx from 'clsx';
 
 const SLOT_COLORS: { value: string; className: string }[] = [
@@ -26,9 +43,10 @@ function colorClass(color: string) {
   return SLOT_COLORS.find((c) => c.value === color)?.className ?? 'bg-accentTimeTable';
 }
 
-type View = 'list' | 'clock';
+type View = 'list' | 'clock' | 'week';
 
-export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void }) {
+/** Both apps use this one; the phone passes onBack and has no week grid. */
+export function TimeTableScreen({ onNavigate, onBack }: { onNavigate: (s: ToggleableSectionId) => void; onBack?: () => void }) {
   const {
     tables,
     activeTableId,
@@ -36,6 +54,7 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     slots,
     fetchAll,
     setActiveTable,
+    setTableDates,
     createTable,
     renameTable,
     removeTable,
@@ -56,9 +75,10 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     if (!taskSlotLinksLoaded) fetchTaskSlotLinks();
   }, [tasksLoaded, fetchTasks, taskSlotLinksLoaded, fetchTaskSlotLinks]);
   const [dayOfWeek, setDayOfWeek] = useState(() => new Date().getDay());
-  const [view, setView] = useState<View>('clock');
+  const [view, setView] = useRemembered<View>('timetable-view', 'clock', onBack ? ['list', 'clock'] : ['list', 'clock', 'week']);
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
-  const [slotDialogOpen, setSlotDialogOpen] = useState(false);
+  /** The new-slot form, with the day and time it was opened for. */
+  const [newSlot, setNewSlot] = useState<{ day: number; startTime: string; endTime: string } | null>(null);
   const [editingSlot, setEditingSlot] = useState<TimeSlot | null>(null);
   const [cloningSlot, setCloningSlot] = useState<TimeSlot | null>(null);
   const [tablesDialogOpen, setTablesDialogOpen] = useState(false);
@@ -74,6 +94,19 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     [slots, dayOfWeek, activeTableId]
   );
   const activeTable = tables.find((t) => t.id === activeTableId);
+  const tableSlots = useMemo(() => slots.filter((s) => s.tableId === activeTableId), [slots, activeTableId]);
+  const overlaps = useMemo(() => new Map(tableSlots.map((s) => [s.id, slotsOverlapping(s, tableSlots)])), [tableSlots]);
+  const overlapText = (id: string) => {
+    const others = overlaps.get(id) ?? [];
+    return others.length ? `Overlaps ${others.map((o) => o.label).join(', ')}` : undefined;
+  };
+  const autoTable = autoTableOn(tables, toLocalDateKey(new Date()));
+  // A new slot starts where the day's last one ends, which is usually the next thing to fill in.
+  const addSlotToday = () => {
+    const last = daySlots[daySlots.length - 1];
+    const start = last && last.endTime > last.startTime ? toMinutesOfDay(last.endTime) : 9 * 60;
+    setNewSlot({ day: dayOfWeek, startTime: fromMinutesOfDay(start), endTime: fromMinutesOfDay(start + 60) });
+  };
 
   // Feeds both clock views' hover/tap-to-reveal-linked-tasks popover (see ClockView.tsx /
   // LiveRotatingClock.tsx) — the same linking data the List view already renders as chips, just
@@ -100,33 +133,39 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
   const pct = awakeMinutes > 0 ? Math.min(100, Math.round((scheduledMinutes / awakeMinutes) * 100)) : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Time Table</h1>
-          <p className="mt-1 text-sm text-muted">Your recurring weekly routine — repeats every week, unlike Calendar's dated events.</p>
-        </div>
+    <Page
+      title="Time Table"
+      subtitle="Your weekly routine. It repeats every week, unlike the Calendar's dated events."
+      onBack={onBack}
+      action={
         <Button variant="outline" size="sm" onClick={() => setTablesDialogOpen(true)}>
           <Repeat2 size={14} /> {activeTable?.name ?? 'Normal routine'}
         </Button>
-      </div>
+      }
+    >
+      {autoTable && autoTable.id === activeTableId && (
+        <p className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-sm">
+          <CalendarRange size={14} className="shrink-0 text-primary" /> {autoTable.name} is on until {formatDate(autoTable.autoTo!)}, then your usual routine comes back.
+        </p>
+      )}
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className={clsx('flex gap-1.5', onBack ? 'justify-between' : 'flex-wrap', view === 'week' && 'hidden')}>
         {DAY_NAMES.map((name, i) => (
           <button
             key={name}
             onClick={() => setDayOfWeek(i)}
             className={clsx(
-              'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
+              'rounded-lg text-sm font-medium transition-colors',
+              onBack ? 'h-10 flex-1' : 'px-3 py-1.5',
               i === dayOfWeek ? 'bg-primary text-onPrimary shadow-sm' : 'bg-surface text-muted hover:text-foreground'
             )}
           >
-            {name.slice(0, 3)}
+            {name.slice(0, onBack ? 2 : 3)}
           </button>
         ))}
       </div>
 
-      {schedule && (
+      {schedule && view !== 'week' && (
         <Card>
           <CardHeader>
             <CardTitle>Wake & sleep — {DAY_NAMES[dayOfWeek]}</CardTitle>
@@ -174,7 +213,7 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
 
       <Card>
         <CardHeader>
-          <CardTitle>Schedule — {DAY_NAMES[dayOfWeek]}</CardTitle>
+          <CardTitle>{view === 'week' ? 'The whole week' : onBack ? DAY_NAMES[dayOfWeek] : `Schedule — ${DAY_NAMES[dayOfWeek]}`}</CardTitle>
           <div className="flex items-center gap-2">
             <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
               <button
@@ -197,20 +236,56 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
               >
                 <Watch size={13} /> Clock
               </button>
+              {!onBack && (
+                <button
+                  onClick={() => setView('week')}
+                  title="Week view: drag slots to move them"
+                  className={clsx(
+                    'flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    view === 'week' ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground'
+                  )}
+                >
+                  <CalendarRange size={13} /> Week
+                </button>
+              )}
             </div>
-            <Button size="sm" onClick={() => setSlotDialogOpen(true)}>
-              <Plus size={14} /> Add slot
+            <Button size="sm" onClick={() => addSlotToday()}>
+              <Plus size={14} /> {onBack ? 'Add' : 'Add slot'}
             </Button>
           </div>
         </CardHeader>
         <CardContent>
-          {daySlots.length === 0 ? (
+          {view === 'week' ? (
+            <TimeGrid
+              columns={DAY_NAMES.map((name, i) => ({ key: name, label: name.slice(0, 3), isToday: i === new Date().getDay() }))}
+              items={tableSlots.map((s) => ({
+                id: s.id,
+                start: s.dayOfWeek * DAY_MINUTES + toMinutesOfDay(s.startTime),
+                length: (toMinutesOfDay(s.endTime) - toMinutesOfDay(s.startTime) + DAY_MINUTES) % DAY_MINUTES || DAY_MINUTES,
+                title: s.label,
+                color: s.color,
+                movable: true,
+                warning: overlapText(s.id),
+              }))}
+              onOpen={(id) => setEditingSlot(tableSlots.find((s) => s.id === id) ?? null)}
+              onChange={(id, start, length) =>
+                void updateSlot(id, {
+                  dayOfWeek: Math.floor(start / DAY_MINUTES),
+                  startTime: fromMinutesOfDay(start),
+                  endTime: fromMinutesOfDay(start + Math.min(length, DAY_MINUTES)),
+                })
+              }
+              onCreate={(start) =>
+                setNewSlot({ day: Math.floor(start / DAY_MINUTES), startTime: fromMinutesOfDay(start), endTime: fromMinutesOfDay(start + 60) })
+              }
+            />
+          ) : daySlots.length === 0 ? (
             <EmptyState
               icon={<Clock size={24} />}
               title="Nothing scheduled"
               description="Add a time slot for what you want to do during your awake hours."
               action={
-                <Button size="sm" onClick={() => setSlotDialogOpen(true)}>
+                <Button size="sm" onClick={() => addSlotToday()}>
                   <Plus size={14} /> Add slot
                 </Button>
               }
@@ -238,20 +313,25 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
                   <div key={slot.id} className="rounded-lg bg-background px-3 py-2.5">
                     <div className="flex items-center gap-3">
                       <span className={clsx('h-2.5 w-2.5 shrink-0 rounded-full', colorClass(slot.color))} />
-                      <span className="w-28 shrink-0 text-xs text-muted">
+                      <span className={clsx('shrink-0 text-xs text-muted', onBack ? 'w-[4.75rem]' : 'w-28')}>
                         {slot.startTime}–{slot.endTime}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{slot.label}</p>
                         {slot.notes && <p className="truncate text-xs text-muted">{slot.notes}</p>}
+                        {overlapText(slot.id) && (
+                          <p className="flex items-center gap-1 truncate text-xs text-amber-600 dark:text-amber-400">
+                            <AlertTriangle size={11} className="shrink-0" /> {overlapText(slot.id)}
+                          </p>
+                        )}
                       </div>
-                      <button onClick={() => setCloningSlot(slot)} title="Clone to other days" className="shrink-0 text-muted hover:text-foreground">
+                      <button onClick={() => setCloningSlot(slot)} title="Clone to other days" className={clsx('shrink-0 text-muted hover:text-foreground', onBack && '-m-1.5 p-1.5')}>
                         <Copy size={13} />
                       </button>
-                      <button onClick={() => setEditingSlot(slot)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
+                      <button onClick={() => setEditingSlot(slot)} title="Edit" className={clsx('shrink-0 text-muted hover:text-foreground', onBack && '-m-1.5 p-1.5')}>
                         <Pencil size={13} />
                       </button>
-                      <button aria-label="Delete" title="Delete" onClick={() => removeSlot(slot.id)} className="shrink-0 text-muted hover:text-red-500">
+                      <button aria-label="Delete" title="Delete" onClick={() => removeSlot(slot.id)} className={clsx('shrink-0 text-muted hover:text-red-500', onBack && '-m-1.5 p-1.5')}>
                         <Trash2 size={13} />
                       </button>
                     </div>
@@ -294,18 +374,22 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
           onApply={(days) => applyScheduleToDays(days, schedule.wakeTime, schedule.sleepTime)}
         />
       )}
-      <SlotDialog
-        open={slotDialogOpen}
-        onClose={() => setSlotDialogOpen(false)}
-        onCreate={(startTime, endTime, label, notes, color, areaId) => addSlot(dayOfWeek, startTime, endTime, label, notes, color, areaId)}
-      />
+      {newSlot && (
+        <SlotDialog
+          start={newSlot}
+          tableSlots={tableSlots}
+          onClose={() => setNewSlot(null)}
+          onSave={(v) => void addSlot(newSlot.day, v.startTime, v.endTime, v.label, v.notes, v.color, v.areaId)}
+        />
+      )}
       {editingSlot && (
         <SlotDialog
-          open
           slot={editingSlot}
+          start={{ day: editingSlot.dayOfWeek, startTime: editingSlot.startTime, endTime: editingSlot.endTime }}
+          tableSlots={tableSlots}
           onClose={() => setEditingSlot(null)}
-          onCreate={() => {}}
-          onUpdate={(patch) => updateSlot(editingSlot.id, patch)}
+          onSave={(v) => void updateSlot(editingSlot.id, v)}
+          onRemove={() => void removeSlot(editingSlot.id)}
         />
       )}
       {cloningSlot && (
@@ -326,8 +410,9 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
         onCreate={createTable}
         onRename={renameTable}
         onRemove={removeTable}
+        onDates={setTableDates}
       />
-    </div>
+    </Page>
   );
 }
 
@@ -340,6 +425,7 @@ function TimeTablesDialog({
   onCreate,
   onRename,
   onRemove,
+  onDates,
 }: {
   open: boolean;
   onClose: () => void;
@@ -349,7 +435,9 @@ function TimeTablesDialog({
   onCreate: (name: string) => Promise<TimeTable>;
   onRename: (id: string, name: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
+  onDates: (id: string, dates: { from: string; to: string } | null) => Promise<void>;
 }) {
+  const [datesFor, setDatesFor] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -370,13 +458,8 @@ function TimeTablesDialog({
         </p>
         <div className="space-y-1.5">
           {tables.map((t) => (
-            <div
-              key={t.id}
-              className={clsx(
-                'flex items-center gap-2 rounded-lg px-3 py-2',
-                t.id === activeTableId ? 'bg-primary/10' : 'bg-background'
-              )}
-            >
+            <div key={t.id} className={clsx('rounded-lg px-3 py-2', t.id === activeTableId ? 'bg-primary/10' : 'bg-background')}>
+            <div className="flex items-center gap-2">
               {renamingId === t.id ? (
                 <>
                   <Input
@@ -405,8 +488,25 @@ function TimeTablesDialog({
                 <>
                   <button onClick={() => onSelect(t.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                     {t.id === activeTableId && <Check size={14} className="shrink-0 text-primary" />}
-                    <span className={clsx('truncate text-sm', t.id === activeTableId ? 'font-medium' : 'text-muted')}>{t.name}</span>
+                    <span className="min-w-0">
+                      <span className={clsx('block truncate text-sm', t.id === activeTableId ? 'font-medium' : 'text-muted')}>{t.name}</span>
+                      {t.autoFrom && t.autoTo && (
+                        <span className="block text-xs text-muted">
+                          {t.autoTo < toLocalDateKey(new Date()) ? 'Was on' : 'By itself'} {formatDate(t.autoFrom)} – {formatDate(t.autoTo)}
+                        </span>
+                      )}
+                    </span>
                   </button>
+                  {t.id !== DEFAULT_TIME_TABLE_ID && (
+                    <button
+                      onClick={() => setDatesFor(datesFor === t.id ? null : t.id)}
+                      title="Switch on by itself between two dates"
+                      aria-expanded={datesFor === t.id}
+                      className={clsx('shrink-0 hover:text-foreground', t.autoFrom ? 'text-primary' : 'text-muted')}
+                    >
+                      <CalendarClock size={14} />
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setRenamingId(t.id);
@@ -425,6 +525,8 @@ function TimeTablesDialog({
                 </>
               )}
             </div>
+            {datesFor === t.id && <TableDates table={t} onSave={(dates) => onDates(t.id, dates).then(() => setDatesFor(null))} />}
+            </div>
           ))}
         </div>
         <div className="flex items-center gap-2 pt-1">
@@ -441,6 +543,33 @@ function TimeTablesDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function TableDates({ table, onSave }: { table: TimeTable; onSave: (dates: { from: string; to: string } | null) => void }) {
+  const today = toLocalDateKey(new Date());
+  const [from, setFrom] = useState(table.autoFrom ?? today);
+  const [to, setTo] = useState(table.autoTo ?? addDaysKey(today, 7));
+  const wrong = !from || !to || to < from;
+  return (
+    <div className="mt-2 space-y-2 border-t border-border pt-2">
+      <p className="text-xs text-muted">Use this routine by itself between these days, then go back to the usual one.</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Input type="date" aria-label="First day" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <Input type="date" aria-label="Last day" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      {wrong && <p className="text-xs text-red-500">The last day is before the first.</p>}
+      <div className="flex justify-end gap-2">
+        {table.autoFrom && (
+          <Button size="sm" variant="ghost" onClick={() => onSave(null)}>
+            Never switch
+          </Button>
+        )}
+        <Button size="sm" disabled={wrong} onClick={() => onSave({ from, to })}>
+          Save dates
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -551,41 +680,48 @@ function CloneSlotDialog({
   );
 }
 
+interface SlotValues {
+  startTime: string;
+  endTime: string;
+  label: string;
+  notes: string | null;
+  color: string;
+  areaId: string | null;
+}
+
 function SlotDialog({
-  open,
-  onClose,
   slot,
-  onCreate,
-  onUpdate,
+  start,
+  tableSlots,
+  onClose,
+  onSave,
+  onRemove,
 }: {
-  open: boolean;
-  onClose: () => void;
   slot?: TimeSlot;
-  onCreate: (startTime: string, endTime: string, label: string, notes: string | null, color: string, areaId: string | null) => void;
-  onUpdate?: (patch: { startTime: string; endTime: string; label: string; notes: string | null; color: string; areaId: string | null }) => void;
+  start: { day: number; startTime: string; endTime: string };
+  /** The routine's other slots, to warn about overlaps. */
+  tableSlots: TimeSlot[];
+  onClose: () => void;
+  onSave: (values: SlotValues) => void;
+  onRemove?: () => void;
 }) {
   const isEditing = !!slot;
-  const [startTime, setStartTime] = useState(slot?.startTime ?? '09:00');
-  const [endTime, setEndTime] = useState(slot?.endTime ?? '10:00');
+  const [startTime, setStartTime] = useState(start.startTime);
+  const [endTime, setEndTime] = useState(start.endTime);
   const [label, setLabel] = useState(slot?.label ?? '');
   const [notes, setNotes] = useState(slot?.notes ?? '');
   const [color, setColor] = useState(slot?.color ?? 'blue');
   const [areaId, setAreaId] = useState(slot?.areaId ?? null);
+  const others = tableSlots.length && startTime && endTime ? slotsOverlapping({ id: slot?.id, tableId: tableSlots[0].tableId, dayOfWeek: start.day, startTime, endTime }, tableSlots) : [];
 
   const submit = () => {
     if (!label.trim()) return;
-    if (isEditing && onUpdate) {
-      onUpdate({ startTime, endTime, label: label.trim(), notes: notes.trim() || null, color, areaId });
-    } else {
-      onCreate(startTime, endTime, label.trim(), notes.trim() || null, color, areaId);
-    }
-    setLabel('');
-    setNotes('');
+    onSave({ startTime, endTime, label: label.trim(), notes: notes.trim() || null, color, areaId });
     onClose();
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={isEditing ? 'Edit time slot' : 'New time slot'}>
+    <Dialog open onClose={onClose} title={`${isEditing ? 'Edit time slot' : 'New time slot'}, ${DAY_NAMES[start.day]}`}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Start">
@@ -595,6 +731,14 @@ function SlotDialog({
             <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
           </Field>
         </div>
+        {others.length > 0 && (
+          <p className="flex items-start gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs">
+            <AlertTriangle size={14} className="mt-px shrink-0 text-amber-500" />
+            <span>
+              Same time as {others.map((o) => `${o.label} (${o.startTime}–${o.endTime})`).join(', ')}. You can still save it.
+            </span>
+          </p>
+        )}
         <Field label="What to do">
           <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Deep work: Project X" autoFocus />
         </Field>
@@ -615,6 +759,18 @@ function SlotDialog({
           </div>
         </Field>
         <div className="flex justify-end gap-2 pt-2">
+          {onRemove && (
+            <Button
+              variant="ghost"
+              className="mr-auto text-red-500"
+              onClick={() => {
+                onRemove();
+                onClose();
+              }}
+            >
+              <Trash2 size={14} /> Delete
+            </Button>
+          )}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>

@@ -528,6 +528,9 @@ export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'
  * (Holiday, Leave, Resting, ...) and switch between them. See structure.md's Time Table section. */
 export interface TimeTable extends BaseRow {
   name: string;
+  /** Local days between which this table switches itself on. */
+  autoFrom?: string | null;
+  autoTo?: string | null;
 }
 
 export const DEFAULT_TIME_TABLE_ID = 'default';
@@ -827,3 +830,7 @@ export * from './today';
 export * from './quickParse';
 export * from './charts';
 export * from './planner';
+export * from './timegrid';
+export * from './dated';
+export * from './reminders';
+export * from './ics';

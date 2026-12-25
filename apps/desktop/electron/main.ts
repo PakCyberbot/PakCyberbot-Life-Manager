@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,9 +6,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElectronDataStore, looksLikeSqlite, replaceFile, type ElectronDataStore } from '@life-manager/db/src/electronDriver';
 import { toLocalDateKey } from '@life-manager/shared';
+import type { DeviceSettings, OpenRequest } from '@life-manager/core/src/api';
 import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-manager/core/src/sync/syncEngine';
 import { createDriveSync, writeDriveSyncState } from './driveSync';
 import { createBackups, type Backups } from './backups';
+import { createDeviceSettings } from './deviceSettings';
+import { createReminders } from './reminders';
 import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
 import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
@@ -21,20 +24,26 @@ import { checkAiHealth, type AiHealthResult } from './ai/health';
 // field ("@life-manager/desktop"), which puts userData in a messy nested
 // "@life-manager/desktop" folder. Set it explicitly before any app.getPath() call.
 app.setName('PakCyberbot Life Manager');
+// Windows shows notifications only from an app it can name; the installer's shortcut carries this id.
+app.setAppUserModelId('com.pakcyberbot.lifemanager');
 
 // The whole database lives in this process's memory, so a second copy of the app would save over
 // this one's changes (and the other way round). Opening it again just brings this window forward.
 const isOnlyInstance = app.requestSingleInstanceLock();
 if (!isOnlyInstance) app.quit();
-app.on('second-instance', () => {
-  if (!mainWindow) return;
+app.on('second-instance', () => showMainWindow());
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
-});
+}
 
 let store: ElectronDataStore | undefined;
 let mainWindow: BrowserWindow | undefined;
+/** The app is on its way out, so closing the window must not just hide it. */
+let reallyQuitting = false;
 let syncEngine: SyncEngine | undefined;
 
 /** Background work (sync, AI status) can finish after the window is gone, where sending would throw. */
@@ -45,7 +54,7 @@ function sendToWindow(channel: string, ...args: unknown[]) {
 /** Restarts without the usual save-on-quit: used after the database file was replaced, when what's
  * still in memory is the old data and must not be written over it. */
 function restartWithoutSaving() {
-  app.relaunch();
+  app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') });
   app.exit(0);
 }
 
@@ -167,8 +176,9 @@ function resolveIconPath(): string {
   return path.join(__dirname, '../../resources/icon.ico');
 }
 
-async function createWindow() {
+async function createWindow(hidden = false) {
   const win = new BrowserWindow({
+    show: !hidden,
     width: 1320,
     height: 840,
     minWidth: 980,
@@ -189,6 +199,10 @@ async function createWindow() {
   // fullscreen, which would hide those controls entirely. Maximized is what
   // most desktop apps mean by "opens full screen" and stays easy to get out of.
   win.once('ready-to-show', () => {
+    if (hidden) {
+      win.once('show', () => win.maximize());
+      return;
+    }
     win.maximize();
     win.show();
   });
@@ -583,10 +597,14 @@ app.whenReady().then(async () => {
   // --- Drive sync ---
   // Runs entirely in the background, after the window is up: starting the app never waits for the
   // internet. Changes merged from another device are announced so open screens can reload.
+  let onMerged = () => {};
   const driveSync = createDriveSync(store, backups);
   const engine = createSyncEngine(
     driveSync.createAdapter(dbPath, {
-      onDataChanged: () => sendToWindow('drive:dataChanged'),
+      onDataChanged: () => {
+        onMerged();
+        sendToWindow('drive:dataChanged');
+      },
       onStateChange: (state) => sendToWindow('drive:syncState', state),
       restart: restartWithoutSaving,
     })
@@ -598,12 +616,67 @@ app.whenReady().then(async () => {
   // and uploaded on the next launch.
   let quitting = false;
   app.on('before-quit', (event) => {
+    reallyQuitting = true;
     if (quitting || !engine.hasUnsavedChanges()) return;
     event.preventDefault();
     quitting = true;
     const giveUp = new Promise((resolve) => setTimeout(resolve, 8000));
     void Promise.race([engine.flush(), giveUp]).finally(() => app.quit());
   });
+
+  // --- Reminders and the tray ---
+  const device = createDeviceSettings(path.join(app.getPath('userData'), 'device-settings.json'));
+  const openInApp = (request: OpenRequest) => {
+    showMainWindow();
+    sendToWindow('app:open', request);
+  };
+  const reminders = createReminders(store, device, (notice) => openInApp(notice ? { section: notice.section, refId: notice.refId } : {}));
+  const markChanged = engine.markChanged;
+  engine.markChanged = () => {
+    markChanged();
+    reminders.changed();
+  };
+  onMerged = () => reminders.changed();
+  ipcMain.handle('device:get', () => device.forWindows());
+  ipcMain.handle('device:set', (_e, patch: Partial<DeviceSettings>) => {
+    const next = device.change(patch);
+    updateTray(next.closeToTray);
+    return next;
+  });
+
+  // Only there while the app can live without its window; a second icon nobody asked for is clutter.
+  let tray: Tray | null = null;
+  function updateTray(wanted: boolean) {
+    if (!wanted) {
+      tray?.destroy();
+      tray = null;
+      return;
+    }
+    if (tray) return;
+    tray = new Tray(nativeImage.createFromPath(resolveIconPath()));
+    tray.setToolTip('PakCyberbot Life Manager');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Open', click: () => showMainWindow() },
+        { label: 'Quick add', click: () => openInApp({ quickAdd: true }) },
+        { type: 'separator' },
+        { label: 'Quit', click: () => app.quit() },
+      ])
+    );
+    tray.on('click', () => showMainWindow());
+  }
+  updateTray(device.get().closeToTray);
+
+  const hideInsteadOfClosing = (win: BrowserWindow) =>
+    win.on('close', (event) => {
+      if (reallyQuitting || !device.get().closeToTray) return;
+      event.preventDefault();
+      win.hide();
+      if (!device.get().trayExplained) {
+        new Notification({ title: 'Still running', body: 'Life Manager is in the tray next to the clock, so reminders keep coming. Right-click it to quit.' }).show();
+        device.save({ trayExplained: true });
+      }
+    });
 
   ipcMain.handle('db:list', (_e, table: string, where?: Record<string, unknown>) => store!.list(table, where));
   ipcMain.handle('db:get', (_e, table: string, id: string) => store!.get(table, id));
@@ -1000,7 +1073,9 @@ app.whenReady().then(async () => {
     }
   });
 
-  mainWindow = await createWindow();
+  // Started with Windows: wait in the tray, if it's there to come back from.
+  mainWindow = await createWindow(process.argv.includes('--hidden') && device.get().closeToTray);
+  hideInsteadOfClosing(mainWindow);
 
   engine.start();
   // Coming back to the window is when another device's changes matter most.

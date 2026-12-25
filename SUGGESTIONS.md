@@ -167,13 +167,13 @@ The database already supports most of these; only the screens are missing.
 ## 6. Upgrades to existing sections
 
 **Calendar and Time Table**
-- [x] **F1. Week and day views** with drag to move or resize 🖥️ `L`
-- [x] **F2. Show everything with a date**: tasks, goals, milestones and appointments, each switchable 🔁 `M`
-- [x] **F3. Windows notifications and tray icon** for events and time slots 🖥️ `M`
+- [x] 🏁 **F1. Week and day views** with drag to move or resize 🖥️ `L`
+- [x] 🏁 **F2. Show everything with a date**: tasks, goals, milestones and appointments, each switchable 🔁 `M`
+- [x] 🏁 **F3. Windows notifications and tray icon** for events and time slots 🖥️ `M`
 - [x] 🏁 **F4. Custom reminders per event** (10 min, 1 hour, 1 day) 🔁 `S`
-- [x] **F5. Google Calendar or .ics import/export** 🔁 `L`
-- [x] **F6. Drag time slots, and warn when they overlap** 🖥️ `M`
-- [x] **F7. Automatic table switch**, for example "Holiday" between two dates 🔁 `S`
+- [x] 🏁 **F5. Google Calendar or .ics import/export** 🔁 `L`
+- [x] 🏁 **F6. Drag time slots, and warn when they overlap** 🖥️ `M`
+- [x] 🏁 **F7. Automatic table switch**, for example "Holiday" between two dates 🔁 `S`
 
 **Library**
 - [x] **F8. Search, sort, tags and status filter** 🔁 `M`
@@ -214,15 +214,15 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] 🏁 **G2. One-tap Quick Task** 📱 `S`: today it's More → Goals → Edit → Add
 - [x] 🏁 **G3. Your own bottom bar**: choose the tabs. Goals and Calendar are hidden under More 📱 `S`
 - [x] **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
-- [x] **G5. Time Table screen**: other days and switching routine; mobile only shows today 📱 `M`
+- [x] 🏁 **G5. Time Table screen**: other days and switching routine; mobile only shows today 📱 `M`
 - [x] 🏁 **G6. Log health on the phone**: exercise done, weight, food 📱 `M`
 - [x] **G7. Tap a job to open it**: job cards do nothing when tapped 📱 `S`
 - [x] **G8. Full Entertainment, Earning and Food details**: currently cut short or missing 📱 `S`
 - [x] **G9. Fingerprint or PIN lock** 📱 `M`
 - [x] **G10. Pull down to refresh, swipe to finish or delete** 📱 `M`
-- [x] **G11. Buttons on notifications**: Done, Snooze 📱 `M`
-- [x] **G12. More reminders**: tasks, birthdays, appointments 📱 `S`
-- [x] **G13. Sync when the app comes back to the front**, not only at startup 📱 `S`
+- [x] 🏁 **G11. Buttons on notifications**: Done, Snooze 📱 `M`
+- [x] 🏁 **G12. More reminders**: tasks, birthdays, appointments 📱 `S`
+- [x] 🏁 **G13. Sync when the app comes back to the front**, not only at startup 📱 `S`
 - [x] **G14. Share PDFs and images into the app** 📱 `M`
 - [x] **G15. Larger touch targets and light vibration** 📱 `S`
 - [x] **G16. Tablet and landscape layout** 📱 `M`

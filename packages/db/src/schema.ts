@@ -424,6 +424,8 @@ export const SCHEMA_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS timeTables (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    autoFrom TEXT,
+    autoTo TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -705,6 +707,8 @@ export const COLUMN_MIGRATIONS: [table: string, column: string, definition: stri
   ['goals', 'completedAt', 'TEXT'],
   ['books', 'finishedAt', 'TEXT'],
   ['timeSlots', 'areaId', 'TEXT'],
+  ['timeTables', 'autoFrom', 'TEXT'],
+  ['timeTables', 'autoTo', 'TEXT'],
 ];
 
 /** Live digests, replaced wholesale on every refresh. Their deletions aren't worth a tombstone. */

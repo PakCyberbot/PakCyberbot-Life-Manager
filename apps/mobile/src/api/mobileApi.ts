@@ -14,6 +14,7 @@
 // LifeManagerApi shape is still implemented so the type contract stays
 // honest rather than silently narrowed.
 
+import { rescheduleReminders } from '../notifications/reminders';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Device } from '@capacitor/device';
@@ -326,6 +327,9 @@ function buildSystem(): SystemApi {
     },
     onBookmarkUpdate: () => () => {},
     openLocalPath: async () => ({ ok: false, error: NOT_AVAILABLE }),
+    getDeviceSettings: async () => null,
+    setDeviceSettings: async () => ({ closeToTray: false, startWithWindows: false }),
+    onOpenRequest: () => () => {},
     saveFile: async ({ name, base64 }) => {
       try {
         const { uri } = await Filesystem.writeFile({ path: name, data: base64, directory: Directory.Cache });
@@ -578,7 +582,10 @@ const ai: AiApi = {
 export function buildMobileApi(store: MobileDataStore): LifeManagerApi {
   const backups = createMobileBackups(store);
   const { engine, ...drive } = createMobileDriveSync(store, backups);
-  const markChanged = () => engine.markChanged();
+  const markChanged = () => {
+    engine.markChanged();
+    rescheduleReminders();
+  };
 
   // Android may suspend or kill the app soon after it leaves the screen, so finish a pending upload
   // right away. Coming back is when another device's changes matter most.
