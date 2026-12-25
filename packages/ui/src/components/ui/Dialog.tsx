@@ -21,12 +21,15 @@ export function Dialog({
   title,
   children,
   className,
+  savesAsYouGo = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   className?: string;
+  /** Changes in here are stored immediately, so closing never loses anything. */
+  savesAsYouGo?: boolean;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -38,6 +41,7 @@ export function Dialog({
   const requestClose = async () => {
     if (
       edited.current &&
+      !savesAsYouGo &&
       !(await askConfirm({
         title: 'Close without saving?',
         message: 'What you typed here will be lost.',

@@ -25,7 +25,7 @@ import {
   useVideosStore,
   useWebLinksStore,
 } from '@life-manager/core';
-import { formatDate, relativeDayLabel, type MindMapNode, type MindMapRefType } from '@life-manager/shared';
+import { formatDate, nextOccurrence, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, type MindMapNode, type MindMapRefType } from '@life-manager/shared';
 import { ProgressBar } from '../ui/ProgressBar';
 import { prepareImage } from './mindmapGeometry';
 
@@ -237,8 +237,10 @@ export function resolveRef(node: MindMapNode, data: MindMapRefData): ResolvedRef
     case 'event': {
       const e = data.events.find((x) => x.id === id);
       if (!e) return snapshot(data.eventsLoaded);
-      const when = `${relativeDayLabel(e.startAt, new Date())}${e.allDay ? '' : ` · ${new Date(e.startAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`}`;
-      return { title: e.title, subtitle: when, done: new Date(e.endAt ?? e.startAt).getTime() < Date.now(), missing: false };
+      const now = new Date();
+      const next = nextOccurrence(e, now);
+      const when = next ? `${relativeDayLabel(toLocalDateKey(next.start), now)} · ${occurrenceTimeLabel(next)}` : formatDate(e.startAt);
+      return { title: e.title, subtitle: when, done: !next, missing: false };
     }
     default:
       return snapshot(false);

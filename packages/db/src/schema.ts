@@ -29,6 +29,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     title TEXT NOT NULL,
     dueDate TEXT,
     completed INTEGER NOT NULL DEFAULT 0,
+    position INTEGER,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -53,6 +54,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     linkHostname TEXT,
     linkTargetId TEXT,
     assignedWatchlist INTEGER NOT NULL DEFAULT 0,
+    completedAt TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -67,6 +69,10 @@ export const SCHEMA_STATEMENTS: string[] = [
     color TEXT NOT NULL DEFAULT 'blue',
     linkedGoalId TEXT,
     linkedTaskId TEXT,
+    repeat TEXT NOT NULL DEFAULT 'none',
+    repeatUntil TEXT,
+    skipDates TEXT,
+    reminders TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -562,6 +568,12 @@ export const COLUMN_MIGRATIONS: [table: string, column: string, definition: stri
   ['links', 'updatedAt', 'TEXT'],
   ['links', 'deletedAt', 'TEXT'],
   ['settings', 'updatedAt', 'TEXT'],
+  ['events', 'repeat', "TEXT NOT NULL DEFAULT 'none'"],
+  ['events', 'repeatUntil', 'TEXT'],
+  ['events', 'skipDates', 'TEXT'],
+  ['events', 'reminders', 'TEXT'],
+  ['milestones', 'position', 'INTEGER'],
+  ['tasks', 'completedAt', 'TEXT'],
 ];
 
 /** Live digests, replaced wholesale on every refresh. Their deletions aren't worth a tombstone. */

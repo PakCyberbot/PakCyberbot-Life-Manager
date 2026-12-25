@@ -362,7 +362,7 @@ function TimeTablesDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Time tables">
+    <Dialog open={open} onClose={onClose} title="Time tables" savesAsYouGo>
       <div className="space-y-3">
         <p className="text-xs text-muted">
           Keep a separate routine for Normal, Holiday, Leave, Resting — whatever you need — and switch between them any time.

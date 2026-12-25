@@ -95,7 +95,7 @@ export function App() {
         if (value === 'on') void scheduleTimeTableNotifications(slots.filter((s) => s.tableId === activeTableId));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, timeTableLoaded]);
+  }, [loaded, timeTableLoaded, slots, activeTableId]);
 
   // Same reschedule-on-boot pattern as Time Table above, for Calendar's own 1-day-before/at-time
   // notification pair.
@@ -107,7 +107,7 @@ export function App() {
         if (value === 'on') void scheduleCalendarNotifications(events);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, calendarLoaded]);
+  }, [loaded, calendarLoaded, events]);
 
   return (
     <ThemeProvider>

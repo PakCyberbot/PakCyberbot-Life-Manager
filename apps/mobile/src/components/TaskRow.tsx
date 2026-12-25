@@ -1,7 +1,7 @@
 import { BookOpen, FileWarning, Link2, Play } from 'lucide-react';
-import { getApi, useUiFocusStore } from '@life-manager/core';
-import { formatDate, type Task, type TaskPriority } from '@life-manager/shared';
-import { Badge } from '@life-manager/ui';
+import { getApi, useTasksStore, useUiFocusStore } from '@life-manager/core';
+import { type Task, type TaskPriority } from '@life-manager/shared';
+import { Badge, DueText } from '@life-manager/ui';
 import clsx from 'clsx';
 import type { MobileScreenId } from '../navigation';
 
@@ -47,6 +47,15 @@ export function TaskRow({
 
   return (
     <div className={clsx('flex items-center gap-2.5 rounded-lg bg-background px-3 py-2.5 text-sm', className)}>
+      <label className="-my-2.5 -ml-3 flex shrink-0 items-center py-3 pl-3 pr-1">
+        <input
+          type="checkbox"
+          checked={task.status === 'done'}
+          aria-label={`Done: ${task.title}`}
+          onChange={(e) => useTasksStore.getState().setStatus(task.id, e.target.checked ? 'done' : 'todo')}
+          className="h-5 w-5 rounded border-border accent-current text-accentGoals"
+        />
+      </label>
       <div
         className={clsx('min-w-0 flex-1', openable && 'active:opacity-60')}
         onClick={openable ? () => openTaskLink(task, onNavigate) : undefined}
@@ -56,7 +65,7 @@ export function TaskRow({
           {task.title}
         </p>
         <p className="truncate text-xs text-muted">
-          {task.dueDate ? formatDate(task.dueDate) : 'No due date'}
+          {task.dueDate ? <DueText date={task.dueDate} done={task.status === 'done'} /> : 'No due date'}
           {isFileLink && task.linkHostname ? ` · on ${task.linkHostname}` : ''}
         </p>
       </div>

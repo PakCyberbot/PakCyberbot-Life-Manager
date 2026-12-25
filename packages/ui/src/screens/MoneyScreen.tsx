@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Gift, Minus, Pencil, Plane, Plus, Repeat, ShoppingBag, TrendingUp, Trash2, Wallet } from 'lucide-react';
+import { Gift, Pencil, Plane, Plus, Repeat, ShoppingBag, TrendingUp, Trash2, Wallet } from 'lucide-react';
 import { computeTotalSavings, useMoneyStore, useSettingsStore } from '@life-manager/core';
 import {
   formatCurrency,
   formatDate,
   isSameMonth,
-  type SavingsEntryType,
+  parseLocalDate,
+  type SavingsEntry,
   type WishlistCategory,
   type WishlistItem,
   type WishlistPriority,
@@ -15,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
+import { EntryDialog } from '../components/money/EntryDialog';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import clsx from 'clsx';
@@ -27,16 +29,11 @@ const CATEGORY_META: Record<WishlistCategory, { label: string; icon: typeof Shop
   other: { label: 'Other', icon: Gift },
 };
 
-const STATUS_TONE: Record<WishlistStatus, 'default' | 'success' | 'danger'> = {
-  planned: 'default',
-  done: 'success',
-  cancelled: 'danger',
-};
-
 export function MoneyScreen() {
   const { entries, wishlist, fetchAll, removeEntry, setWishlistStatus, removeWishlistItem, loaded } = useMoneyStore();
   const { currency: defaultCurrency, loaded: settingsLoaded, load: loadSettings } = useSettingsStore();
-  const [entryDialogOpen, setEntryDialogOpen] = useState(false);
+  /** Open for a new entry (null) or an existing one. */
+  const [entryForm, setEntryForm] = useState<{ entry: SavingsEntry | null } | null>(null);
   const [wishlistDialogOpen, setWishlistDialogOpen] = useState(false);
   const [editingWishlistItem, setEditingWishlistItem] = useState<WishlistItem | null>(null);
 
@@ -56,7 +53,6 @@ export function MoneyScreen() {
     () => monthEntries.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0),
     [monthEntries]
   );
-  const sortedEntries = useMemo(() => [...entries].sort((a, b) => b.date.localeCompare(a.date)), [entries]);
   const activeWishlist = wishlist.filter((w) => w.status === 'planned');
   const wishlistTotal = activeWishlist.reduce((s, w) => s + (w.estimatedCost ?? 0), 0);
   // Split into two sections, needs first — same "group by a field, render each as its own
@@ -75,7 +71,7 @@ export function MoneyScreen() {
           <Button variant="outline" size="sm" onClick={() => setWishlistDialogOpen(true)}>
             <Plus size={14} /> Wishlist item
           </Button>
-          <Button size="sm" onClick={() => setEntryDialogOpen(true)}>
+          <Button size="sm" onClick={() => setEntryForm({ entry: null })}>
             <Plus size={14} /> Add / Expense
           </Button>
         </div>
@@ -99,32 +95,7 @@ export function MoneyScreen() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>History</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5">
-            {sortedEntries.length === 0 ? (
-              <p className="text-sm text-muted">Nothing logged yet — add your first amount.</p>
-            ) : (
-              sortedEntries.slice(0, 12).map((e) => (
-                <div key={e.id} className="flex items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{e.note || (e.type === 'add' ? 'Added' : 'Expense')}</p>
-                    <p className="text-xs text-muted">{formatDate(e.date)}</p>
-                  </div>
-                  <span className={e.type === 'expense' ? 'font-medium text-red-500' : 'font-medium text-emerald-500'}>
-                    {e.type === 'expense' ? '-' : '+'}
-                    {formatCurrency(e.amount, defaultCurrency)}
-                  </span>
-                  <button onClick={() => removeEntry(e.id)} className="text-muted hover:text-red-500">
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+        <HistoryCard entries={entries} currency={defaultCurrency} onEdit={(entry) => setEntryForm({ entry })} onRemove={removeEntry} />
 
         <Card>
           <CardHeader>
@@ -179,12 +150,96 @@ export function MoneyScreen() {
         </Card>
       </div>
 
-      <NewEntryDialog open={entryDialogOpen} onClose={() => setEntryDialogOpen(false)} />
+      {entryForm && <EntryDialog entry={entryForm.entry} onClose={() => setEntryForm(null)} />}
       <NewWishlistDialog open={wishlistDialogOpen} onClose={() => setWishlistDialogOpen(false)} />
       {editingWishlistItem && (
         <EditWishlistDialog item={editingWishlistItem} onClose={() => setEditingWishlistItem(null)} />
       )}
     </div>
+  );
+}
+
+const HISTORY_PREVIEW = 12;
+
+/** Every entry, newest first: a short list until you ask for all, or search, or pick a month. */
+function HistoryCard({
+  entries,
+  currency,
+  onEdit,
+  onRemove,
+}: {
+  entries: SavingsEntry[];
+  currency: string;
+  onEdit: (e: SavingsEntry) => void;
+  onRemove: (id: string) => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const [month, setMonth] = useState('all');
+  const [query, setQuery] = useState('');
+
+  const months = useMemo(() => [...new Set(entries.map((e) => e.date.slice(0, 7)))].sort().reverse(), [entries]);
+  const found = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries
+      .filter((e) => (month === 'all' || e.date.startsWith(month)) && (!q || (e.note ?? '').toLowerCase().includes(q) || String(e.amount).includes(q)))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  }, [entries, month, query]);
+  const filtered = month !== 'all' || query.trim() !== '';
+  const shown = showAll || filtered ? found : found.slice(0, HISTORY_PREVIEW);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>History</CardTitle>
+        {filtered && <span className="text-xs text-muted">Net {formatCurrency(computeTotalSavings(found), currency)}</span>}
+      </CardHeader>
+      <CardContent className="space-y-1.5">
+        {entries.length > 0 && (
+          <div className="mb-2 flex gap-2">
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search notes or amounts" aria-label="Search history" className="h-8 !py-1 !text-xs" />
+            <div className="w-36 shrink-0">
+              <Select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month" className="h-8 !py-1 !text-xs">
+                <option value="all">All months</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {parseLocalDate(`${m}-01`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        )}
+        {entries.length === 0 ? (
+          <p className="text-sm text-muted">Nothing logged yet — add your first amount.</p>
+        ) : shown.length === 0 ? (
+          <p className="text-sm text-muted">Nothing matches.</p>
+        ) : (
+          shown.map((e) => (
+            <div key={e.id} className="flex items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-sm">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{e.note || (e.type === 'add' ? 'Added' : 'Expense')}</p>
+                <p className="text-xs text-muted">{formatDate(e.date)}</p>
+              </div>
+              <span className={e.type === 'expense' ? 'font-medium text-red-500' : 'font-medium text-emerald-500'}>
+                {e.type === 'expense' ? '-' : '+'}
+                {formatCurrency(e.amount, currency)}
+              </span>
+              <button onClick={() => onEdit(e)} title="Edit" className="text-muted hover:text-foreground">
+                <Pencil size={13} />
+              </button>
+              <button onClick={() => onRemove(e.id)} title="Delete" className="text-muted hover:text-red-500">
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))
+        )}
+        {!filtered && found.length > HISTORY_PREVIEW && (
+          <Button variant="ghost" size="sm" onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show less' : `Show all ${found.length}`}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -203,7 +258,7 @@ function WishlistRow({
   onEdit: () => void;
   onRemove: () => void;
 }) {
-  const { label, icon: Icon } = CATEGORY_META[w.category];
+  const { label, icon: Icon } = CATEGORY_META[w.category] ?? CATEGORY_META.other;
   return (
     <div
       className={clsx('flex items-center gap-3 rounded-lg bg-background px-3 py-2.5', w.status !== 'planned' && 'opacity-60')}
@@ -219,7 +274,6 @@ function WishlistRow({
           {w.notes ? ` · ${w.notes}` : ''}
         </p>
       </div>
-      <Badge tone={STATUS_TONE[w.status]}>{w.status}</Badge>
       <div className="w-28 shrink-0">
         <Select value={w.status} onChange={(e) => onStatusChange(e.target.value as WishlistStatus)} className="h-7 !py-1 !text-xs">
           <option value="planned">Planned</option>
@@ -234,65 +288,6 @@ function WishlistRow({
         <Trash2 size={13} />
       </button>
     </div>
-  );
-}
-
-function NewEntryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addEntry } = useMoneyStore();
-  const [amount, setAmount] = useState('');
-  const [type, setType] = useState<SavingsEntryType>('add');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [note, setNote] = useState('');
-
-  const submit = async () => {
-    const numericAmount = Number(amount);
-    if (!numericAmount) return;
-    await addEntry({ amount: numericAmount, type, date, note: note.trim() || null });
-    setAmount('');
-    setNote('');
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="Add to savings or log an expense">
-      <div className="space-y-3">
-        <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
-          {(['add', 'expense'] as SavingsEntryType[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setType(t)}
-              className={clsx(
-                'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-                type === t ? 'bg-surface text-accentMoney shadow-sm' : 'text-muted hover:text-foreground'
-              )}
-            >
-              {t === 'add' ? <Plus size={14} /> : <Minus size={14} />}
-              {t === 'add' ? 'Add amount' : 'Expense'}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Amount">
-            <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus />
-          </Field>
-          <Field label="Date">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Note (optional)">
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Salary, groceries" />
-        </Field>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={!Number(amount)}>
-            {type === 'add' ? 'Add' : 'Log expense'}
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 

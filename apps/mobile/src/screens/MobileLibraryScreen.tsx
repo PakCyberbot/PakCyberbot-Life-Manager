@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Download, FileWarning, Globe, Pencil, Play, Plus, Trash2, Upload } from 'lucide-react';
 import { getApi, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
-import type { Book, VideoKind, WebLinkReadLength, WebLinkStatus, VideoStatus, Video, WebLink } from '@life-manager/shared';
+import type { Book, BookStatus, VideoKind, WebLinkReadLength, WebLinkStatus, VideoStatus, Video, WebLink } from '@life-manager/shared';
 import { Card, Badge, Button, Dialog, Field, Input, Switch, Textarea, EmptyState } from '@life-manager/ui';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import clsx from 'clsx';
@@ -103,6 +103,7 @@ export function MobileLibraryScreen() {
     const localPath = resolveLocalPath(book);
     if (!localPath) return;
     setOpenError(null);
+    void useBooksStore.getState().markOpened(book);
     // MobilePdfReaderScreen reads book.filePath directly — hand it the *resolved* path (which may
     // come from this device's own bookLocalFiles entry, not the book's legacy filePath/hostname
     // pair) rather than changing that component's own contract.
@@ -301,6 +302,16 @@ function BooksList({
             <div className="flex items-start justify-between gap-1 p-2.5">
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 text-xs font-medium leading-snug">{b.title}</p>
+                <select
+                  value={b.status}
+                  aria-label="Reading status"
+                  onChange={(e) => useBooksStore.getState().updateBook(b.id, { status: e.target.value as BookStatus })}
+                  className="mt-1 w-fit rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px]"
+                >
+                  <option value="to-read">To read</option>
+                  <option value="reading">Reading</option>
+                  <option value="finished">Finished</option>
+                </select>
                 {onOtherHost && !fileMissing && <p className="mt-1 truncate text-[10px] text-muted">on {b.hostname}</p>}
                 {fileMissing && <p className="mt-1 truncate text-[10px] text-red-500">File missing on this device</p>}
                 {!openable && !b.driveFileId && <p className="mt-1 truncate text-[10px] text-muted">No file linked</p>}

@@ -58,7 +58,7 @@ export function NewsCategoriesDialog({ open, onClose }: { open: boolean; onClose
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="News & Updates categories" className="max-w-xl">
+    <Dialog open={open} onClose={onClose} title="News & Updates categories" className="max-w-xl" savesAsYouGo>
       <div className="space-y-4">
         <p className="flex items-start gap-2 text-sm text-muted">
           <Newspaper size={16} className="mt-0.5 shrink-0" />

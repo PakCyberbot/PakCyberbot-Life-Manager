@@ -12,7 +12,7 @@ import clsx from 'clsx';
 // would be unreadable at this size, so the ring communicates *coverage*
 // while the legend carries the *labels*).
 
-const CLOCK_SIZE = 200;
+const CLOCK_SIZE = 216; // leaves room for the numbers outside the ring
 const RING_RADIUS = 78;
 const RING_WIDTH = 16;
 const CENTER = CLOCK_SIZE / 2;

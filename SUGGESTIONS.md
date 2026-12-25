@@ -1,7 +1,7 @@
 # SUGGESTIONS
 
 Ideas and fixes for the desktop and mobile apps, based on v1.4.1 (reviewed 25 December 2026).
-Nothing here has been built. **Tick what you want** (`- [ ]` → `- [x]`), then ask Claude Code to build the ticked items. You can write notes under any item.
+Items marked 🏁 are built. **Tick what you want** (`- [ ]` → `- [x]`), then ask Claude Code to build the ticked items. You can write notes under any item.
 
 **Size:** `S` = small change · `M` = a proper feature · `L` = big, best done alone
 **Where:** 🖥️ desktop · 📱 mobile · 🔁 both
@@ -21,70 +21,70 @@ Nothing here has been built. **Tick what you want** (`- [ ]` → `- [x]`), then 
 
 ## 1. Fix first: your data
 
-- [x] **A1. App can fail to open when offline** ✅ 🖥️ `S`
+- [x] 🏁 **A1. App can fail to open when offline** ✅ 🖥️ `S`
   With Auto Sync on and Drive connected, startup contacts Google before creating the window. With no internet that call throws an error nothing catches, so the window is never created. I confirmed the uncaught error with a simulated network failure, not in the installed app. Fix: catch it, open anyway, and show "offline, will sync later".
-- [x] **A2. Stop sync from overwriting newer data** 🔍 🔁 `M`
+- [x] 🏁 **A2. Stop sync from overwriting newer data** 🔍 🔁 `M`
   Push never checks whether Drive has a newer copy. If you edit on the phone and the PC before either one syncs, one side's edits are silently lost. Fix: check first, then ask "keep this device / keep Drive / save both".
-- [x] **A3. Allow only one running copy of the desktop app** 🔍 🖥️ `S`
+- [x] 🏁 **A3. Allow only one running copy of the desktop app** 🔍 🖥️ `S`
   Each open copy holds the whole database in memory, so two copies overwrite each other's changes. Opening it again should bring the existing window to the front.
-- [x] **A4. Automatic backups** 🔍 🖥️ `M`
+- [x] 🏁 **A4. Automatic backups** 🔍 🖥️ `M`
   Keep dated local copies (for example 7 daily and 4 weekly), plus one before every pull or import, with a "Restore from…" list in Settings. Today a pull or import on desktop replaces everything with no copy kept.
-- [x] **A5. Safer saving on desktop** 🔍 🖥️ `S`
+- [x] 🏁 **A5. Safer saving on desktop** 🔍 🖥️ `S`
   The database file is overwritten directly. A crash or power cut during a save could damage it. Write to a temporary file, then swap it in.
-- [x] **A6. Undo and Trash** 🔁 `M`
+- [x] 🏁 **A6. Undo and Trash** 🔁 `M`
   Most delete buttons act immediately, with no question and no undo. Add a "Deleted · Undo" message and a 30-day Trash. Most deletes only mark the row as deleted, so much of this already exists underneath.
-- [x] **A7. Sync you can see** 🔍 🔁 `M`
+- [x] 🏁 **A7. Sync you can see** 🔍 🔁 `M`
   A small cloud icon: synced / syncing / waiting / failed / reconnect needed. Failed background pushes are currently hidden, and "Connected" only means a login was saved, not that it still works.
-- [x] **A8. One broken row shouldn't blank the whole app** ✅ 🔁 `S`
+- [x] 🏁 **A8. One broken row shouldn't blank the whole app** ✅ 🔁 `S`
   One invalid value in my test data turned the entire window white. Add an error screen per section with "Reload" and "Export backup".
-- [x] **A9. True merge sync** 🔁 `L`
+- [x] 🏁 **A9. True merge sync** 🔁 `L`
   Merge row by row instead of replacing the whole file, so both devices' edits survive. A2 is the cheap protection; this is the full solution.
 
 ## 2. Bugs
 
-- [x] **B1. Book status can never change** 🔍 🔁 `S`
+- [x] 🏁 **B1. Book status can never change** 🔍 🔁 `S`
   Nothing in either app sets "reading" or "finished", so every book stays "to-read". Add the dropdown that videos have, and switch to "reading" when a book is first opened.
-- [x] **B2. Deleting a goal strands its tasks** ✅ 🔁 `S`
+- [x] 🏁 **B2. Deleting a goal strands its tasks** ✅ 🔁 `S`
   They stay attached to the deleted goal, so they don't appear in Quick Tasks. Ask: delete them too, or move them to Quick Tasks?
-- [x] **B3. All-day events archive too early** ✅ 🔁 `S`
+- [x] 🏁 **B3. All-day events archive too early** ✅ 🔁 `S`
   In Pakistan time, today's all-day event moves to Archived at 5 am. Timed events with no end time archive the minute they start.
-- [x] **B4. Wrong date after midnight** 🔍 🔁 `S`
+- [x] 🏁 **B4. Wrong date after midnight** 🔍 🔁 `S`
   Between 12 am and 5 am, new savings entries and completed wishlist purchases (both apps) and new weight entries (desktop) default to yesterday.
-- [x] **B5. Wishlist cost changes don't always reach Savings** ✅ 🔁 `S`
+- [x] 🏁 **B5. Wishlist cost changes don't always reach Savings** ✅ 🔁 `S`
   Adding a cost to a finished item creates no expense. Clearing the cost leaves the old expense there.
-- [x] **B6. Time Table reminders may open an Android settings page** 🔍 📱 `S`
+- [x] 🏁 **B6. Time Table reminders may open an Android settings page** 🔍 📱 `S`
   Calendar reminders already have the fix for this; Time Table reminders don't. On Android 12+ without the "Alarms & reminders" permission, it can happen each time the app starts.
-- [x] **B7. "Upcoming events" never goes above 3** ✅ 🔁 `S`
+- [x] 🏁 **B7. "Upcoming events" never goes above 3** ✅ 🔁 `S`
   The dashboard counts a list already cut to three.
-- [x] **B8. The "12" is cut off on the Classic clock** ✅ 🔁 `S`
-- [x] **B9. Dashboard ignores event colours** ✅ 🔁 `S`
+- [x] 🏁 **B8. The "12" is cut off on the Classic clock** ✅ 🔁 `S`
+- [x] 🏁 **B9. Dashboard ignores event colours** ✅ 🔁 `S`
   Every event has a blue dot, whatever colour you picked.
-- [x] **B10. Closing quote mark floats at the far right** ✅ 🔁 `S`
+- [x] 🏁 **B10. Closing quote mark floats at the far right** ✅ 🔁 `S`
   On the quote card it should follow the last word.
-- [x] **B11. Sidebar is too tall for the smallest window** ✅ 🖥️ `S`
+- [x] 🏁 **B11. Sidebar is too tall for the smallest window** ✅ 🖥️ `S`
   The bottom is cut off, and zooming in makes it worse. Make the menu scroll.
-- [x] **B12. Weight change mixes kg and lb** 🔍 🖥️ `S`
+- [x] 🏁 **B12. Weight change mixes kg and lb** 🔍 🖥️ `S`
   It also always shows gaining as red, which is wrong if you're trying to gain. Let me set a target instead.
-- [x] **B13. Esc closes two popups at once** 🔍 🖥️ `S`
+- [x] 🏁 **B13. Esc closes two popups at once** 🔍 🖥️ `S`
   Pressing Esc in a task popup also closes the goal behind it. Clicking outside a popup also throws away what you typed.
-- [x] **B14. "No AI info, configure a provider" when the call simply failed** 🔍 🖥️ `S`
+- [x] 🏁 **B14. "No AI info, configure a provider" when the call simply failed** 🔍 🖥️ `S`
   Food and Entertainment should show the real reason and a Retry button.
-- [x] **B15. Outdated text in Settings** ✅ 🖥️ `S`
+- [x] 🏁 **B15. Outdated text in Settings** ✅ 🖥️ `S`
   "What's coming next", "accounts in Money", and "see the chat for exact steps" no longer make sense. Replace the last one with real Google setup steps.
 
 ## 3. Finish what's half-built
 
 The database already supports most of these; only the screens are missing.
 
-- [x] **C1. Full event editing** 🖥️ `S`: end time, description, and changing the date
-- [x] **C2. Repeating events** 🔁 `M`: daily, weekly, monthly, yearly
-- [x] **C3. Edit savings entries, exercises and appointments** 🖥️ `S`: today you must delete and re-add them
-- [x] **C4. Milestones: rename, due date, drag to reorder** 🖥️ `S`
-- [x] **C5. Full savings history** 🖥️ `S`: only 12 entries are shown; add "show all", month filter and search
-- [x] **C6. Attach or replace a PDF on an existing book, and rename it** 🖥️ `S`
-- [x] **C7. Edit videos and web links on desktop** 🖥️ `S`: mobile can already do this
-- [x] **C8. Filter and sort Goals** 🖥️ `S`: active / completed, category, due date; completed ones collapse
-- [x] **C9. Hide completed quick tasks** 🔁 `S`: "Show done" switch and "Clear completed"
+- [x] 🏁 **C1. Full event editing** 🖥️ `S`: end time, description, and changing the date
+- [x] 🏁 **C2. Repeating events** 🔁 `M`: daily, weekly, monthly, yearly
+- [x] 🏁 **C3. Edit savings entries, exercises and appointments** 🖥️ `S`: today you must delete and re-add them
+- [x] 🏁 **C4. Milestones: rename, due date, drag to reorder** 🖥️ `S`
+- [x] 🏁 **C5. Full savings history** 🖥️ `S`: only 12 entries are shown; add "show all", month filter and search
+- [x] 🏁 **C6. Attach or replace a PDF on an existing book, and rename it** 🖥️ `S`
+- [x] 🏁 **C7. Edit videos and web links on desktop** 🖥️ `S`: mobile can already do this
+- [x] 🏁 **C8. Filter and sort Goals** 🖥️ `S`: active / completed, category, due date; completed ones collapse
+- [x] 🏁 **C9. Hide completed quick tasks** 🔁 `S`: "Show done" switch and "Clear completed"
 
 ## 4. Design and feel
 
@@ -102,7 +102,7 @@ The database already supports most of these; only the screens are missing.
   It's one page about six screens long. Split it: General · Sync & Backup · AI · News & Jobs · Library.
 - [x] **D7. Movable dashboard cards** 🖥️ `M`
   Choose, reorder and resize cards.
-- [x] **D8. Show urgency** ✅ 🔁 `S`
+- [x] 🏁 **D8. Show urgency** ✅ 🔁 `S`
   An overdue goal looks the same as any other. Use red for overdue, amber for soon, and plain words such as "6 days late".
 - [x] **D9. Charts** 🔁 `M`
   Savings over time, spending by month, weight trend, tasks finished per week.
@@ -170,7 +170,7 @@ The database already supports most of these; only the screens are missing.
 - [x] **F1. Week and day views** with drag to move or resize 🖥️ `L`
 - [x] **F2. Show everything with a date**: tasks, goals, milestones and appointments, each switchable 🔁 `M`
 - [x] **F3. Windows notifications and tray icon** for events and time slots 🖥️ `M`
-- [x] **F4. Custom reminders per event** (10 min, 1 hour, 1 day) 🔁 `S`
+- [x] 🏁 **F4. Custom reminders per event** (10 min, 1 hour, 1 day) 🔁 `S`
 - [x] **F5. Google Calendar or .ics import/export** 🔁 `L`
 - [x] **F6. Drag time slots, and warn when they overlap** 🖥️ `M`
 - [x] **F7. Automatic table switch**, for example "Holiday" between two dates 🔁 `S`
@@ -210,7 +210,7 @@ The database already supports most of these; only the screens are missing.
 
 You chose to keep mobile mostly view-only, so tick only what you'd really use on the phone.
 
-- [x] **G1. Add and edit Calendar events** 📱 `M`
+- [x] 🏁 **G1. Add and edit Calendar events** 📱 `M`
 - [x] **G2. One-tap Quick Task** 📱 `S`: today it's More → Goals → Edit → Add
 - [x] **G3. Your own bottom bar**: choose the tabs. Goals and Calendar are hidden under More 📱 `S`
 - [x] **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
@@ -247,7 +247,7 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] **I2. Leave keys out of exported backups** 🔁 `S`: works as a quick improvement before I1
 - [x] **I3. Password-protected backups** 🔁 `M`
 - [x] **I4. App lock on desktop** 🖥️ `M`
-- [x] **I5. Only open safe links** 🖥️ `S`: links, including ones from news feeds, go to Windows without checking that they are http or https
+- [x] 🏁 **I5. Only open safe links** 🖥️ `S`: links, including ones from news feeds, go to Windows without checking that they are http or https
 - [x] **I6. Upgrade Electron** 🖥️ `M`: version 31 no longer gets security updates
 - [ ] **I7. Stronger Google sign-in and website preview windows** 🔁 `S`: add PKCE/state checks to sign-in and limit what preview pages can open
 - [x] **I8. Privacy mode** 🔁 `S`: one click hides money and health numbers, useful when recording videos

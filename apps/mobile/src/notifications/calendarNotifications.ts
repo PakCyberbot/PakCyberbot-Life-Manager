@@ -7,7 +7,7 @@
 
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import type { CalendarEvent } from '@life-manager/shared';
-import { isPastEvent } from '@life-manager/shared';
+import { remindersBetween, toLocalDateKey } from '@life-manager/shared';
 
 // Tags every notification this feature schedules, so cancel/reschedule only ever touches its own
 // notifications — same discipline as timeTableNotifications.ts's own SOURCE_TAG.
@@ -25,7 +25,9 @@ const CHANNEL_ID = 'calendarEvents';
 /** Settings key (via the existing settings.get/set api, same as every other setting) — 'on'/'off'. */
 export const CALENDAR_NOTIFICATIONS_SETTING_KEY = 'mobileCalendarNotifications';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Android caps an app at 500 pending alarms, and repeating events never run out. */
+const DAYS_AHEAD = 60;
+const MAX_SCHEDULED = 200;
 
 /** Same djb2-style deterministic string hash as timeTableNotifications.ts's own
  * slotNotificationId — duplicated here rather than factored out, matching this app's existing
@@ -63,16 +65,10 @@ async function cancelBySource(): Promise<void> {
   }
 }
 
-/** Requests notification permission (if not already granted), creates the dedicated channel if
- * needed, and replaces every previously-scheduled Calendar notification with a fresh pair
- * (1-day-before + at-time) per still-future event. Already-past events are skipped outright
- * (same `isPastEvent` from packages/shared the Upcoming/Archived split uses, so "what's worth
- * notifying about" can't drift from "what's still upcoming"); the 1-day-before reminder for an
- * event already less than 24h away is skipped on its own even when the event itself still gets
- * its at-time notification — Capacitor would otherwise fire a notification whose `at` time has
- * already passed immediately on schedule, which isn't the intent of "1 day remaining". Returns
- * false (and schedules nothing) if permission is denied. */
-// Both notifications below are scheduled with `isExactNotification: false`, deliberately — real
+/** Requests notification permission, creates the channel, and replaces every scheduled Calendar
+ * notification with one per reminder due in the next weeks. Runs again whenever events change and at
+ * every start, which is what carries repeating events forward. Returns false if permission is denied. */
+// These are scheduled with `isExactNotification: false`, deliberately — real
 // bug found via live CDP debugging: `schedule()` defaults every notification's exactness to
 // `true`, and on Android 12+ without the separate "Alarms & reminders" special-access permission
 // (never granted by default, and POST_NOTIFICATIONS being granted doesn't imply it), the plugin
@@ -91,39 +87,22 @@ export async function scheduleCalendarNotifications(events: CalendarEvent[]): Pr
   await cancelBySource();
 
   const now = new Date();
-  const notifications: LocalNotificationSchema[] = [];
-
-  for (const e of events) {
-    if (isPastEvent(e, now)) continue;
-    const startMs = new Date(e.startAt).getTime();
-    if (Number.isNaN(startMs)) continue;
-
-    const beforeMs = startMs - DAY_MS;
-    if (beforeMs > now.getTime()) {
-      const timeSuffix = e.allDay
-        ? ''
-        : ` at ${new Date(startMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
-      notifications.push({
-        id: notificationIdFromString(`${e.id}:before`),
-        title: '1 day to go',
-        body: `${e.title}${timeSuffix}`,
+  const until = new Date(now.getFullYear(), now.getMonth(), now.getDate() + DAYS_AHEAD);
+  const notifications: LocalNotificationSchema[] = remindersBetween(events, now, until)
+    .slice(0, MAX_SCHEDULED)
+    .map(({ key, event, start, at, minutesBefore }) => {
+      const time = event.allDay ? '' : start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      const day = toLocalDateKey(start) === toLocalDateKey(at) ? 'Today' : 'Tomorrow';
+      return {
+        id: notificationIdFromString(key),
+        title: event.title,
+        body: minutesBefore === 0 && time ? 'Happening now.' : `${day}${time ? ` at ${time}` : ''}`,
         channelId: CHANNEL_ID,
         extra: { source: SOURCE_TAG },
         isExactNotification: false,
-        schedule: { at: new Date(beforeMs), allowWhileIdle: true },
-      });
-    }
-
-    notifications.push({
-      id: notificationIdFromString(`${e.id}:at`),
-      title: e.title,
-      body: 'Happening now.',
-      channelId: CHANNEL_ID,
-      extra: { source: SOURCE_TAG },
-      isExactNotification: false,
-      schedule: { at: new Date(startMs), allowWhileIdle: true },
+        schedule: { at, allowWhileIdle: true },
+      };
     });
-  }
 
   if (notifications.length > 0) {
     await LocalNotifications.schedule({ notifications });

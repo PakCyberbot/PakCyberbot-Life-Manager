@@ -167,7 +167,7 @@ export function MindMapInsertDialog({
   let lastSection: string | undefined;
 
   return (
-    <Dialog open onClose={onClose} title="Add from your app" className="max-w-xl">
+    <Dialog open onClose={onClose} title="Add from your app" className="max-w-xl" savesAsYouGo>
       <div className="space-y-3">
         <div className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-background p-0.5">
           {TABS.map((t) => (

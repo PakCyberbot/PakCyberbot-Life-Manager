@@ -5,6 +5,7 @@ import {
   CalendarHeart,
   Dumbbell,
   Flame,
+  Pencil,
   Play,
   Plus,
   Scale,
@@ -15,11 +16,23 @@ import {
   Trash2,
 } from 'lucide-react';
 import { getApi, useHealthStore, useSettingsStore } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, type ExerciseCategory } from '@life-manager/shared';
+import {
+  DAY_NAMES,
+  formatCurrency,
+  formatDate,
+  fromKg,
+  toKg,
+  weightChange,
+  type BodyMetric,
+  type DoctorAppointment,
+  type Exercise,
+  type ExerciseCategory,
+} from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { Dialog } from '../components/ui/Dialog';
-import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
+import { AiRetry } from '../components/ui/AiRetry';
+import { AppointmentDialog, ExerciseDialog, FoodDialog, latestUnit, MetricDialog } from '../components/health/HealthDialogs';
+import { Input } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import clsx from 'clsx';
@@ -144,10 +157,10 @@ export function HealthScreen() {
       {tab === 'food' && <FoodTab onEmptyAdd={() => setDialogOpen(true)} currency={currency} />}
       {tab === 'metrics' && <MetricsTab onEmptyAdd={() => setDialogOpen(true)} />}
 
-      {tab === 'exercise' && <NewExerciseDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />}
-      {tab === 'doctor' && <NewAppointmentDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />}
-      {tab === 'food' && <NewFoodDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />}
-      {tab === 'metrics' && <NewMetricDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />}
+      {dialogOpen && tab === 'exercise' && <ExerciseDialog onClose={() => setDialogOpen(false)} />}
+      {dialogOpen && tab === 'doctor' && <AppointmentDialog onClose={() => setDialogOpen(false)} />}
+      {dialogOpen && tab === 'food' && <FoodDialog onClose={() => setDialogOpen(false)} />}
+      {dialogOpen && tab === 'metrics' && <MetricDialog onClose={() => setDialogOpen(false)} />}
     </div>
   );
 }
@@ -182,6 +195,7 @@ function OverviewCard({
 function ExerciseTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
   const { exercises, removeExercise } = useHealthStore();
   const [dayOfWeek, setDayOfWeek] = useState(() => new Date().getDay());
+  const [editing, setEditing] = useState<Exercise | null>(null);
 
   const dayExercises = exercises.filter((e) => e.daysOfWeek.split(',').map(Number).includes(dayOfWeek));
 
@@ -221,7 +235,7 @@ function ExerciseTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
           ) : (
             <div className="space-y-1.5">
               {dayExercises.map((exercise) => {
-                const Icon = CATEGORY_ICON[exercise.category];
+                const Icon = CATEGORY_ICON[exercise.category] ?? Activity;
                 return (
                   <div key={exercise.id} className="flex items-center gap-3 rounded-lg bg-background px-3 py-2.5">
                     {exercise.videoThumbnail ? (
@@ -249,7 +263,10 @@ function ExerciseTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
                         <Play size={14} />
                       </button>
                     )}
-                    <button onClick={() => removeExercise(exercise.id)} className="shrink-0 text-muted hover:text-red-500">
+                    <button onClick={() => setEditing(exercise)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
+                      <Pencil size={13} />
+                    </button>
+                    <button onClick={() => removeExercise(exercise.id)} title="Delete" className="shrink-0 text-muted hover:text-red-500">
                       <Trash2 size={13} />
                     </button>
                   </div>
@@ -278,117 +295,17 @@ function ExerciseTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
                       .map((d) => DAY_NAMES[Number(d)]?.slice(0, 3))
                       .join(', ')}
                   </span>
+                  <button onClick={() => setEditing(exercise)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
+                    <Pencil size={13} />
+                  </button>
                 </div>
               ))}
             </div>
           )}
         </CardContent>
       </Card>
+      {editing && <ExerciseDialog exercise={editing} onClose={() => setEditing(null)} />}
     </div>
-  );
-}
-
-function NewExerciseDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addExercise } = useHealthStore();
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<ExerciseCategory>('strength');
-  const [days, setDays] = useState<Set<number>>(new Set());
-  const [durationMinutes, setDurationMinutes] = useState('');
-  const [sets, setSets] = useState('');
-  const [reps, setReps] = useState('');
-  const [notes, setNotes] = useState('');
-  const [videoUrl, setVideoUrl] = useState('');
-
-  const toggleDay = (d: number) => {
-    const next = new Set(days);
-    next.has(d) ? next.delete(d) : next.add(d);
-    setDays(next);
-  };
-
-  const submit = async () => {
-    if (!name.trim() || days.size === 0) return;
-    await addExercise({
-      name: name.trim(),
-      category,
-      daysOfWeek: [...days].sort().join(','),
-      durationMinutes: durationMinutes ? Number(durationMinutes) : null,
-      sets: sets ? Number(sets) : null,
-      reps: reps ? Number(reps) : null,
-      notes: notes.trim() || null,
-      videoUrl: videoUrl.trim() || null,
-    });
-    setName('');
-    setDays(new Set());
-    setDurationMinutes('');
-    setSets('');
-    setReps('');
-    setNotes('');
-    setVideoUrl('');
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="New exercise">
-      <div className="space-y-3">
-        <Field label="Name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Push-ups" autoFocus />
-        </Field>
-        <Field label="Category">
-          <Select value={category} onChange={(e) => setCategory(e.target.value as ExerciseCategory)}>
-            <option value="strength">Strength</option>
-            <option value="cardio">Cardio</option>
-            <option value="flexibility">Flexibility</option>
-            <option value="other">Other</option>
-          </Select>
-        </Field>
-        <Field label="Repeats on">
-          <div className="flex flex-wrap gap-1.5">
-            {DAY_NAMES.map((d, i) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => toggleDay(i)}
-                className={clsx(
-                  'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors',
-                  days.has(i) ? 'bg-accentHealth text-white' : 'bg-background text-muted hover:text-foreground'
-                )}
-              >
-                {d.slice(0, 3)}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Duration (min)">
-            <Input type="number" min={0} value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} />
-          </Field>
-          <Field label="Sets">
-            <Input type="number" min={0} value={sets} onChange={(e) => setSets(e.target.value)} />
-          </Field>
-          <Field label="Reps">
-            <Input type="number" min={0} value={reps} onChange={(e) => setReps(e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Notes (optional)">
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <Field label="Reference video (optional)">
-          <Input
-            value={videoUrl}
-            onChange={(e) => setVideoUrl(e.target.value)}
-            placeholder="Paste a YouTube link to look up proper form"
-          />
-        </Field>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={!name.trim() || days.size === 0}>
-            Add
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 
@@ -398,6 +315,7 @@ function DoctorTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
   const { appointments, removeAppointment } = useHealthStore();
   const sorted = [...appointments].sort((a, b) => a.appointmentAt.localeCompare(b.appointmentAt));
   const now = Date.now();
+  const [editing, setEditing] = useState<DoctorAppointment | null>(null);
 
   return (
     <Card>
@@ -453,7 +371,10 @@ function DoctorTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
                     </p>
                   </div>
                   {isPast && <Badge tone="default">Past</Badge>}
-                  <button onClick={() => removeAppointment(appt.id)} className="shrink-0 text-muted hover:text-red-500">
+                  <button onClick={() => setEditing(appt)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
+                      <Pencil size={13} />
+                    </button>
+                    <button onClick={() => removeAppointment(appt.id)} title="Delete" className="shrink-0 text-muted hover:text-red-500">
                     <Trash2 size={13} />
                   </button>
                 </div>
@@ -462,70 +383,15 @@ function DoctorTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
           </div>
         )}
       </CardContent>
+      {editing && <AppointmentDialog appointment={editing} onClose={() => setEditing(null)} />}
     </Card>
-  );
-}
-
-function NewAppointmentDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addAppointment } = useHealthStore();
-  const [doctorName, setDoctorName] = useState('');
-  const [specialty, setSpecialty] = useState('');
-  const [appointmentAt, setAppointmentAt] = useState('');
-  const [reason, setReason] = useState('');
-  const [notes, setNotes] = useState('');
-
-  const submit = async () => {
-    if (!doctorName.trim() || !appointmentAt) return;
-    await addAppointment({
-      doctorName: doctorName.trim(),
-      specialty: specialty.trim() || null,
-      appointmentAt: new Date(appointmentAt).toISOString(),
-      reason: reason.trim() || null,
-      notes: notes.trim() || null,
-    });
-    setDoctorName('');
-    setSpecialty('');
-    setAppointmentAt('');
-    setReason('');
-    setNotes('');
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="New doctor appointment">
-      <div className="space-y-3">
-        <Field label="Doctor name">
-          <Input value={doctorName} onChange={(e) => setDoctorName(e.target.value)} placeholder="e.g. Dr. Ahmed" autoFocus />
-        </Field>
-        <Field label="Specialty (optional)">
-          <Input value={specialty} onChange={(e) => setSpecialty(e.target.value)} placeholder="e.g. Dentist" />
-        </Field>
-        <Field label="Date & time">
-          <Input type="datetime-local" value={appointmentAt} onChange={(e) => setAppointmentAt(e.target.value)} />
-        </Field>
-        <Field label="Reason (optional)">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Annual checkup" />
-        </Field>
-        <Field label="Notes (optional)">
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={!doctorName.trim() || !appointmentAt}>
-            Add
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 
 // --- Food & Nutrition ---------------------------------------------------------
 
 function FoodTab({ onEmptyAdd, currency }: { onEmptyAdd: () => void; currency: string }) {
-  const { foods, pendingFoodIds, removeFood } = useHealthStore();
+  const { foods, pendingFoodIds, foodErrors, fetchFoodInfo, removeFood } = useHealthStore();
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -581,9 +447,7 @@ function FoodTab({ onEmptyAdd, currency }: { onEmptyAdd: () => void; currency: s
                 )}
               </div>
             ) : (
-              <p className="rounded-lg bg-background px-3 py-2.5 text-xs text-muted">
-                No AI info — configure a provider in Settings.
-              </p>
+              <AiRetry message={foodErrors[food.id] ?? 'No nutrition info yet.'} failed={!!foodErrors[food.id]} onRetry={() => fetchFoodInfo(food.id)} />
             )}
           </Card>
         ))
@@ -592,62 +456,37 @@ function FoodTab({ onEmptyAdd, currency }: { onEmptyAdd: () => void; currency: s
   );
 }
 
-function NewFoodDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addFood } = useHealthStore();
-  const [name, setName] = useState('');
-  const [quantity, setQuantity] = useState('');
-  const [price, setPrice] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const submit = async () => {
-    if (!name.trim() || !quantity.trim()) return;
-    setSubmitting(true);
-    await addFood(name.trim(), quantity.trim(), price ? Number(price) : null);
-    setSubmitting(false);
-    setName('');
-    setQuantity('');
-    setPrice('');
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="Log food">
-      <div className="space-y-3">
-        <Field label="Food name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Grilled chicken breast" autoFocus />
-        </Field>
-        <Field label="Quantity">
-          <Input value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 200g" />
-        </Field>
-        <Field label="Price (optional)">
-          <Input type="number" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-        </Field>
-        <p className="text-xs text-muted">
-          Benefits, a calorie estimate, and any considerations generate automatically after you add it.
-        </p>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={!name.trim() || !quantity.trim() || submitting}>
-            {submitting ? 'Adding…' : 'Add'}
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
 // --- Body Metrics --------------------------------------------------------------
 
 function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
-  const { metrics, removeMetric } = useHealthStore();
-  const sorted = [...metrics].sort((a, b) => b.date.localeCompare(a.date));
+  const { metrics, removeMetric, weightTargetKg, setWeightTarget } = useHealthStore();
+  const [editing, setEditing] = useState<BodyMetric | null>(null);
+  const sorted = [...metrics].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  const unit = latestUnit(metrics);
+  const target = weightTargetKg ? Number(fromKg(weightTargetKg, unit).toFixed(1)) : null;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Weight log</CardTitle>
+        <label className="flex items-center gap-2 text-xs text-muted">
+          Target ({unit})
+          <span className="block w-20">
+            <Input
+              key={`${target}-${unit}`}
+              type="number"
+              min={0}
+              step="0.1"
+              defaultValue={target ?? ''}
+              placeholder="None"
+              onBlur={(e) => {
+                const value = Number(e.target.value) || null;
+                if (value !== target) void setWeightTarget(value ? toKg(value, unit) : null);
+              }}
+              className="h-7 !px-2 !py-1 !text-xs"
+            />
+          </span>
+        </label>
       </CardHeader>
       <CardContent>
         {sorted.length === 0 ? (
@@ -665,7 +504,7 @@ function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
           <div className="space-y-1.5">
             {sorted.map((metric, i) => {
               const prev = sorted[i + 1];
-              const delta = prev ? metric.weight - prev.weight : null;
+              const change = prev ? weightChange(metric, prev, weightTargetKg) : null;
               return (
                 <div key={metric.id} className="flex items-center gap-3 rounded-lg bg-background px-3 py-2.5">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accentHealth/10 text-accentHealth">
@@ -680,18 +519,22 @@ function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
                       {metric.notes ? ` · ${metric.notes}` : ''}
                     </p>
                   </div>
-                  {delta != null && Math.abs(delta) > 0.001 && (
+                  {change && (
                     <span
+                      title={change.towardTarget === null ? undefined : change.towardTarget ? 'Closer to your target' : 'Further from your target'}
                       className={clsx(
                         'flex shrink-0 items-center gap-1 text-xs font-medium',
-                        delta < 0 ? 'text-emerald-500' : 'text-red-500'
+                        change.towardTarget === null ? 'text-muted' : change.towardTarget ? 'text-emerald-500' : 'text-amber-500'
                       )}
                     >
-                      {delta < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />}
-                      {Math.abs(delta).toFixed(1)}
+                      {change.delta < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />}
+                      {Math.abs(change.delta).toFixed(1)} {metric.unit}
                     </span>
                   )}
-                  <button onClick={() => removeMetric(metric.id)} className="shrink-0 text-muted hover:text-red-500">
+                  <button onClick={() => setEditing(metric)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
+                    <Pencil size={13} />
+                  </button>
+                  <button onClick={() => removeMetric(metric.id)} title="Delete" className="shrink-0 text-muted hover:text-red-500">
                     <Trash2 size={13} />
                   </button>
                 </div>
@@ -700,54 +543,7 @@ function MetricsTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
           </div>
         )}
       </CardContent>
+      {editing && <MetricDialog metric={editing} onClose={() => setEditing(null)} />}
     </Card>
-  );
-}
-
-function NewMetricDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addMetric } = useHealthStore();
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [weight, setWeight] = useState('');
-  const [unit, setUnit] = useState('kg');
-  const [notes, setNotes] = useState('');
-
-  const submit = async () => {
-    if (!weight) return;
-    await addMetric(date, Number(weight), unit, notes.trim() || null);
-    setWeight('');
-    setNotes('');
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="Log weight">
-      <div className="space-y-3">
-        <Field label="Date">
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Weight">
-            <Input type="number" min={0} step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} autoFocus />
-          </Field>
-          <Field label="Unit">
-            <Select value={unit} onChange={(e) => setUnit(e.target.value)}>
-              <option value="kg">kg</option>
-              <option value="lb">lb</option>
-            </Select>
-          </Field>
-        </div>
-        <Field label="Notes (optional)">
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={!weight}>
-            Add
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }

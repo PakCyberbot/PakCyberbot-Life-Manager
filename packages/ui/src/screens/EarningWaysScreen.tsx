@@ -250,7 +250,7 @@ function EarningWayDetailDialog({ item, onClose }: { item: EarningWay; onClose: 
   }, [item.id]);
 
   return (
-    <Dialog open onClose={onClose} title={live.title} className="max-w-lg">
+    <Dialog open onClose={onClose} title={live.title} className="max-w-lg" savesAsYouGo>
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <Badge className="capitalize">{live.category}</Badge>

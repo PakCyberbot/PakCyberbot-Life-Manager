@@ -2,6 +2,8 @@
 // Kept dependency-free on purpose so it can be imported from main process,
 // renderer, and (later) mobile/web without pulling in platform-specific code.
 
+import type { EventRepeat } from './calendar';
+
 export type ID = string;
 
 /** Every row in the database carries these three fields (see structure.md §8). */
@@ -36,6 +38,8 @@ export interface Milestone extends BaseRow {
   goalId: ID;
   title: string;
   dueDate?: string | null;
+  /** Order within the goal; null on ones from before they could be reordered. */
+  position?: number | null;
   completed: number; // 0 | 1 (SQLite has no boolean type)
 }
 
@@ -56,6 +60,8 @@ export interface Task extends BaseRow {
   status: TaskStatus;
   /** Optional — a task with no goal is a "quick task" (see GoalsScreen's Quick Tasks section),
    * assignable into a goal (and optionally one of its milestones) at any point later. */
+  /** When it was last marked done; null while open, or if finished before this was recorded. */
+  completedAt?: string | null;
   linkedGoalId?: ID | null;
   /** Nests this task under one specific milestone of linkedGoalId (rather than the goal directly).
    * Only meaningful when linkedGoalId is also set. Milestone-linked tasks contribute to that goal's
@@ -96,15 +102,13 @@ export interface CalendarEvent extends BaseRow {
   color: string;
   linkedGoalId?: ID | null;
   linkedTaskId?: ID | null;
-}
-
-/** An event is "archived" the instant it's in the past — computed fresh from startAt/endAt every
- * time this is called, never stored as a flag. A stored flag would need something to flip it (a
- * background job, a check on every boot) and could drift out of sync; a computed check is always
- * correct with zero upkeep. Shared by both apps' Calendar screens so "what counts as past" can
- * never quietly diverge between them. */
-export function isPastEvent(e: CalendarEvent, now: Date): boolean {
-  return new Date(e.endAt ?? e.startAt).getTime() < now.getTime();
+  repeat?: EventRepeat;
+  /** Last local day (YYYY-MM-DD) it may repeat on; null repeats forever. */
+  repeatUntil?: string | null;
+  /** Comma-separated local days on which a repeating event doesn't happen. */
+  skipDates?: string | null;
+  /** Comma-separated minutes before the start; null means the default, '' means none. */
+  reminders?: string | null;
 }
 
 /** "Today"/"Tomorrow"/"Yesterday" read far more naturally in a dated list than a bare date,
@@ -113,13 +117,13 @@ export function isPastEvent(e: CalendarEvent, now: Date): boolean {
  * can't be thrown off by time-of-day — only the calendar day itself matters here. Shared by both
  * apps' Calendar screens for the Upcoming/Archived event lists. */
 export function relativeDayLabel(iso: string, now: Date): string {
-  const eventKey = toLocalDateKey(new Date(iso));
+  const eventKey = toLocalDateKey(parseLocalDate(iso));
   const todayKey = toLocalDateKey(now);
   const diffDays = Math.round((new Date(eventKey).getTime() - new Date(todayKey).getTime()) / 86_400_000);
   if (diffDays === 0) return 'Today';
   if (diffDays === 1) return 'Tomorrow';
   if (diffDays === -1) return 'Yesterday';
-  if (diffDays > 1 && diffDays < 7) return new Date(iso).toLocaleDateString(undefined, { weekday: 'long' });
+  if (diffDays > 1 && diffDays < 7) return parseLocalDate(iso).toLocaleDateString(undefined, { weekday: 'long' });
   return formatDate(iso);
 }
 
@@ -473,15 +477,22 @@ export function formatCurrency(amount: number, currency = 'USD'): string {
   }
 }
 
+/** Reads a stored date. A bare "YYYY-MM-DD" means that day where the user is; `new Date()` would read
+ * it as midnight UTC, which is 5am in Pakistan and the day before in America. */
+export function parseLocalDate(iso: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(iso);
+}
+
 export function formatDate(iso?: string | null): string {
   if (!iso) return '';
-  const d = new Date(iso);
+  const d = parseLocalDate(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function isSameMonth(iso: string, reference: Date): boolean {
-  const d = new Date(iso);
+  const d = parseLocalDate(iso);
   return d.getFullYear() === reference.getFullYear() && d.getMonth() === reference.getMonth();
 }
 
@@ -800,3 +811,5 @@ export const TOGGLEABLE_SECTIONS = [
 export type ToggleableSectionId = (typeof TOGGLEABLE_SECTIONS)[number];
 
 export * from './backups';
+export * from './calendar';
+export * from './health';

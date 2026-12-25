@@ -9,10 +9,14 @@ interface EntertainmentState {
   loaded: boolean;
   /** ids currently waiting on an AI verdict — lets the UI show a per-card "thinking" state. */
   pendingVerdictIds: Set<string>;
+  /** Why the last verdict for an item failed. Gone after a restart, when only Retry is offered. */
+  verdictErrors: Record<string, string>;
 
   fetchItems: () => Promise<void>;
   /** Creates the row immediately, then fills in the AI verdict asynchronously once it lands. */
   addItem: (title: string, type: EntertainmentType, thumbnailUrl?: string | null) => Promise<void>;
+  /** Asks for the verdict (again). */
+  fetchVerdict: (id: string) => Promise<void>;
   updateStatus: (id: string, status: Entertainment['status']) => Promise<void>;
   updateNotes: (id: string, notes: string) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
@@ -23,6 +27,7 @@ export const useEntertainmentStore = create<EntertainmentState>((set, get) => ({
   loading: false,
   loaded: false,
   pendingVerdictIds: new Set(),
+  verdictErrors: {},
 
   async fetchItems() {
     set({ loading: true });
@@ -54,37 +59,8 @@ export const useEntertainmentStore = create<EntertainmentState>((set, get) => ({
     await getApi().db.create('entertainment', item);
     set({ items: [item, ...get().items] });
 
-    // Fire-and-forget, both independent of each other: the card is already
-    // visible, the verdict and thumbnail each populate whenever they land.
-    const pending = new Set(get().pendingVerdictIds);
-    pending.add(item.id);
-    set({ pendingVerdictIds: pending });
-
-    const verdictPromise = getApi()
-      .entertainment.generateVerdict(title, type)
-      .then((result) => {
-        const stillPending = new Set(get().pendingVerdictIds);
-        stillPending.delete(item.id);
-        set({ pendingVerdictIds: stillPending });
-
-        if (result.ok && result.verdict) {
-          const patch: Partial<Entertainment> = {
-            verdict: result.verdict.verdict,
-            reasoning: result.verdict.reasoning,
-            skillsImproved: result.verdict.skillsImproved,
-            benefits: result.verdict.benefits,
-            timeCostEstimate: result.verdict.timeCostEstimate,
-            addictiveness: result.verdict.addictiveness,
-            mentalEffects: result.verdict.mentalEffects,
-            aiGeneratedAt: nowIso(),
-            aiProvider: result.provider ?? null,
-          };
-          const updatedAt = nowIso();
-          return getApi()
-            .db.update('entertainment', item.id, { ...patch, updatedAt })
-            .then(() => set({ items: get().items.map((i) => (i.id === item.id ? { ...i, ...patch, updatedAt } : i)) }));
-        }
-      });
+    // The card is already visible; the verdict and the picture each fill in whenever they land.
+    const verdictPromise = get().fetchVerdict(item.id);
 
     // A manually pasted URL (rare — most people won't bother) wins; otherwise
     // looked up automatically from Wikipedia by title, so a thumbnail shows
@@ -102,6 +78,38 @@ export const useEntertainmentStore = create<EntertainmentState>((set, get) => ({
       });
 
     await Promise.all([verdictPromise, thumbnailPromise]);
+  },
+
+  async fetchVerdict(id) {
+    const item = get().items.find((i) => i.id === id);
+    if (!item || get().pendingVerdictIds.has(id)) return;
+    const { [id]: _old, ...verdictErrors } = get().verdictErrors;
+    set({ pendingVerdictIds: new Set(get().pendingVerdictIds).add(id), verdictErrors });
+    const result = await getApi()
+      .entertainment.generateVerdict(item.title, item.type)
+      .catch((e: Error) => ({ ok: false as const, error: e.message, verdict: undefined, provider: undefined }));
+    if (result.ok && result.verdict) {
+      const v = result.verdict;
+      const patch: Partial<Entertainment> = {
+        verdict: v.verdict,
+        reasoning: v.reasoning,
+        skillsImproved: v.skillsImproved,
+        benefits: v.benefits,
+        timeCostEstimate: v.timeCostEstimate,
+        addictiveness: v.addictiveness,
+        mentalEffects: v.mentalEffects,
+        aiGeneratedAt: nowIso(),
+        aiProvider: result.provider ?? null,
+        updatedAt: nowIso(),
+      };
+      await getApi().db.update('entertainment', id, patch);
+      set({ items: get().items.map((i) => (i.id === id ? { ...i, ...patch } : i)) });
+    } else {
+      set({ verdictErrors: { ...get().verdictErrors, [id]: result.error ?? 'The AI did not answer.' } });
+    }
+    const pendingVerdictIds = new Set(get().pendingVerdictIds);
+    pendingVerdictIds.delete(id);
+    set({ pendingVerdictIds });
   },
 
   async updateStatus(id, status) {

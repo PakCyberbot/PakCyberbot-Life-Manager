@@ -9,8 +9,8 @@ import {
   useVideosStore,
   useUiFocusStore,
 } from '@life-manager/core';
-import { DAY_NAMES, formatDate, type Goal, type Milestone, type Task, type TaskLinkType, type TaskPriority, type TimeSlot } from '@life-manager/shared';
-import { Card, CardContent, CardHeader, CardTitle, Badge, ProgressBar, EmptyState, Button, Dialog, Field, Input, Select, Textarea } from '@life-manager/ui';
+import { DAY_NAMES, type Goal, type Milestone, type Task, type TaskLinkType, type TaskPriority, type TimeSlot } from '@life-manager/shared';
+import { Card, CardContent, CardHeader, CardTitle, Badge, DueText, ProgressBar, EmptyState, Button, Dialog, Field, Input, Select, Textarea } from '@life-manager/ui';
 import { CalendarClock, ListTodo, Pencil, Pin, PinOff, Plus, Search, Target, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -35,6 +35,7 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
     addTask,
     updateTask,
     removeTask,
+    removeTasks,
     pinToAssignedWatchlist,
     unpinFromAssignedWatchlist,
   } = useTasksStore();
@@ -83,7 +84,14 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
     clearGoalFocus();
   }, [goalFocus, loaded, goals, clearGoalFocus]);
 
-  const quickTasks = useMemo(() => tasks.filter((t) => !t.linkedGoalId), [tasks]);
+  // Includes tasks whose goal no longer exists, which would otherwise show up nowhere.
+  const quickTasks = useMemo(
+    () => tasks.filter((t) => !t.linkedGoalId || (loaded && !goals.some((g) => g.id === t.linkedGoalId))),
+    [tasks, goals, loaded]
+  );
+  const [showDone, setShowDone] = useState(false);
+  const doneQuickTasks = quickTasks.filter((t) => t.status === 'done');
+  const visibleQuickTasks = showDone ? quickTasks : quickTasks.filter((t) => t.status !== 'done');
   const assignedWatchlistTasks = useMemo(() => tasks.filter((t) => t.assignedWatchlist === 1), [tasks]);
 
   if (selectedGoal) {
@@ -127,7 +135,7 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
                 {g.description && <p className="text-sm text-muted">{g.description}</p>}
                 <div className="flex items-center justify-between text-xs text-muted">
                   <span className="capitalize">{g.type.replace('-', ' ')}</span>
-                  {g.targetDate && <span>Due {formatDate(g.targetDate)}</span>}
+                  {g.targetDate && <DueText date={g.targetDate} done={g.status !== 'active'} />}
                 </div>
                 <div>
                   <div className="mb-1 flex items-center justify-between text-xs">
@@ -153,11 +161,22 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
             </Button>
           )}
         </div>
-        {quickTasks.length === 0 ? (
-          <p className="rounded-lg bg-surface px-3 py-2.5 text-xs text-muted">Nothing unassigned right now.</p>
+        {doneQuickTasks.length > 0 && (
+          <div className="mb-2 flex items-center justify-between text-xs text-muted">
+            <label className="flex items-center gap-2 py-1">
+              <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} className="h-4 w-4 rounded border-border" />
+              Show done ({doneQuickTasks.length})
+            </label>
+            <button onClick={() => removeTasks(doneQuickTasks.map((t) => t.id))} className="py-1 font-medium active:text-foreground">
+              Clear completed
+            </button>
+          </div>
+        )}
+        {visibleQuickTasks.length === 0 ? (
+          <p className="rounded-lg bg-surface px-3 py-2.5 text-xs text-muted">{doneQuickTasks.length ? 'All done.' : 'Nothing unassigned right now.'}</p>
         ) : (
           <div className="space-y-1.5">
-            {quickTasks.map((t) =>
+            {visibleQuickTasks.map((t) =>
               editMode ? (
                 <div key={t.id} className="flex items-center gap-2">
                   <div className="flex-1">
@@ -306,12 +325,12 @@ function GoalDetail({
 
   return (
     <div>
-      <SectionHeader title={goal.title} subtitle="View only — edit from desktop" onBack={onBack} />
+      <SectionHeader title={goal.title} subtitle="Tick things off here — edit the rest on desktop" onBack={onBack} />
       <div className="space-y-4">
         {goal.description && <p className="text-sm text-muted">{goal.description}</p>}
         <div className="flex items-center justify-between text-xs text-muted">
           <span className="capitalize">{goal.category || goal.type.replace('-', ' ')}</span>
-          {goal.targetDate && <span>Due {formatDate(goal.targetDate)}</span>}
+          {goal.targetDate && <DueText date={goal.targetDate} done={goal.status !== 'active'} />}
         </div>
         <div>
           <div className="mb-1 flex items-center justify-between text-xs">
@@ -328,8 +347,9 @@ function GoalDetail({
               {milestones.map((m) => (
                 <div key={m.id} className="rounded-lg bg-background px-3 py-2">
                   <label className="flex items-center gap-2.5 text-sm">
-                    <input type="checkbox" checked={!!m.completed} readOnly disabled className="h-4 w-4 rounded border-border text-accentGoals" />
+                    <input type="checkbox" checked={!!m.completed} onChange={() => useMilestonesStore.getState().toggleMilestone(goal.id, m.id)} className="h-4 w-4 rounded border-border text-accentGoals" />
                     <span className={m.completed ? 'flex-1 text-muted line-through' : 'flex-1'}>{m.title}</span>
+                    {m.dueDate && <DueText date={m.dueDate} done={!!m.completed} className="text-xs text-muted" />}
                   </label>
                   {tasksByMilestone(m.id).length > 0 && (
                     <div className="mt-2 space-y-1.5 border-t border-border pt-2">
@@ -561,7 +581,7 @@ function AssignedTaskPickerDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Pin a task">
+    <Dialog open={open} onClose={onClose} title="Pin a task" savesAsYouGo>
       <div className="space-y-3">
         <div className="relative">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
@@ -622,7 +642,7 @@ function LinkTaskToSlotDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Link to a Time Table slot">
+    <Dialog open={open} onClose={onClose} title="Link to a Time Table slot" savesAsYouGo>
       <div className="space-y-3">
         <Field label="Routine">
           <Select value={tableId} onChange={(e) => setTableId(e.target.value)}>

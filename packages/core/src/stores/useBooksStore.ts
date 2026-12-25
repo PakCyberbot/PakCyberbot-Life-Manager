@@ -26,9 +26,13 @@ interface BooksState {
   /** Where (if anywhere) this device can open `book` from right now — null means no local copy
    * here, so the UI should offer a Drive download instead when book.driveFileId is set. */
   resolveLocalPath: (book: Book) => string | null;
-  /** Opens the in-app viewer; bookmark updates on close arrive via the subscription below. */
   /** Moves a "to read" book to "reading". */
   markOpened: (book: Book) => Promise<void>;
+  /** Links or replaces the PDF this device opens for a book. A copy already on Drive is replaced too. */
+  attachFile: (id: string, filePath: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Uploads this device's copy so other devices can download it. */
+  uploadToDrive: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Opens the in-app viewer; bookmark updates on close arrive via the subscription below. */
   openBook: (book: Book) => Promise<{ ok: boolean; error?: string }>;
   /** Opens the configured external reader (or OS default) instead — no automatic bookmark tracking. */
   openBookExternally: (book: Book) => Promise<{ ok: boolean; error?: string }>;
@@ -42,7 +46,22 @@ interface BooksState {
   subscribeToBookmarkUpdates: () => void;
 }
 
-export const useBooksStore = create<BooksState>((set, get) => ({
+export const useBooksStore = create<BooksState>((set, get) => {
+  /** Remembers where this device keeps its copy, without touching any other device's. */
+  async function recordLocalFile(bookId: string, hostname: string, filePath: string) {
+    const existing = get().localFiles.find((f) => f.bookId === bookId && f.hostname === hostname);
+    const updatedAt = nowIso();
+    if (existing) {
+      await getApi().db.update('bookLocalFiles', existing.id, { filePath, updatedAt });
+      set({ localFiles: get().localFiles.map((f) => (f.id === existing.id ? { ...f, filePath, updatedAt } : f)), hostname });
+      return;
+    }
+    const row: BookLocalFile = { id: newId(), bookId, hostname, filePath, createdAt: updatedAt, updatedAt, deletedAt: null };
+    await getApi().db.create('bookLocalFiles', row);
+    set({ localFiles: [...get().localFiles, row], hostname });
+  }
+
+  return {
   books: [],
   loading: false,
   loaded: false,
@@ -108,6 +127,26 @@ export const useBooksStore = create<BooksState>((set, get) => ({
     if (book.status === 'to-read') await get().updateBook(book.id, { status: 'reading' });
   },
 
+  async attachFile(id, filePath) {
+    const hostname = get().hostname ?? (await getApi().system.hostname());
+    await recordLocalFile(id, hostname, filePath);
+    const book = get().books.find((b) => b.id === id);
+    if (book && (!book.filePath || book.hostname === hostname)) await get().updateBook(id, { filePath, hostname });
+    return book?.syncedToDrive ? get().uploadToDrive(id) : { ok: true };
+  },
+
+  async uploadToDrive(id) {
+    const book = get().books.find((b) => b.id === id);
+    const filePath = book && get().resolveLocalPath(book);
+    if (!filePath) return { ok: false, error: 'No local copy of this book on this device.' };
+    const base64 = await getApi().system.readFileAsBase64(filePath);
+    if (!base64) return { ok: false, error: 'Could not read this book’s file to sync it.' };
+    const result = await getApi().drive.uploadBookFile?.(base64, `${id}.pdf`);
+    if (!result?.ok) return { ok: false, error: result?.error ?? 'Could not sync this book to Drive.' };
+    await get().updateBook(id, { syncedToDrive: 1, driveFileId: result.fileId ?? book.driveFileId ?? null });
+    return { ok: true };
+  },
+
   async openBook(book) {
     const filePath = get().resolveLocalPath(book);
     if (!filePath) return { ok: false, error: 'No local copy of this book on this device.' };
@@ -129,27 +168,7 @@ export const useBooksStore = create<BooksState>((set, get) => ({
     const result = await getApi().drive.downloadBookFile(book.driveFileId, book.id);
     if (!result.ok || !result.filePath) return { ok: false, error: result.error ?? 'Could not download this book.' };
 
-    const existing = get().localFiles.find((f) => f.bookId === book.id && f.hostname === hostname);
-    const updatedAt = nowIso();
-    if (existing) {
-      await getApi().db.update('bookLocalFiles', existing.id, { filePath: result.filePath, updatedAt });
-      set({
-        localFiles: get().localFiles.map((f) => (f.id === existing.id ? { ...f, filePath: result.filePath!, updatedAt } : f)),
-        hostname,
-      });
-    } else {
-      const row: BookLocalFile = {
-        id: newId(),
-        bookId: book.id,
-        hostname,
-        filePath: result.filePath,
-        createdAt: updatedAt,
-        updatedAt,
-        deletedAt: null,
-      };
-      await getApi().db.create('bookLocalFiles', row);
-      set({ localFiles: [...get().localFiles, row], hostname });
-    }
+    await recordLocalFile(book.id, hostname, result.filePath);
     return { ok: true };
   },
 
@@ -163,4 +182,5 @@ export const useBooksStore = create<BooksState>((set, get) => ({
       });
     });
   },
-}));
+  };
+});

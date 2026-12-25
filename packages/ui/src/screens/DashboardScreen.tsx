@@ -28,7 +28,7 @@ import {
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween, type NewsItem } from '@life-manager/shared';
+import { DAY_NAMES, formatCurrency, formatDate, formatMinutes, isSameMonth, minutesBetween, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, upcomingOccurrences, type NewsItem } from '@life-manager/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -38,6 +38,7 @@ import { QuoteText } from '../components/ui/QuoteText';
 import { TimeTableClock } from '../components/timetable/ClockView';
 import { LiveRotatingClock } from '../components/timetable/LiveRotatingClock';
 import type { ScreenId } from '../navigation';
+import { eventColor } from '../components/calendar/eventColors';
 import clsx from 'clsx';
 
 const greetingFor = (hour: number) => {
@@ -150,14 +151,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
     [activeGoals]
   );
 
-  const upcomingEvents = useMemo(
-    () =>
-      [...events]
-        .filter((e) => new Date(e.startAt) >= new Date(today.toDateString()))
-        .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
-        .slice(0, 3),
-    [events]
-  );
+  const upcomingEvents = useMemo(() => upcomingOccurrences(events, new Date()), [events]);
 
   const netThisMonth = useMemo(() => {
     return savingsEntries
@@ -208,13 +202,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
         <Card className="flex items-start gap-3 border-none bg-gradient-to-br from-accentLibrary/10 via-surface to-surface p-5">
           <QuoteIcon size={18} className="mt-0.5 shrink-0 text-accentLibrary" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-1 text-sm italic leading-relaxed text-foreground/90">
-              <span className="shrink-0">"</span>
-              <div className="min-w-0 flex-1">
-                <QuoteText text={currentQuote.text} className="text-sm italic leading-relaxed text-foreground/90" />
-              </div>
-              <span className="shrink-0">"</span>
-            </div>
+            <QuoteText text={currentQuote.text} quoted className="text-sm italic leading-relaxed text-foreground/90" />
             {currentQuote.author && <p className="mt-1.5 text-xs text-muted">— {currentQuote.author}</p>}
           </div>
           {quotes.length > 1 && (
@@ -243,7 +231,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
           accent="text-accentCalendar bg-accentCalendar/10"
           label="Upcoming events"
           value={String(upcomingEvents.length)}
-          sub={upcomingEvents[0] ? formatDate(upcomingEvents[0].startAt) : 'Nothing scheduled'}
+          sub={upcomingEvents[0] ? `Next: ${relativeDayLabel(toLocalDateKey(upcomingEvents[0].start), new Date())}` : 'Nothing scheduled'}
           onClick={() => onNavigate('calendar')}
         />
         <StatCard
@@ -288,12 +276,14 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
             {upcomingEvents.length === 0 ? (
               <EmptyState title="Nothing on the calendar" description="Add an event to plan ahead." />
             ) : (
-              upcomingEvents.map((e) => (
+              upcomingEvents.slice(0, 4).map(({ event: e, ...o }) => (
                 <div key={e.id} className="flex items-center gap-3 rounded-xl bg-background px-3 py-2.5">
-                  <div className="h-2 w-2 shrink-0 rounded-full bg-accentCalendar" />
+                  <div className={clsx('h-2 w-2 shrink-0 rounded-full', eventColor(e.color).className)} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{e.title}</p>
-                    <p className="text-xs text-muted">{formatDate(e.startAt)}</p>
+                    <p className="text-xs text-muted">
+                      {relativeDayLabel(toLocalDateKey(o.start), new Date())} · {occurrenceTimeLabel({ event: e, ...o })}
+                    </p>
                   </div>
                 </div>
               ))

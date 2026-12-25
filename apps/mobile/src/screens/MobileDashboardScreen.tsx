@@ -15,7 +15,7 @@ import {
   computeTotalSavings,
   pickRandomQuote,
 } from '@life-manager/core';
-import { DAY_NAMES, formatCurrency, formatDate, isSameMonth, type NewsItem } from '@life-manager/shared';
+import { DAY_NAMES, formatCurrency, formatDate, isSameMonth, occurrenceTimeLabel, relativeDayLabel, toLocalDateKey, upcomingOccurrences, type NewsItem } from '@life-manager/shared';
 import {
   Card,
   CardContent,
@@ -28,6 +28,8 @@ import {
   QuoteText,
   Button,
   EmptyState,
+  eventColor,
+  SyncBadge,
 } from '@life-manager/ui';
 import type { MobileScreenId } from '../navigation';
 import clsx from 'clsx';
@@ -129,14 +131,7 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
   const todayDayOfWeek = today.getDay();
 
   const activeGoals = useMemo(() => goals.filter((g) => g.status === 'active'), [goals]);
-  const upcomingEvents = useMemo(
-    () =>
-      [...events]
-        .filter((e) => new Date(e.startAt) >= new Date(today.toDateString()))
-        .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
-        .slice(0, 3),
-    [events]
-  );
+  const upcomingEvents = useMemo(() => upcomingOccurrences(events, new Date()), [events]);
   const netThisMonth = useMemo(
     () => savingsEntries.filter((e) => isSameMonth(e.date, today)).reduce((sum, e) => sum + (e.type === 'expense' ? -e.amount : e.amount), 0),
     [savingsEntries]
@@ -168,8 +163,11 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm text-muted">
+      <div className="relative">
+        <div className="absolute -top-1 right-0">
+          <SyncBadge compact onOpenSettings={() => onNavigate('settings')} />
+        </div>
+        <p className="pr-10 text-sm text-muted">
           {greetingFor(today.getHours())} — {today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
         </p>
         <h1 className="mt-1 text-xl font-semibold tracking-tight">Here's where things stand.</h1>
@@ -179,13 +177,7 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
         <Card className="flex items-start gap-3 border-none bg-gradient-to-br from-accentLibrary/10 via-surface to-surface p-4">
           <QuoteIcon size={16} className="mt-0.5 shrink-0 text-accentLibrary" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-1 text-sm italic leading-relaxed text-foreground/90">
-              <span className="shrink-0">"</span>
-              <div className="min-w-0 flex-1">
-                <QuoteText text={currentQuote.text} className="text-sm italic leading-relaxed text-foreground/90" />
-              </div>
-              <span className="shrink-0">"</span>
-            </div>
+            <QuoteText text={currentQuote.text} quoted className="text-sm italic leading-relaxed text-foreground/90" />
             {currentQuote.author && <p className="mt-1.5 text-xs text-muted">— {currentQuote.author}</p>}
           </div>
           {quotes.length > 1 && (
@@ -233,12 +225,14 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
           {upcomingEvents.length === 0 ? (
             <p className="text-xs text-muted">Nothing on the calendar.</p>
           ) : (
-            upcomingEvents.map((e) => (
+            upcomingEvents.slice(0, 3).map(({ event: e, ...o }) => (
               <div key={e.id} className="flex items-center gap-2.5 rounded-xl bg-background px-3 py-2">
-                <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-accentCalendar" />
+                <div className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', eventColor(e.color).className)} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{e.title}</p>
-                  <p className="text-xs text-muted">{formatDate(e.startAt)}</p>
+                  <p className="text-xs text-muted">
+                    {relativeDayLabel(toLocalDateKey(o.start), new Date())} · {occurrenceTimeLabel({ event: e, ...o })}
+                  </p>
                 </div>
               </div>
             ))

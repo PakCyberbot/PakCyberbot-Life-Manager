@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useMoneyStore, useSettingsStore, computeTotalSavings } from '@life-manager/core';
-import { formatCurrency, formatDate, type SavingsEntryType, type WishlistCategory, type WishlistItem, type WishlistPriority, type WishlistStatus } from '@life-manager/shared';
-import { Card, CardContent, Badge, Button, Dialog, EmptyState, Field, Input, Select, Textarea } from '@life-manager/ui';
-import { Minus, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
+import { formatCurrency, formatDate, type SavingsEntry, type WishlistCategory, type WishlistItem, type WishlistPriority, type WishlistStatus } from '@life-manager/shared';
+import { Card, CardContent, Badge, Button, Dialog, EmptyState, EntryDialog, Field, Input, Select, Textarea } from '@life-manager/ui';
+import { Pencil, Plus, Trash2, Wallet } from 'lucide-react';
 import { SectionHeader } from '../../components/SectionHeader';
 import type { MobileScreenId } from '../../navigation';
 
@@ -14,7 +14,7 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
   const { entries, wishlist, fetchAll, loaded, removeEntry, setWishlistStatus, removeWishlistItem } = useMoneyStore();
   const { currency, loaded: settingsLoaded, load: loadSettings } = useSettingsStore();
   const [editMode, setEditMode] = useState(false);
-  const [entryDialogOpen, setEntryDialogOpen] = useState(false);
+  const [entryForm, setEntryForm] = useState<{ entry: SavingsEntry | null } | null>(null);
   const [wishlistDialogOpen, setWishlistDialogOpen] = useState(false);
   const [editingWishlistItem, setEditingWishlistItem] = useState<WishlistItem | null>(null);
 
@@ -90,7 +90,7 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-muted">Recent activity</h2>
         {editMode && (
-          <Button size="sm" variant="outline" onClick={() => setEntryDialogOpen(true)}>
+          <Button size="sm" variant="outline" onClick={() => setEntryForm({ entry: null })}>
             <Plus size={13} /> Add
           </Button>
         )}
@@ -112,9 +112,14 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
                     {formatCurrency(e.amount, currency)}
                   </p>
                   {editMode && (
-                    <button onClick={() => removeEntry(e.id)} className="text-muted active:text-red-500">
-                      <Trash2 size={13} />
-                    </button>
+                    <>
+                      <button onClick={() => setEntryForm({ entry: e })} title="Edit" className="p-1 text-muted active:text-foreground">
+                        <Pencil size={14} />
+                      </button>
+                      <button onClick={() => removeEntry(e.id)} title="Delete" className="p-1 text-muted active:text-red-500">
+                        <Trash2 size={14} />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -123,7 +128,7 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
         </Card>
       )}
 
-      <NewEntryDialog open={entryDialogOpen} onClose={() => setEntryDialogOpen(false)} />
+      {entryForm && <EntryDialog entry={entryForm.entry} onClose={() => setEntryForm(null)} />}
       <NewWishlistDialog open={wishlistDialogOpen} onClose={() => setWishlistDialogOpen(false)} />
       {editingWishlistItem && <EditWishlistDialog item={editingWishlistItem} onClose={() => setEditingWishlistItem(null)} />}
     </div>
@@ -201,58 +206,6 @@ function NeedWantToggle({ value, onChange }: { value: WishlistPriority; onChange
         </button>
       ))}
     </div>
-  );
-}
-
-function NewEntryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addEntry } = useMoneyStore();
-  const [amount, setAmount] = useState('');
-  const [type, setType] = useState<SavingsEntryType>('add');
-  const [note, setNote] = useState('');
-
-  const submit = async () => {
-    const numericAmount = Number(amount);
-    if (!numericAmount) return;
-    await addEntry({ amount: numericAmount, type, date: new Date().toISOString().slice(0, 10), note: note.trim() || null });
-    setAmount('');
-    setNote('');
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="Add to savings or log an expense">
-      <div className="space-y-3">
-        <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
-          {(['add', 'expense'] as SavingsEntryType[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setType(t)}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
-                type === t ? 'bg-surface text-accentMoney shadow-sm' : 'text-muted'
-              }`}
-            >
-              {t === 'add' ? <Plus size={14} /> : <Minus size={14} />}
-              {t === 'add' ? 'Add amount' : 'Expense'}
-            </button>
-          ))}
-        </div>
-        <Field label="Amount">
-          <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus />
-        </Field>
-        <Field label="Note (optional)">
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Salary, groceries" />
-        </Field>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={!Number(amount)}>
-            {type === 'add' ? 'Add' : 'Log expense'}
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 

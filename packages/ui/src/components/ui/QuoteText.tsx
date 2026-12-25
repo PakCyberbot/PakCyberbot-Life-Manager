@@ -8,6 +8,8 @@ interface QuoteTextProps {
    * the Dashboard quote card's own ask ("if more than 2 lines are given... should be
    * automatically scrolling"). */
   maxLines?: number;
+  /** Wraps the text in quotation marks that follow its first and last words. */
+  quoted?: boolean;
 }
 
 /** Renders a quote's text (markdown emphasis + real line breaks, via renderQuoteMarkdown) inside a
@@ -19,7 +21,7 @@ interface QuoteTextProps {
  * font-size/zoom/platform. Used by both apps' Dashboard "current quote" card; Settings' plain
  * quote-management list uses `renderQuoteMarkdown` directly instead, since a static list of many
  * quotes has no single "current" one to loop. */
-export function QuoteText({ text, className, maxLines = 2 }: QuoteTextProps) {
+export function QuoteText({ text, className, maxLines = 2, quoted = false }: QuoteTextProps) {
   const outerRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
   const [overflow, setOverflow] = useState(0);
@@ -76,7 +78,9 @@ export function QuoteText({ text, className, maxLines = 2 }: QuoteTextProps) {
   return (
     <div ref={outerRef} className="overflow-hidden">
       <div ref={innerRef} className={className}>
+        {quoted && '“'}
         {renderQuoteMarkdown(text)}
+        {quoted && '”'}
       </div>
     </div>
   );

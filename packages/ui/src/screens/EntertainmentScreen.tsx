@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
+import { AiRetry } from '../components/ui/AiRetry';
 import { EmptyState } from '../components/ui/EmptyState';
 
 const VERDICT_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
@@ -29,7 +30,7 @@ const STATUS_LABEL: Record<EntertainmentStatus, string> = {
 };
 
 export function EntertainmentScreen() {
-  const { items, fetchItems, pendingVerdictIds, updateStatus, updateNotes, removeItem, loaded } = useEntertainmentStore();
+  const { items, fetchItems, pendingVerdictIds, verdictErrors, fetchVerdict, updateStatus, updateNotes, removeItem, loaded } = useEntertainmentStore();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -67,6 +68,8 @@ export function EntertainmentScreen() {
               key={item.id}
               item={item}
               pending={pendingVerdictIds.has(item.id)}
+              error={verdictErrors[item.id]}
+              onRetry={() => fetchVerdict(item.id)}
               onStatusChange={(s) => updateStatus(item.id, s)}
               onNotesChange={(n) => updateNotes(item.id, n)}
               onRemove={() => removeItem(item.id)}
@@ -83,12 +86,16 @@ export function EntertainmentScreen() {
 function EntertainmentCard({
   item,
   pending,
+  error,
+  onRetry,
   onStatusChange,
   onNotesChange,
   onRemove,
 }: {
   item: Entertainment;
   pending: boolean;
+  error?: string;
+  onRetry: () => void;
   onStatusChange: (s: EntertainmentStatus) => void;
   onNotesChange: (n: string) => void;
   onRemove: () => void;
@@ -153,9 +160,7 @@ function EntertainmentCard({
           </div>
         </div>
       ) : (
-        <p className="rounded-lg bg-background px-3 py-2.5 text-xs text-muted">
-          No AI verdict — configure a provider in Settings, or judge for yourself.
-        </p>
+        <AiRetry message={error ?? 'No AI verdict yet.'} failed={!!error} onRetry={onRetry} />
       )}
 
       <div className="flex items-center justify-between gap-2 pt-1">

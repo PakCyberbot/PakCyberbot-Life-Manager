@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Cloud, CloudOff, Download, ExternalLink, FileWarning, FileX, FolderOpen, Globe, Play, Plus, Trash2 } from 'lucide-react';
-import { getApi, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
+import { BookOpen, Cloud, CloudOff, Download, ExternalLink, FileWarning, FileX, FolderOpen, Globe, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import { getApi, showToast, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
 import {
   formatDate,
   type Book,
@@ -26,24 +26,7 @@ type Tab = 'books' | 'videos' | 'webLinks';
 const TAB_LABEL: Record<Tab, string> = { books: 'books', videos: 'videos', webLinks: 'web links' };
 const NEW_ITEM_LABEL: Record<Tab, string> = { books: 'New book', videos: 'New video', webLinks: 'New web link' };
 
-const WEB_LINK_STATUS_TONE: Record<WebLinkStatus, 'default' | 'success'> = {
-  'to-explore': 'default',
-  explored: 'success',
-};
-
 const READ_LENGTH_LABEL: Record<WebLinkReadLength, string> = { short: 'Short read', long: 'Long read' };
-
-const BOOK_STATUS_TONE: Record<BookStatus, 'default' | 'warning' | 'success'> = {
-  'to-read': 'default',
-  reading: 'warning',
-  finished: 'success',
-};
-
-const VIDEO_STATUS_TONE: Record<VideoStatus, 'default' | 'warning' | 'success'> = {
-  'to-watch': 'default',
-  watching: 'warning',
-  watched: 'success',
-};
 
 export function LibraryScreen() {
   const [tab, setTab] = useState<Tab>('books');
@@ -168,7 +151,7 @@ export function LibraryScreen() {
         <WebLinksGrid webLinks={filteredWebLinks} onEmptyAdd={() => setWebLinkDialogOpen(true)} />
       )}
 
-      <NewBookDialog open={bookDialogOpen} onClose={() => setBookDialogOpen(false)} />
+      {bookDialogOpen && <BookDialog onClose={() => setBookDialogOpen(false)} />}
       <NewVideoDialog open={videoDialogOpen} onClose={() => setVideoDialogOpen(false)} />
       <NewWebLinkDialog open={webLinkDialogOpen} onClose={() => setWebLinkDialogOpen(false)} />
     </div>
@@ -188,7 +171,8 @@ function BooksGrid({
   highlightId: string | null;
   onEmptyAdd: () => void;
 }) {
-  const { removeBook, setBookmark, updateBook, openBook, openBookExternally, downloadFromDrive, resolveLocalPath } = useBooksStore();
+  const { removeBook, setBookmark, updateBook, openBook, openBookExternally, downloadFromDrive, resolveLocalPath, uploadToDrive } = useBooksStore();
+  const [editing, setEditing] = useState<Book | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -219,18 +203,8 @@ function BooksGrid({
     setSyncingId(book.id);
     setOpenError(null);
     try {
-      const base64 = await getApi().system.readFileAsBase64(localPath);
-      if (!base64) {
-        setOpenError('Could not read this book’s file to sync it.');
-        return;
-      }
-      const filename = `${book.id}.pdf`;
-      const result = await getApi().drive.uploadBookFile?.(base64, filename);
-      if (!result?.ok) {
-        setOpenError(result?.error ?? 'Could not sync this book to Drive.');
-        return;
-      }
-      await updateBook(book.id, { syncedToDrive: 1, driveFileId: result.fileId ?? book.driveFileId ?? null });
+      const result = await uploadToDrive(book.id);
+      if (!result.ok) setOpenError(result.error ?? 'Could not sync this book to Drive.');
     } finally {
       setSyncingId(null);
     }
@@ -321,9 +295,16 @@ function BooksGrid({
               <div className="flex flex-1 flex-col gap-1.5 p-3">
                 <p className="line-clamp-2 text-sm font-medium leading-snug">{b.title}</p>
                 <div className="flex flex-wrap items-center gap-1">
-                  <Badge tone={BOOK_STATUS_TONE[b.status]} className="w-fit">
-                    {b.status}
-                  </Badge>
+                  <select
+                    value={b.status}
+                    aria-label="Reading status"
+                    onChange={(e) => updateBook(b.id, { status: e.target.value as BookStatus })}
+                    className="w-fit rounded-md border border-border bg-background px-1.5 py-0.5 text-xs"
+                  >
+                    <option value="to-read">To read</option>
+                    <option value="reading">Reading</option>
+                    <option value="finished">Finished</option>
+                  </select>
                   {b.category && (
                     <Badge tone="goals" className="w-fit" title="Linked to this goal via a Task">
                       {b.category}
@@ -366,6 +347,9 @@ function BooksGrid({
                       {b.syncedToDrive ? <Cloud size={13} /> : <CloudOff size={13} />}
                     </button>
                   )}
+                  <button onClick={() => setEditing(b)} title="Rename or change the PDF" className="text-muted hover:text-foreground">
+                    <Pencil size={13} />
+                  </button>
                   <button onClick={() => removeBook(b.id)} title="Delete" className="text-muted hover:text-red-500">
                     <Trash2 size={13} />
                   </button>
@@ -375,6 +359,7 @@ function BooksGrid({
           );
         })}
       </div>
+      {editing && <BookDialog book={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -388,11 +373,19 @@ function BookCoverFallback({ title }: { title: string }) {
   );
 }
 
-function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addBook, updateBook } = useBooksStore();
-  const [title, setTitle] = useState('');
-  const [filePath, setFilePath] = useState<string | null>(null);
-  const [rendering, setRendering] = useState(false);
+/** Renders the PDF's first page as the book's cover. */
+async function renderCover(bookId: string, filePath: string) {
+  const base64 = await getApi().system.readFileAsBase64(filePath);
+  const cover = base64 && (await renderPdfCoverFromBase64(base64));
+  if (cover) await useBooksStore.getState().updateBook(bookId, { coverImage: cover });
+}
+
+function BookDialog({ book, onClose }: { book?: Book; onClose: () => void }) {
+  const { addBook, updateBook, attachFile, resolveLocalPath } = useBooksStore();
+  const currentPath = book ? resolveLocalPath(book) : null;
+  const [title, setTitle] = useState(book?.title ?? '');
+  const [filePath, setFilePath] = useState<string | null>(currentPath);
+  const [saving, setSaving] = useState(false);
 
   const browse = async () => {
     const picked = await getApi().dialog.pickPdf();
@@ -407,24 +400,24 @@ function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }
 
   const submit = async () => {
     if (!title.trim()) return;
-    const book = await addBook({ title: title.trim(), filePath });
-    setTitle('');
-    setFilePath(null);
-    onClose();
-
-    if (filePath) {
-      setRendering(true);
-      const base64 = await getApi().system.readFileAsBase64(filePath);
-      if (base64) {
-        const cover = await renderPdfCoverFromBase64(base64);
-        if (cover) await updateBook(book.id, { coverImage: cover });
-      }
-      setRendering(false);
+    if (!book) {
+      const added = await addBook({ title: title.trim(), filePath });
+      onClose();
+      if (filePath) await renderCover(added.id, filePath);
+      return;
     }
+    setSaving(true);
+    if (title.trim() !== book.title) await updateBook(book.id, { title: title.trim() });
+    if (filePath && filePath !== currentPath) {
+      const result = await attachFile(book.id, filePath);
+      if (!result.ok) showToast(`The new PDF is linked here, but the copy on Drive is still the old one: ${result.error}`, { tone: 'error' });
+      await renderCover(book.id, filePath);
+    }
+    onClose();
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="New book">
+    <Dialog open onClose={onClose} title={book ? 'Edit book' : 'New book'}>
       <div className="space-y-3">
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Deep Work" autoFocus />
@@ -446,11 +439,10 @@ function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={!title.trim()}>
-            Add book
+          <Button onClick={submit} disabled={!title.trim() || saving}>
+            {saving ? 'Saving…' : book ? 'Save' : 'Add book'}
           </Button>
         </div>
-        {rendering && <p className="text-center text-[11px] text-muted">Rendering cover…</p>}
       </div>
     </Dialog>
   );
@@ -470,6 +462,7 @@ function VideosGrid({
   onEmptyAdd: () => void;
 }) {
   const { removeVideo, updateVideo } = useVideosStore();
+  const [editing, setEditing] = useState<Video | null>(null);
 
   useEffect(() => {
     if (!highlightId) return;
@@ -535,14 +528,70 @@ function VideosGrid({
             </div>
             <div className="mt-auto flex items-center justify-between pt-1">
               <span className="text-[11px] text-muted">{formatDate(v.createdAt)}</span>
-              <button onClick={() => removeVideo(v.id)} className="text-muted opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100">
-                <Trash2 size={13} />
-              </button>
+              <div className="flex gap-2 text-muted opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                <button onClick={() => setEditing(v)} title="Edit" className="hover:text-foreground">
+                  <Pencil size={13} />
+                </button>
+                <button onClick={() => removeVideo(v.id)} title="Delete" className="hover:text-red-500">
+                  <Trash2 size={13} />
+                </button>
+              </div>
             </div>
           </div>
         </Card>
       ))}
+      {editing && <EditSavedDialog kind="video" item={editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+/** Edits a saved video or web link. Changing the address fetches its picture again. */
+function EditSavedDialog(props: { onClose: () => void } & ({ kind: 'video'; item: Video } | { kind: 'webLink'; item: WebLink })) {
+  const { kind, item, onClose } = props;
+  const [title, setTitle] = useState(item.title);
+  const [url, setUrl] = useState(item.url);
+  const [notes, setNotes] = useState(item.notes ?? '');
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (!title.trim() || !url.trim()) return;
+    setSaving(true);
+    const fields = { title: title.trim(), url: url.trim(), notes: notes.trim() || null };
+    const moved = fields.url !== item.url;
+    if (kind === 'video') {
+      const meta = moved ? await getApi().media.fetchYouTubeThumbnail(fields.url).catch(() => null) : null;
+      await useVideosStore.getState().updateVideo(item.id, { ...fields, ...(moved && { thumbnail: meta?.thumbnail ?? null }) });
+    } else {
+      const preview = moved ? await getApi().media.fetchWebPreview(fields.url).catch(() => null) : null;
+      await useWebLinksStore
+        .getState()
+        .updateWebLink(item.id, { ...fields, ...(moved && { previewImage: preview?.image ?? null, favicon: preview?.favicon ?? null }) });
+    }
+    onClose();
+  };
+
+  return (
+    <Dialog open onClose={onClose} title={kind === 'video' ? 'Edit video' : 'Edit web link'}>
+      <div className="space-y-3">
+        <Field label="Title">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Address">
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        <Field label="Notes (optional)">
+          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={!title.trim() || !url.trim() || saving}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -592,6 +641,7 @@ function NewVideoDialog({ open, onClose }: { open: boolean; onClose: () => void 
 
 function WebLinksGrid({ webLinks, onEmptyAdd }: { webLinks: WebLink[]; onEmptyAdd: () => void }) {
   const { removeWebLink, updateWebLink, pendingPreviewIds } = useWebLinksStore();
+  const [editing, setEditing] = useState<WebLink | null>(null);
 
   if (webLinks.length === 0) {
     return (
@@ -668,17 +718,20 @@ function WebLinksGrid({ webLinks, onEmptyAdd }: { webLinks: WebLink[]; onEmptyAd
               </div>
               <div className="mt-auto flex items-center justify-between pt-1">
                 <span className="text-[11px] text-muted">{formatDate(link.createdAt)}</span>
-                <button
-                  onClick={() => removeWebLink(link.id)}
-                  className="text-muted opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"
-                >
+                <div className="flex gap-2 text-muted opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                <button onClick={() => setEditing(link)} title="Edit" className="hover:text-foreground">
+                  <Pencil size={13} />
+                </button>
+                <button onClick={() => removeWebLink(link.id)} title="Delete" className="hover:text-red-500">
                   <Trash2 size={13} />
                 </button>
+              </div>
               </div>
             </div>
           </Card>
         );
       })}
+      {editing && <EditSavedDialog kind="webLink" item={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { newId, nowIso, type Task, type TaskLinkType } from '@life-manager/shared';
 import { getApi } from '../api';
-import { announceDeleted } from './useFeedbackStore';
+import { announceDeleted, showToast } from './useFeedbackStore';
 import { useBooksStore } from './useBooksStore';
 import { useVideosStore } from './useVideosStore';
 // Two-way import with useMilestonesStore (which imports useTasksStore back) — safe under ESM live
@@ -12,6 +12,7 @@ import { syncGoalProgressForGoal, useMilestonesStore } from './useMilestonesStor
 // Same cross-store cleanup pattern as useMilestonesStore above — only ever called via getState()
 // from inside an async function body, never at module-eval time.
 import { useTaskSlotLinksStore } from './useTaskSlotLinksStore';
+import { useTrashStore } from './useTrashStore';
 
 // Tasks are primarily created inside a Goal's detail view, but a task can also
 // exist with no goal at all — a "quick task" (see GoalsScreen's Quick Tasks
@@ -75,6 +76,8 @@ interface TasksState {
   updateTask: (id: string, patch: Partial<Task>) => Promise<void>;
   setStatus: (id: string, status: Task['status']) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
+  /** Deletes several tasks with one message, whose Undo brings them all back. */
+  removeTasks: (ids: string[]) => Promise<void>;
   /** Files an existing task (quick task, or one under a different goal/milestone) into a goal and,
    * optionally, one specific milestone within it — pass `linkedMilestoneId: null` for goal-level. */
   assignTask: (id: string, target: { linkedGoalId: string | null; linkedMilestoneId?: string | null }) => Promise<void>;
@@ -83,7 +86,19 @@ interface TasksState {
   unpinFromAssignedWatchlist: (id: string) => Promise<void>;
 }
 
-export const useTasksStore = create<TasksState>((set, get) => ({
+export const useTasksStore = create<TasksState>((set, get) => {
+  async function deleteOne(id: string) {
+    const removed = get().tasks.find((t) => t.id === id);
+    await getApi().db.remove('tasks', id);
+    const remaining = get().tasks.filter((t) => t.id !== id);
+    set({ tasks: remaining });
+    if (!removed) return;
+    await clearStaleLibraryBadge(removed.linkType, removed.linkTargetId, null, null, remaining);
+    await syncMilestoneProgressIfNeeded(removed.linkedGoalId, removed.linkedMilestoneId);
+    await useTaskSlotLinksStore.getState().removeLinksForTask(id);
+  }
+
+  return {
   tasks: [],
   loading: false,
   loaded: false,
@@ -109,6 +124,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       linkHostname: input.linkHostname ?? null,
       linkTargetId: input.linkTargetId ?? null,
       assignedWatchlist: 0,
+      completedAt: null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
       deletedAt: null,
@@ -122,6 +138,9 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   async updateTask(id, patch) {
     const before = get().tasks.find((t) => t.id === id);
     const updatedAt = nowIso();
+    if (patch.status && patch.status !== before?.status) {
+      patch = { ...patch, completedAt: patch.status === 'done' ? updatedAt : null };
+    }
     await getApi().db.update('tasks', id, { ...patch, updatedAt });
     const nextTasks = get().tasks.map((t) => (t.id === id ? { ...t, ...patch, updatedAt } : t));
     set({ tasks: nextTasks });
@@ -145,16 +164,21 @@ export const useTasksStore = create<TasksState>((set, get) => ({
 
   async removeTask(id) {
     const removed = get().tasks.find((t) => t.id === id);
-    await getApi().db.remove('tasks', id);
-    const remaining = get().tasks.filter((t) => t.id !== id);
-    set({ tasks: remaining });
+    await deleteOne(id);
+    if (removed) announceDeleted('tasks', id, removed.title);
+  },
 
-    if (removed) {
-      await clearStaleLibraryBadge(removed.linkType, removed.linkTargetId, null, null, remaining);
-      await syncMilestoneProgressIfNeeded(removed.linkedGoalId, removed.linkedMilestoneId);
-      await useTaskSlotLinksStore.getState().removeLinksForTask(id);
-      announceDeleted('tasks', id, removed.title);
-    }
+  async removeTasks(ids) {
+    if (ids.length === 1) return get().removeTask(ids[0]);
+    for (const id of ids) await deleteOne(id);
+    if (ids.length === 0) return;
+    showToast(`Deleted ${ids.length} tasks`, {
+      durationMs: 8000,
+      actionLabel: 'Undo',
+      onAction: async () => {
+        for (const id of ids) await useTrashStore.getState().restore('tasks', id);
+      },
+    });
   },
 
   async assignTask(id, target) {
@@ -172,4 +196,5 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     // to manage them from) until the task was deleted outright.
     await useTaskSlotLinksStore.getState().removeLinksForTask(id);
   },
-}));
+  };
+});

@@ -72,6 +72,16 @@ export function getLastAiError(): AiCallError | null {
   return lastError;
 }
 
+/** Why the last AI call failed, in words fit to show, or null if the provider did answer. */
+export function describeLastAiError(): string | null {
+  if (!lastError) return null;
+  if (lastError.rateLimited) return 'The AI usage limit is reached. Try again later, or switch provider in Settings.';
+  if (lastError.status === 401 || lastError.status === 403) return 'The AI provider refused the API key. Check it in Settings.';
+  // Providers answer with JSON; pull out the sentence meant for people.
+  const sentence = /"message"\s*:\s*"((?:[^"\\]|\\.)+)/.exec(lastError.message)?.[1]?.replace(/\\n/g, ' ').replace(/\\(.)/g, '$1');
+  return sentence ?? lastError.message;
+}
+
 function looksRateLimited(status: number, bodyText: string): boolean {
   if (status === 429) return true;
   const lower = bodyText.toLowerCase();

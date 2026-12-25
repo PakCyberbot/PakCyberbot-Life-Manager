@@ -14,7 +14,7 @@ import { generateEntertainmentVerdict } from './ai/entertainment';
 import { generateEarningWayGuide, suggestEarningWays } from './ai/earningWays';
 import { fetchJobsForSearch } from './ai/jobs';
 import { generateFoodInfo } from './ai/food';
-import { getLastAiError, isCliProvider, listOpenCodeModels, type AiProviderId } from './ai/providers';
+import { describeLastAiError, getLastAiError, isCliProvider, listOpenCodeModels, type AiProviderId } from './ai/providers';
 import { checkAiHealth, type AiHealthResult } from './ai/health';
 
 // Without this, Electron derives the app name from package.json's "main"
@@ -814,7 +814,7 @@ app.whenReady().then(async () => {
     const customPrompt = store!.getSetting('entertainmentPrompt');
     const verdict = await generateEntertainmentVerdict(provider, apiKey, input.title, input.type, customPrompt, fallback, model);
     syncAiStatusFromLastCall(provider);
-    if (!verdict) return { ok: false, error: 'Could not get a verdict — check your API key/quota and try again.' };
+    if (!verdict) return { ok: false, error: describeLastAiError() ?? 'The AI did not give a usable answer.' };
     return { ok: true, verdict, provider };
   });
 
@@ -881,7 +881,7 @@ app.whenReady().then(async () => {
     const { provider, apiKey, model, fallback } = aiConfig;
     const info = await generateFoodInfo(provider, apiKey, input.name, input.quantity, fallback, model);
     syncAiStatusFromLastCall(provider);
-    if (!info) return { ok: false, error: 'Could not get nutrition info — check your API key/quota and try again.' };
+    if (!info) return { ok: false, error: describeLastAiError() ?? 'The AI did not give a usable answer.' };
     return { ok: true, info, provider };
   });
 

@@ -10,7 +10,17 @@ interface MilestonesState {
   fetchForGoal: (goalId: string) => Promise<void>;
   addMilestone: (goalId: string, title: string, dueDate?: string | null) => Promise<void>;
   toggleMilestone: (goalId: string, id: string) => Promise<void>;
+  updateMilestone: (goalId: string, id: string, patch: Partial<Pick<Milestone, 'title' | 'dueDate'>>) => Promise<void>;
+  /** Moves a milestone to `toIndex` in its goal's list. */
+  moveMilestone: (goalId: string, id: string, toIndex: number) => Promise<void>;
   removeMilestone: (goalId: string, id: string) => Promise<void>;
+}
+
+/** By position, with ones from before reordering existed first, oldest to newest. */
+export function sortMilestones(milestones: Milestone[]): Milestone[] {
+  return [...milestones].sort(
+    (a, b) => (a.position ?? -1) - (b.position ?? -1) || a.createdAt.localeCompare(b.createdAt)
+  );
 }
 
 /** Once a goal has milestones and/or milestone-linked tasks, its progress is derived from them
@@ -36,23 +46,24 @@ export const useMilestonesStore = create<MilestonesState>((set, get) => ({
 
   async fetchForGoal(goalId) {
     const milestones = await getApi().db.list<Milestone>('milestones', { goalId });
-    set({ byGoalId: { ...get().byGoalId, [goalId]: milestones } });
+    set({ byGoalId: { ...get().byGoalId, [goalId]: sortMilestones(milestones) } });
   },
 
   async addMilestone(goalId, title, dueDate) {
+    const existing = get().byGoalId[goalId] ?? [];
     const milestone: Milestone = {
       id: newId(),
       goalId,
       title,
       dueDate: dueDate ?? null,
       completed: 0,
+      position: Math.max(existing.length - 1, ...existing.map((m) => m.position ?? -1)) + 1,
       createdAt: nowIso(),
       updatedAt: nowIso(),
       deletedAt: null,
     };
     await getApi().db.create('milestones', milestone);
-    const existing = get().byGoalId[goalId] ?? [];
-    const next = [milestone, ...existing];
+    const next = [...existing, milestone];
     set({ byGoalId: { ...get().byGoalId, [goalId]: next } });
     await syncGoalProgressForGoal(goalId, next);
   },
@@ -67,6 +78,28 @@ export const useMilestonesStore = create<MilestonesState>((set, get) => ({
     const next = existing.map((m) => (m.id === id ? { ...m, completed, updatedAt } : m));
     set({ byGoalId: { ...get().byGoalId, [goalId]: next } });
     await syncGoalProgressForGoal(goalId, next);
+  },
+
+  async updateMilestone(goalId, id, patch) {
+    const updatedAt = nowIso();
+    await getApi().db.update('milestones', id, { ...patch, updatedAt });
+    const next = (get().byGoalId[goalId] ?? []).map((m) => (m.id === id ? { ...m, ...patch, updatedAt } : m));
+    set({ byGoalId: { ...get().byGoalId, [goalId]: next } });
+  },
+
+  async moveMilestone(goalId, id, toIndex) {
+    const existing = get().byGoalId[goalId] ?? [];
+    const moved = existing.find((m) => m.id === id);
+    if (!moved || existing[toIndex]?.id === id) return;
+    const order = existing.filter((m) => m.id !== id);
+    order.splice(toIndex, 0, moved);
+    const updatedAt = nowIso();
+    const changed = order.filter((m, i) => m.position !== i).map((m) => m.id);
+    const next = order.map((m, i) => (m.position === i ? m : { ...m, position: i, updatedAt }));
+    set({ byGoalId: { ...get().byGoalId, [goalId]: next } });
+    for (const m of next) {
+      if (changed.includes(m.id)) await getApi().db.update('milestones', m.id, { position: m.position, updatedAt });
+    }
   },
 
   async removeMilestone(goalId, id) {

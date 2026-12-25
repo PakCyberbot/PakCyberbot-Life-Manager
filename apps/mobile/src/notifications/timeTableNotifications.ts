@@ -59,6 +59,8 @@ export async function scheduleTimeTableNotifications(slots: TimeSlot[]): Promise
         title: slot.label,
         body: slot.notes?.trim() || 'Starting now — check your Time Table.',
         extra: { source: SOURCE_TAG },
+        // An exact alarm would open Android's "Alarms & reminders" page (see calendarNotifications.ts).
+        isExactNotification: false,
         schedule: {
           on: { weekday: (slot.dayOfWeek + 1) as Weekday, hour, minute },
           allowWhileIdle: true,

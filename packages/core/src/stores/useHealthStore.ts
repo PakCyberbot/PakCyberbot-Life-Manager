@@ -25,6 +25,10 @@ interface HealthState {
   loaded: boolean;
   /** food ids currently waiting on AI nutrition info — lets the UI show a per-card "thinking" state. */
   pendingFoodIds: Set<string>;
+  /** Why the last nutrition lookup for a food failed. */
+  foodErrors: Record<string, string>;
+  /** Always stored in kg, whatever unit is shown; null when no target is set. */
+  weightTargetKg: number | null;
 
   fetchAll: () => Promise<void>;
 
@@ -53,11 +57,17 @@ interface HealthState {
 
   /** Creates the row immediately, then fills in AI nutrition info asynchronously once it lands. */
   addFood: (name: string, quantity: string, price: number | null) => Promise<void>;
+  /** Asks the AI about a food (again). */
+  fetchFoodInfo: (id: string) => Promise<void>;
   removeFood: (id: string) => Promise<void>;
 
   addMetric: (date: string, weight: number, unit: string, notes?: string | null) => Promise<void>;
+  updateMetric: (id: string, patch: Partial<BodyMetric>) => Promise<void>;
   removeMetric: (id: string) => Promise<void>;
+  setWeightTarget: (kg: number | null) => Promise<void>;
 }
+
+const WEIGHT_TARGET_KEY = 'weightTargetKg';
 
 export const useHealthStore = create<HealthState>((set, get) => ({
   exercises: [],
@@ -67,16 +77,19 @@ export const useHealthStore = create<HealthState>((set, get) => ({
   loading: false,
   loaded: false,
   pendingFoodIds: new Set(),
+  foodErrors: {},
+  weightTargetKg: null,
 
   async fetchAll() {
     set({ loading: true });
-    const [exercises, appointments, foods, metrics] = await Promise.all([
+    const [exercises, appointments, foods, metrics, target] = await Promise.all([
       getApi().db.list<Exercise>('exercises'),
       getApi().db.list<DoctorAppointment>('doctorAppointments'),
       getApi().db.list<Food>('foods'),
       getApi().db.list<BodyMetric>('bodyMetrics'),
+      getApi().settings.get(WEIGHT_TARGET_KEY),
     ]);
-    set({ exercises, appointments, foods, metrics, loading: false, loaded: true });
+    set({ exercises, appointments, foods, metrics, weightTargetKg: Number(target) || null, loading: false, loaded: true });
   },
 
   async addExercise(input) {
@@ -103,6 +116,11 @@ export const useHealthStore = create<HealthState>((set, get) => ({
   },
 
   async updateExercise(id, patch) {
+    const before = get().exercises.find((e) => e.id === id);
+    if (patch.videoUrl !== undefined && patch.videoUrl !== before?.videoUrl) {
+      const meta = patch.videoUrl ? await getApi().media.fetchYouTubeThumbnail(patch.videoUrl).catch(() => null) : null;
+      patch = { ...patch, videoThumbnail: meta?.thumbnail ?? null };
+    }
     const updatedAt = nowIso();
     await getApi().db.update('exercises', id, { ...patch, updatedAt });
     set({ exercises: get().exercises.map((e) => (e.id === id ? { ...e, ...patch, updatedAt } : e)) });
@@ -162,16 +180,17 @@ export const useHealthStore = create<HealthState>((set, get) => ({
     await getApi().db.create('foods', food);
     set({ foods: [food, ...get().foods] });
 
-    // Fire-and-forget: the row is already visible, nutrition fields populate when ready.
-    const pending = new Set(get().pendingFoodIds);
-    pending.add(food.id);
-    set({ pendingFoodIds: pending });
+    void get().fetchFoodInfo(food.id);
+  },
 
-    const result = await getApi().food.generateInfo(name, quantity);
-    const stillPending = new Set(get().pendingFoodIds);
-    stillPending.delete(food.id);
-    set({ pendingFoodIds: stillPending });
-
+  async fetchFoodInfo(id) {
+    const food = get().foods.find((f) => f.id === id);
+    if (!food || get().pendingFoodIds.has(id)) return;
+    const { [id]: _old, ...foodErrors } = get().foodErrors;
+    set({ pendingFoodIds: new Set(get().pendingFoodIds).add(id), foodErrors });
+    const result = await getApi()
+      .food.generateInfo(food.name, food.quantity)
+      .catch((e: Error) => ({ ok: false as const, error: e.message, info: undefined, provider: undefined }));
     if (result.ok && result.info) {
       const patch: Partial<Food> = {
         benefits: result.info.benefits,
@@ -179,11 +198,16 @@ export const useHealthStore = create<HealthState>((set, get) => ({
         considerations: result.info.considerations,
         aiGeneratedAt: nowIso(),
         aiProvider: result.provider ?? null,
+        updatedAt: nowIso(),
       };
-      const updatedAt = nowIso();
-      await getApi().db.update('foods', food.id, { ...patch, updatedAt });
-      set({ foods: get().foods.map((f) => (f.id === food.id ? { ...f, ...patch, updatedAt } : f)) });
+      await getApi().db.update('foods', id, patch);
+      set({ foods: get().foods.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
+    } else {
+      set({ foodErrors: { ...get().foodErrors, [id]: result.error ?? 'The AI did not answer.' } });
     }
+    const pendingFoodIds = new Set(get().pendingFoodIds);
+    pendingFoodIds.delete(id);
+    set({ pendingFoodIds });
   },
 
   async removeFood(id) {
@@ -206,6 +230,17 @@ export const useHealthStore = create<HealthState>((set, get) => ({
     };
     await getApi().db.create('bodyMetrics', metric);
     set({ metrics: [metric, ...get().metrics] });
+  },
+
+  async updateMetric(id, patch) {
+    const updatedAt = nowIso();
+    await getApi().db.update('bodyMetrics', id, { ...patch, updatedAt });
+    set({ metrics: get().metrics.map((m) => (m.id === id ? { ...m, ...patch, updatedAt } : m)) });
+  },
+
+  async setWeightTarget(kg) {
+    await getApi().settings.set(WEIGHT_TARGET_KEY, kg ? String(kg) : '');
+    set({ weightTargetKg: kg });
   },
 
   async removeMetric(id) {

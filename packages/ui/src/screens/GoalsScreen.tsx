@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  GripVertical,
   ExternalLink,
   FileWarning,
   FolderOpen,
@@ -49,6 +50,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
+import { DueText } from '../components/ui/DueText';
 import { Badge } from '../components/ui/Badge';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -165,6 +167,42 @@ function TaskLinkIcon({ task, hostname }: { task: Task; hostname: string | null 
   );
 }
 
+type GoalSort = 'due' | 'progress' | 'newest' | 'title';
+const GOAL_SORTS: Record<GoalSort, { label: string; compare: (a: Goal, b: Goal) => number }> = {
+  due: { label: 'Due date', compare: (a, b) => (a.targetDate || '9999').localeCompare(b.targetDate || '9999') },
+  progress: { label: 'Most progress', compare: (a, b) => b.progressPct - a.progressPct },
+  newest: { label: 'Newest first', compare: (a, b) => b.createdAt.localeCompare(a.createdAt) },
+  title: { label: 'Name', compare: (a, b) => a.title.localeCompare(b.title) },
+};
+
+function GoalCard({ goal: g, onOpen }: { goal: Goal; onOpen: () => void }) {
+  return (
+    <Card
+      onClick={onOpen}
+      className="cursor-pointer overflow-hidden p-0 transition-transform hover:-translate-y-0.5 hover:shadow-md"
+    >
+      {g.imageUrl && <img src={g.imageUrl} alt="" className="h-28 w-full object-cover" />}
+      <div className="p-5">
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <h3 className="font-semibold leading-snug">{g.title}</h3>
+          <Badge tone={STATUS_TONE[g.status]}>{g.status}</Badge>
+        </div>
+        {g.description && <p className="mb-3 line-clamp-2 text-sm text-muted">{g.description}</p>}
+        <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
+          <span>{g.category || g.type}</span>
+          <span>{g.progressPct}%</span>
+        </div>
+        <ProgressBar value={g.progressPct} toneClassName="bg-accentGoals" />
+        {g.targetDate && (
+          <p className="mt-2 text-xs text-muted">
+            <DueText date={g.targetDate} done={g.status !== 'active'} />
+          </p>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void }) {
   const { goals, fetchGoals, addGoal, updateGoal, removeGoal, loaded } = useGoalsStore();
   const {
@@ -175,6 +213,7 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
     updateTask,
     setStatus,
     removeTask,
+    removeTasks,
     assignTask,
     pinToAssignedWatchlist,
     unpinFromAssignedWatchlist,
@@ -230,6 +269,22 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
     () => tasks.filter((t) => !t.linkedGoalId || (loaded && !goals.some((g) => g.id === t.linkedGoalId))),
     [tasks, goals, loaded]
   );
+  const [showDone, setShowDone] = useState(false);
+  const doneQuickTasks = quickTasks.filter((t) => t.status === 'done');
+  const visibleQuickTasks = showDone ? quickTasks : quickTasks.filter((t) => t.status !== 'done');
+
+  const [category, setCategory] = useState('all');
+  const [sort, setSort] = useState<GoalSort>('due');
+  const categories = useMemo(() => [...new Set(goals.map((g) => g.category?.trim()).filter((c): c is string => !!c))].sort(), [goals]);
+  const shownGoals = useMemo(
+    () => goals.filter((g) => category === 'all' || g.category?.trim() === category).sort(GOAL_SORTS[sort].compare),
+    [goals, category, sort]
+  );
+  const goalGroups = [
+    { label: null, goals: shownGoals.filter((g) => g.status === 'active') },
+    { label: 'Completed', goals: shownGoals.filter((g) => g.status === 'completed') },
+    { label: 'Paused and abandoned', goals: shownGoals.filter((g) => g.status === 'paused' || g.status === 'abandoned') },
+  ];
   const assignedWatchlistTasks = useMemo(() => tasks.filter((t) => t.assignedWatchlist === 1), [tasks]);
 
   return (
@@ -257,29 +312,47 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {goals.map((g) => (
-            <Card
-              key={g.id}
-              onClick={() => setDetailGoal(g)}
-              className="cursor-pointer overflow-hidden p-0 transition-transform hover:-translate-y-0.5 hover:shadow-md"
-            >
-              {g.imageUrl && <img src={g.imageUrl} alt="" className="h-28 w-full object-cover" />}
-              <div className="p-5">
-                <div className="mb-2 flex items-start justify-between gap-2">
-                  <h3 className="font-semibold leading-snug">{g.title}</h3>
-                  <Badge tone={STATUS_TONE[g.status]}>{g.status}</Badge>
-                </div>
-                {g.description && <p className="mb-3 line-clamp-2 text-sm text-muted">{g.description}</p>}
-                <div className="mb-1.5 flex items-center justify-between text-xs text-muted">
-                  <span>{g.category || g.type}</span>
-                  <span>{g.progressPct}%</span>
-                </div>
-                <ProgressBar value={g.progressPct} toneClassName="bg-accentGoals" />
-                {g.targetDate && <p className="mt-2 text-xs text-muted">Target: {formatDate(g.targetDate)}</p>}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {categories.length > 0 && (
+              <div className="w-40">
+                <Select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category" className="h-8 !py-1 !text-xs">
+                  <option value="all">All categories</option>
+                  {categories.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </Select>
               </div>
-            </Card>
-          ))}
+            )}
+            <div className="w-40">
+              <Select value={sort} onChange={(e) => setSort(e.target.value as GoalSort)} aria-label="Sort by" className="h-8 !py-1 !text-xs">
+                {(Object.keys(GOAL_SORTS) as GoalSort[]).map((s) => (
+                  <option key={s} value={s}>
+                    {GOAL_SORTS[s].label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          {goalGroups.map(({ label, goals: group }) => {
+            const grid = (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {group.map((g) => (
+                  <GoalCard key={g.id} goal={g} onOpen={() => setDetailGoal(g)} />
+                ))}
+              </div>
+            );
+            if (label === null) return group.length ? <div key="active">{grid}</div> : <p key="active" className="text-sm text-muted">No active goals here.</p>;
+            if (group.length === 0) return null;
+            return (
+              <details key={label} className="group">
+                <summary className="mb-3 flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-muted hover:text-foreground">
+                  <ChevronRight size={15} className="transition-transform group-open:rotate-90" /> {label} ({group.length})
+                </summary>
+                {grid}
+              </details>
+            );
+          })}
         </div>
       )}
 
@@ -291,15 +364,28 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
             </h2>
             <p className="text-xs text-muted">Not tied to a goal yet — capture it now, file it under a goal or milestone later.</p>
           </div>
-          <Button size="sm" variant="outline" onClick={() => setQuickTaskDialogOpen(true)}>
-            <Plus size={13} /> Add quick task
-          </Button>
+          <div className="flex items-center gap-2">
+            {doneQuickTasks.length > 0 && (
+              <>
+                <label className="flex items-center gap-1.5 text-xs text-muted">
+                  <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} className="h-3.5 w-3.5 rounded border-border" />
+                  Show done ({doneQuickTasks.length})
+                </label>
+                <Button size="sm" variant="ghost" onClick={() => removeTasks(doneQuickTasks.map((t) => t.id))}>
+                  Clear completed
+                </Button>
+              </>
+            )}
+            <Button size="sm" variant="outline" onClick={() => setQuickTaskDialogOpen(true)}>
+              <Plus size={13} /> Add quick task
+            </Button>
+          </div>
         </div>
-        {quickTasks.length === 0 ? (
-          <p className="rounded-lg bg-surface px-3 py-2.5 text-xs text-muted">Nothing unassigned right now.</p>
+        {visibleQuickTasks.length === 0 ? (
+          <p className="rounded-lg bg-surface px-3 py-2.5 text-xs text-muted">{doneQuickTasks.length ? 'All done.' : 'Nothing unassigned right now.'}</p>
         ) : (
           <div className="space-y-1.5">
-            {quickTasks.map((t) => (
+            {visibleQuickTasks.map((t) => (
               <div key={t.id} className="flex items-center gap-2.5 rounded-lg bg-surface px-3 py-2.5 text-sm">
                 <div className="w-28 shrink-0">
                   <Select value={t.status} onChange={(e) => setStatus(t.id, e.target.value as Task['status'])} className="h-7 !py-1 !text-xs">
@@ -311,7 +397,7 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
                 <div className="min-w-0 flex-1">
                   <TaskTitle as="p" task={t} hostname={hostname} onNavigate={onNavigate} className="truncate font-medium" />
                   <p className="truncate text-xs text-muted">
-                    {t.dueDate ? formatDate(t.dueDate) : 'No due date'}
+                    {t.dueDate ? <DueText date={t.dueDate} done={t.status === 'done'} /> : 'No due date'}
                     {t.notes ? ` · ${t.notes}` : ''}
                   </p>
                 </div>
@@ -602,7 +688,8 @@ function GoalDetailDialog({
   onDelete: (id: string) => void;
   onNavigate: (s: ScreenId) => void;
 }) {
-  const { byGoalId, fetchForGoal, addMilestone, toggleMilestone, removeMilestone } = useMilestonesStore();
+  const { byGoalId, fetchForGoal, addMilestone, toggleMilestone, removeMilestone, updateMilestone, moveMilestone } = useMilestonesStore();
+  const [draggingMilestone, setDraggingMilestone] = useState<string | null>(null);
   const { tasks, addTask, updateTask, setStatus, removeTask, assignTask } = useTasksStore();
   const milestones = byGoalId[goal.id] ?? [];
   // Milestone-linked tasks render nested under their milestone (below), not in this flat list.
@@ -668,7 +755,7 @@ function GoalDetailDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} title={goal.title} className="max-w-xl">
+    <Dialog open onClose={onClose} title={goal.title} className="max-w-xl" savesAsYouGo>
       <div className="space-y-4">
         <div className="flex items-center justify-end">
           <Button size="sm" variant={mode === 'edit' ? 'primary' : 'outline'} onClick={() => setMode(mode === 'edit' ? 'view' : 'edit')}>
@@ -783,12 +870,36 @@ function GoalDetailDialog({
         <div>
           <p className="mb-2 text-xs font-medium text-muted">Milestones</p>
           <div className="space-y-1.5">
-            {milestones.map((m) => {
+            {milestones.map((m, index) => {
               const subtasks = tasks.filter((t) => t.linkedGoalId === goal.id && t.linkedMilestoneId === m.id);
               const expanded = expandedMilestones.has(m.id);
               return (
-                <div key={m.id} className="rounded-lg bg-background">
-                  <div className="flex items-center gap-2 px-3 py-2 text-sm">
+                <div
+                  key={m.id}
+                  onDragOver={(e) => draggingMilestone && e.preventDefault()}
+                  onDragEnter={() => draggingMilestone && draggingMilestone !== m.id && moveMilestone(goal.id, draggingMilestone, index)}
+                  className={clsx('rounded-lg bg-background', draggingMilestone === m.id && 'opacity-50')}
+                >
+                  <div className="flex items-center gap-2 px-2 py-2 text-sm">
+                    <button
+                      draggable
+                      title="Drag to reorder, or use the arrow keys"
+                      aria-label={`Reorder ${m.title}`}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        setDraggingMilestone(m.id);
+                      }}
+                      onDragEnd={() => setDraggingMilestone(null)}
+                      onKeyDown={(e) => {
+                        const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+                        if (!step || !milestones[index + step]) return;
+                        e.preventDefault();
+                        void moveMilestone(goal.id, m.id, index + step);
+                      }}
+                      className="shrink-0 cursor-grab text-muted hover:text-foreground"
+                    >
+                      <GripVertical size={14} />
+                    </button>
                     <button
                       onClick={() => toggleExpanded(m.id)}
                       className="shrink-0 text-muted hover:text-foreground"
@@ -802,7 +913,31 @@ function GoalDetailDialog({
                       onChange={() => toggleMilestone(goal.id, m.id)}
                       className="h-4 w-4 rounded border-border accent-current text-accentGoals"
                     />
-                    <span className={clsx('flex-1', m.completed && 'text-muted line-through')}>{m.title}</span>
+                    <input
+                      key={m.title}
+                      defaultValue={m.title}
+                      aria-label="Milestone name"
+                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                      onBlur={(e) => {
+                        const title = e.target.value.trim();
+                        if (title && title !== m.title) void updateMilestone(goal.id, m.id, { title });
+                        else e.target.value = m.title;
+                      }}
+                      className={clsx(
+                        'min-w-0 flex-1 rounded bg-transparent px-1 outline-none focus:bg-surface focus:ring-1 focus:ring-primary/40',
+                        m.completed && 'text-muted line-through'
+                      )}
+                    />
+                    <span className="w-32 shrink-0">
+                      <Input
+                        type="date"
+                        value={m.dueDate ?? ''}
+                        aria-label="Due date"
+                        title="Due date"
+                        onChange={(e) => updateMilestone(goal.id, m.id, { dueDate: e.target.value || null })}
+                        className={clsx('h-7 !px-2 !py-1 !text-xs', !m.dueDate && 'text-muted')}
+                      />
+                    </span>
                     {subtasks.length > 0 && (
                       <span className="text-[11px] text-muted">
                         {subtasks.filter((t) => t.status === 'done').length}/{subtasks.length}
@@ -900,7 +1035,7 @@ function GoalDetailDialog({
                     <div className="min-w-0 flex-1">
                       <TaskTitle as="p" task={t} hostname={hostname} onNavigate={onNavigate} className="truncate font-medium" />
                       <p className="truncate text-xs text-muted">
-                        {t.dueDate ? formatDate(t.dueDate) : 'No due date'}
+                        {t.dueDate ? <DueText date={t.dueDate} done={t.status === 'done'} /> : 'No due date'}
                         {t.notes ? ` · ${t.notes}` : ''}
                       </p>
                     </div>
@@ -1005,7 +1140,7 @@ function GoalViewContent({
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS_TONE[goal.status]}>{goal.status}</Badge>
         <Badge tone="default">{goal.type}</Badge>
-        {goal.targetDate && <span className="text-xs text-muted">Target: {formatDate(goal.targetDate)}</span>}
+        {goal.targetDate && <DueText date={goal.targetDate} done={goal.status !== 'active'} className="text-xs text-muted" />}
       </div>
       <div>
         <div className="mb-1 flex items-center justify-between text-xs text-muted">
@@ -1019,7 +1154,7 @@ function GoalViewContent({
         <div>
           <p className="mb-2 text-xs font-medium text-muted">Milestones</p>
           <div className="space-y-1.5">
-            {milestones.map((m) => {
+            {milestones.map((m, index) => {
               const subtasks = tasks.filter((t) => t.linkedGoalId === goal.id && t.linkedMilestoneId === m.id);
               return (
                 <div key={m.id} className="rounded-lg bg-background px-3 py-2">
@@ -1031,6 +1166,7 @@ function GoalViewContent({
                       className="h-4 w-4 shrink-0 rounded border-border accent-current text-accentGoals"
                     />
                     <span className={clsx('flex-1', m.completed && 'text-muted line-through')}>{m.title}</span>
+                    {m.dueDate && <DueText date={m.dueDate} done={!!m.completed} className="shrink-0 text-xs text-muted" />}
                   </label>
                   {subtasks.length > 0 && (
                     <div className="ml-6 mt-1.5 space-y-1.5 border-l border-border pl-3">
@@ -1469,7 +1605,7 @@ function AssignExistingTaskDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Assign an existing task">
+    <Dialog open={open} onClose={onClose} title="Assign an existing task" savesAsYouGo>
       <div className="max-h-96 space-y-1.5 overflow-y-auto">
         {candidates.length === 0 ? (
           <p className="text-xs text-muted">No other tasks to bring in.</p>
@@ -1535,7 +1671,7 @@ function AssignedTaskPickerDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Pin a task to Assigned Tasks">
+    <Dialog open={open} onClose={onClose} title="Pin a task to Assigned Tasks" savesAsYouGo>
       <div className="space-y-3">
         <div className="relative">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
@@ -1605,7 +1741,7 @@ function LinkTaskToSlotDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Link to a Time Table slot">
+    <Dialog open={open} onClose={onClose} title="Link to a Time Table slot" savesAsYouGo>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Routine">
