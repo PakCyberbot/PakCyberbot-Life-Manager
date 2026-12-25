@@ -3,6 +3,7 @@
 
 import { LocalNotifications, type LocalNotificationSchema, type Weekday } from '@capacitor/local-notifications';
 import { getApi, loadReminderChoices, loadReminderData, prefSettingKey, useSettingsStore, useTasksStore, type ReminderSwitches } from '@life-manager/core';
+import { updateWidgets } from '../native/widgets';
 import { addDaysKey, noticesBetween, tableOn, toLocalDateKey, type Notice, type ToggleableSectionId } from '@life-manager/shared';
 
 const SOURCE = 'reminder';
@@ -87,11 +88,15 @@ async function scheduleAll(): Promise<void> {
 let queue: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** Call after anything that could change a reminder. Waits for a burst of edits to end. */
+/** Call after anything that could change a reminder or a widget. Waits for a burst of edits to end. */
 export function rescheduleReminders(delayMs = 2000) {
   clearTimeout(timer);
   timer = setTimeout(() => {
-    queue = queue.then(scheduleAll).catch((err) => console.error('[reminders]', err));
+    queue = queue
+      .then(scheduleAll)
+      .catch((err) => console.error('[reminders]', err))
+      .then(updateWidgets)
+      .catch((err) => console.error('[widgets]', err));
   }, delayMs);
 }
 

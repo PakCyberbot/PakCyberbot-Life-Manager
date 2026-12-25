@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { getApi, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
+import { useLockStore, getApi, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
 import {
   AppFeedback,
+  AppLock,
   AskHost,
-  Button,
   buzz,
   closeTopDialog,
-  Dialog,
   ErrorBoundary,
   HabitsPage,
   InboxPage,
@@ -22,7 +21,8 @@ import { MobileShell } from './layout/MobileShell';
 import type { ToggleableSectionId } from '@life-manager/shared';
 import { isMobileSection, MOBILE_SECTIONS, type MobileScreenId } from './navigation';
 import { rescheduleReminders, startReminders } from './notifications/reminders';
-import { useShareIntentCapture } from './native/useShareIntentCapture';
+import { ShareCapture } from './native/ShareCapture';
+import { startWidgets } from './native/widgets';
 import { runBackHandlers } from './native/backButtonStack';
 import { MobileDashboardScreen } from './screens/MobileDashboardScreen';
 import { MobileLibraryScreen } from './screens/MobileLibraryScreen';
@@ -46,7 +46,6 @@ export function App() {
   const [screen, setScreen] = useState<MobileScreenId>('dashboard');
   const screenRef = useRef(screen);
   const { loaded, load } = useSettingsStore();
-  const { pendingWebLinkShare, resolvePendingWebLinkShare, dismissPendingWebLinkShare } = useShareIntentCapture(setScreen);
 
   useEffect(() => {
     screenRef.current = screen;
@@ -62,6 +61,8 @@ export function App() {
   // standard Android bottom-tab back convention.
   useEffect(() => {
     const listenerPromise = CapacitorApp.addListener('backButton', () => {
+      // Something shared while locked can have opened a dialog behind the lock screen.
+      if (useLockStore.getState().locked) return;
       if (closeTopDialog() || runBackHandlers()) return;
       const current = screenRef.current;
       // Bottom-bar screens go back to Today, the rest to More, and Today itself leaves the app.
@@ -87,6 +88,7 @@ export function App() {
 
   useEffect(() => {
     if (!loaded) return;
+    startWidgets(setScreen);
     void startReminders((section, refId) => {
       if (!isMobileSection(section)) return;
       if (section === 'calendar') useUiFocusStore.getState().setEventFocus(refId);
@@ -115,6 +117,7 @@ export function App() {
 
   return (
     <ThemeProvider>
+      <AppLock>
       <MobileShell screen={screen} onNavigate={setScreen}>
         <ErrorBoundary key={screen}>
         {screen === 'dashboard' && <MobileDashboardScreen onNavigate={setScreen} />}
@@ -141,27 +144,8 @@ export function App() {
       <AskHost onNavigate={openShared} />
       <Welcome sections={MOBILE_SECTIONS} onOpenSettings={() => setScreen('settings')} />
       <AppFeedback />
-      <Dialog
-        open={!!pendingWebLinkShare}
-        onClose={dismissPendingWebLinkShare}
-        title="Save this link"
-      >
-        <div className="space-y-3">
-          <p className="truncate text-xs text-muted">{pendingWebLinkShare?.url}</p>
-          <p className="text-sm">Is this a short read or a long one?</p>
-          <div className="flex gap-2">
-            <Button className="flex-1" variant="outline" onClick={() => resolvePendingWebLinkShare('short')}>
-              Short read
-            </Button>
-            <Button className="flex-1" onClick={() => resolvePendingWebLinkShare('long')}>
-              Long read
-            </Button>
-          </div>
-          <Button variant="ghost" className="w-full" onClick={dismissPendingWebLinkShare}>
-            Don't save
-          </Button>
-        </div>
-      </Dialog>
+      <ShareCapture onNavigate={setScreen} />
+      </AppLock>
     </ThemeProvider>
   );
 }

@@ -35,3 +35,4 @@ export * from './stores/useAiStatusStore';
 export * from './reminderData';
 export * from './stores/libraryStores';
 export * from './article';
+export { hasBiometrics, MIN_PIN_LENGTH, setBiometrics, useLockStore, type Biometrics } from './appLock';

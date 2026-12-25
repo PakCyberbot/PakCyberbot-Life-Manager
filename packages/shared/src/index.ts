@@ -849,6 +849,7 @@ export * from './quickParse';
 export * from './charts';
 export * from './planner';
 export * from './timegrid';
+export * from './widgets';
 export * from './dated';
 export * from './reminders';
 export * from './ics';

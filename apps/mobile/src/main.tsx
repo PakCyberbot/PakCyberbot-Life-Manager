@@ -4,6 +4,7 @@ import { StatusBar } from '@capacitor/status-bar';
 import { createCapacitorDataStore } from '@life-manager/db/src/capacitorDriver';
 import { buildMobileApi } from './api/mobileApi';
 import { App } from './App';
+import { setUpDeviceLock } from './native/deviceLock';
 import './index.css';
 
 // The WebView draws edge-to-edge by default, so unstyled content collides
@@ -32,6 +33,7 @@ async function bootstrap() {
   try {
     const store = await createCapacitorDataStore();
     window.api = buildMobileApi(store);
+    setUpDeviceLock();
 
     root.render(
       <StrictMode>

@@ -6,6 +6,7 @@ import { AppFeedback } from './components/feedback/AppFeedback';
 import { Welcome } from './components/feedback/Welcome';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
 import { AskHost } from './ai/AskDialog';
+import { AppLock } from './lock/AppLock';
 import { CommandPalette } from './components/quick/CommandPalette';
 import { AppShell } from './layout/AppShell';
 import { useHistory } from './layout/useHistory';
@@ -69,6 +70,7 @@ export function App() {
 
   return (
     <ThemeProvider>
+      <AppLock>
       <AppShell screen={screen} onNavigate={navigate} onSearch={() => setSearchOpen(true)} history={{ back, forward }}>
         <ErrorBoundary key={screen}>
           <Suspense fallback={null}>
@@ -98,6 +100,7 @@ export function App() {
       <AskHost onNavigate={navigate} />
       <Welcome onOpenSettings={() => navigate('settings')} />
       <AppFeedback />
+      </AppLock>
     </ThemeProvider>
   );
 }

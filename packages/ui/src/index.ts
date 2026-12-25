@@ -64,3 +64,6 @@ export { SwipeRow } from './components/ui/SwipeRow';
 export { buzz, VIBRATION_OFF_KEY } from './lib/buzz';
 export { ADDICTIVENESS_TONE, ENTERTAINMENT_STATUS_LABEL, EntertainmentFacts, VERDICT_TONE } from './screens/EntertainmentScreen';
 export { EARNING_STATUS_LABEL, EarningGuide } from './screens/EarningWaysScreen';
+export { AppLock } from './lock/AppLock';
+export { AppLockCard } from './lock/AppLockCard';
+export { prepareImage } from './components/mindmap/mindmapGeometry';

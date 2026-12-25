@@ -1,18 +1,19 @@
-// TS wrapper for the app-local native plugin at
-// android/app/src/main/java/com/pakcyberbot/lifemanager/ShareIntentPlugin.java
-// — see that file for the full rationale (captures Android's own Share
-// sheet for plain-text/URL shares).
+// android/.../ShareIntentPlugin.java: what other apps send here through Android's Share sheet.
 
-import { registerPlugin, type Plugin, type PluginListenerHandle } from '@capacitor/core';
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
-export interface ShareIntentTextEvent {
-  text: string | null;
+export interface SharedFile {
+  /** In the app's own storage; the app decides whether to keep it. */
+  fileName: string;
+  path: string;
+  /** What the other app called it; may be empty. */
+  name: string;
+  mimeType: string;
 }
 
-export interface ShareIntentPlugin extends Plugin {
-  /** The shared text the app was cold-started with, or { text: null } if it wasn't launched via a share. */
-  getInitialSharedText(): Promise<ShareIntentTextEvent>;
-  addListener(eventName: 'shared', listenerFunc: (event: ShareIntentTextEvent) => void): Promise<PluginListenerHandle>;
-}
+export type Shared = { text?: string; error?: string } & Partial<SharedFile>;
 
-export const ShareIntent = registerPlugin<ShareIntentPlugin>('ShareIntent');
+export const ShareIntent = registerPlugin<{
+  /** Also delivers a share that started the app. */
+  addListener(event: 'shared', listener: (event: Shared) => void): Promise<PluginListenerHandle>;
+}>('ShareIntent');

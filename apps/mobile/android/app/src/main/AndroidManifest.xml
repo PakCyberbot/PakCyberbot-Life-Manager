@@ -18,14 +18,36 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Registers this app as a target in Android's own Share sheet for plain-text
-                 shares (a URL from Chrome/YouTube's "Share" menu) — see ShareIntentPlugin.java. -->
+            <!-- What the Share sheet offers this app for; see ShareIntentPlugin.java. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".LifeWidgets$Today" android:exported="false" android:label="@string/widget_today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
+        </receiver>
+
+        <receiver android:name=".LifeWidgets$NextSlot" android:exported="false" android:label="@string/widget_next_slot">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_slot_info" />
+        </receiver>
+
+        <receiver android:name=".LifeWidgets$QuickAdd" android:exported="false" android:label="@string/widget_quick_add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_add_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -39,4 +61,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- navigator.vibrate does nothing without it. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>

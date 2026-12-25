@@ -4,4 +4,15 @@
     <string name="title_activity_main">PakCyberbot Life Manager</string>
     <string name="package_name">com.pakcyberbot.lifemanager</string>
     <string name="custom_url_scheme">com.pakcyberbot.lifemanager</string>
+    <string name="widget_today">Today: tasks and next slot</string>
+    <string name="widget_next_slot">Next slot</string>
+    <string name="widget_quick_add">Quick add</string>
+    <string name="widget_no_tasks">Nothing due today.</string>
+    <string name="widget_nothing_next">Nothing scheduled</string>
+    <string name="widget_open_first">Open the app once to fill this in.</string>
+    <string name="widget_locked">Locked. Tap to open.</string>
+    <string name="widget_until">until %1$s</string>
+    <string name="widget_starts">starts %1$s</string>
+    <string name="widget_next">Then %1$s, %2$s</string>
+    <string name="widget_late">late</string>
 </resources>

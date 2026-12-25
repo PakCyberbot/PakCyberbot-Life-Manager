@@ -33,6 +33,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Switch } from '../components/ui/Switch';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
+import { AppLockCard } from '../lock/AppLockCard';
 import { DriveSyncCard } from '../components/settings/DriveSyncCard';
 import { SampleDataCard } from '../components/settings/SampleDataCard';
 import { RemindersCard } from '../components/settings/RemindersCard';
@@ -152,6 +153,7 @@ export function SettingsScreen() {
       </Card>
       ),
     },
+    { tab: 'general', words: 'app lock pin password security privacy', card: <AppLockCard /> },
     {
       tab: 'general',
       words: 'currency pkr usd money',

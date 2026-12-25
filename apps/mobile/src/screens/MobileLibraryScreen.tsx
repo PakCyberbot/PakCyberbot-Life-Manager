@@ -14,7 +14,6 @@ import {
   Input,
   NothingFound,
   PickDialog,
-  readPdfInfo,
   ReadingStrip,
   Switch,
   TagList,
@@ -25,6 +24,7 @@ import {
 } from '@life-manager/ui';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import clsx from 'clsx';
+import { addPdf } from '../library/addPdf';
 import { readFileAsBase64 } from '../api/mobileApi';
 import { MobilePdfReaderScreen } from './MobilePdfReaderScreen';
 
@@ -596,7 +596,6 @@ function WebLinksList({
 }
 
 function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { addBook } = useBooksStore();
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -633,10 +632,7 @@ function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }
       const base64 = await readFileAsBase64(file);
       const fileName = `book-${Date.now()}.pdf`;
       await Filesystem.writeFile({ path: fileName, directory: Directory.Data, data: base64 });
-      const { uri } = await Filesystem.getUri({ path: fileName, directory: Directory.Data });
-      const filePath = uri.startsWith('file://') ? uri.slice('file://'.length) : uri;
-      const book = await addBook({ title: title.trim(), filePath });
-      void readPdfInfo(base64).then((info) => info && useBooksStore.getState().updateBook(book.id, { coverImage: info.cover, pageCount: info.pages }));
+      await addPdf(title.trim(), fileName);
       reset();
       onClose();
     } catch (err) {

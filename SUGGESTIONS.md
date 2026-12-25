@@ -213,17 +213,17 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] 🏁 **G1. Add and edit Calendar events** 📱 `M`
 - [x] 🏁 **G2. One-tap Quick Task** 📱 `S`: today it's More → Goals → Edit → Add
 - [x] 🏁 **G3. Your own bottom bar**: choose the tabs. Goals and Calendar are hidden under More 📱 `S`
-- [x] **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
+- [x] 🏁 **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
 - [x] 🏁 **G5. Time Table screen**: other days and switching routine; mobile only shows today 📱 `M`
 - [x] 🏁 **G6. Log health on the phone**: exercise done, weight, food 📱 `M`
 - [x] 🏁 **G7. Tap a job to open it**: job cards do nothing when tapped 📱 `S`
 - [x] 🏁 **G8. Full Entertainment, Earning and Food details**: currently cut short or missing 📱 `S`
-- [x] **G9. Fingerprint or PIN lock** 📱 `M`
+- [x] 🏁 **G9. Fingerprint or PIN lock** 📱 `M`
 - [x] 🏁 **G10. Pull down to refresh, swipe to finish or delete** 📱 `M`
 - [x] 🏁 **G11. Buttons on notifications**: Done, Snooze 📱 `M`
 - [x] 🏁 **G12. More reminders**: tasks, birthdays, appointments 📱 `S`
 - [x] 🏁 **G13. Sync when the app comes back to the front**, not only at startup 📱 `S`
-- [x] **G14. Share PDFs and images into the app** 📱 `M`
+- [x] 🏁 **G14. Share PDFs and images into the app** 📱 `M`
 - [x] 🏁 **G15. Larger touch targets and light vibration** 📱 `S`
 - [x] 🏁 **G16. Tablet and landscape layout** 📱 `M`
 
@@ -246,7 +246,7 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
   API keys and Google tokens are encrypted, but the encryption key is in the source code, and the encrypted values travel inside Drive copies and backups. Anyone with both can read them. Use a password you choose or per-device Windows/Android protection. Your Realme phone had an Android key-store failure before, so it needs a fallback.
 - [x] **I2. Leave keys out of exported backups** 🔁 `S`: works as a quick improvement before I1
 - [x] **I3. Password-protected backups** 🔁 `M`
-- [x] **I4. App lock on desktop** 🖥️ `M`
+- [x] 🏁 **I4. App lock on desktop** 🖥️ `M`
 - [x] 🏁 **I5. Only open safe links** 🖥️ `S`: links, including ones from news feeds, go to Windows without checking that they are http or https
 - [x] **I6. Upgrade Electron** 🖥️ `M`: version 31 no longer gets security updates
 - [ ] **I7. Stronger Google sign-in and website preview windows** 🔁 `S`: add PKCE/state checks to sign-in and limit what preview pages can open

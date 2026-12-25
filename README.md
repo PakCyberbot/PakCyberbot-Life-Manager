@@ -81,7 +81,7 @@ Started as a read-mostly companion for quick glances on the go, but it's grown a
 
 **View-only**: Calendar, Entertainment, Earning Ways, Jobs, and Health — verdicts, guides and job searches run on desktop, and the phone shows what has synced. File Manager doesn't exist on mobile at all (it's a desktop-local-filesystem concept with no equivalent).
 
-**Also built in**: two-way Google Drive sync (including Auto Sync, same as desktop), Android share-intent capture (share a YouTube link or article straight into Library from any other app), weekly local notifications for Time Table slots, a local backup (export/import the same raw `.sqlite` format desktop uses — a file moves freely between the two), and a working hardware/gesture back button throughout the app.
+**Also built in**: two-way Google Drive sync (including Auto Sync, same as desktop), sharing from any other app (links, PDFs, pictures and text), three home-screen widgets (today, next slot, quick add), an app lock with PIN or fingerprint (the PIN lock is on desktop too), weekly local notifications for Time Table slots, a local backup (export/import the same raw `.sqlite` format desktop uses — a file moves freely between the two), and a working hardware/gesture back button throughout the app.
 
 ```sh
 npm install                 # covers apps/mobile too (same npm workspaces)

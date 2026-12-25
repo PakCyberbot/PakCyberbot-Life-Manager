@@ -12,6 +12,8 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(LoopbackAuthPlugin.class);
     registerPlugin(LocalFileOpenerPlugin.class);
     registerPlugin(ShareIntentPlugin.class);
+    registerPlugin(DeviceLockPlugin.class);
+    registerPlugin(WidgetsPlugin.class);
     super.onCreate(savedInstanceState);
   }
 }
