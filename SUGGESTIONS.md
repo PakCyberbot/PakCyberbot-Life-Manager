@@ -242,10 +242,10 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 
 ## 9. Security and privacy
 
-- [x] **I1. Protect saved keys properly** 🔁 `L`
+- [x] 🏁 **I1. Protect saved keys properly** 🔁 `L`
   API keys and Google tokens are encrypted, but the encryption key is in the source code, and the encrypted values travel inside Drive copies and backups. Anyone with both can read them. Use a password you choose or per-device Windows/Android protection. Your Realme phone had an Android key-store failure before, so it needs a fallback.
-- [x] **I2. Leave keys out of exported backups** 🔁 `S`: works as a quick improvement before I1
-- [x] **I3. Password-protected backups** 🔁 `M`
+- [x] 🏁 **I2. Leave keys out of exported backups** 🔁 `S`: works as a quick improvement before I1
+- [x] 🏁 **I3. Password-protected backups** 🔁 `M`
 - [x] 🏁 **I4. App lock on desktop** 🖥️ `M`
 - [x] 🏁 **I5. Only open safe links** 🖥️ `S`: links, including ones from news feeds, go to Windows without checking that they are http or https
 - [x] **I6. Upgrade Electron** 🖥️ `M`: version 31 no longer gets security updates

@@ -54,6 +54,7 @@ export function AiProvidersCard() {
         {key && (
           <Field label="API key">
             <Input type="password" value={settings[`${id}ApiKey`]} onChange={(e) => void save(`${id}ApiKey`, e.target.value)} placeholder={key.placeholder} />
+            <span className="mt-1 block text-xs text-muted">Stays on this device. It isn't synced or put in backups.</span>
           </Field>
         )}
         {key && !settings[`${id}ApiKey`] && (
@@ -214,5 +215,45 @@ function ModelField({ id, value, account, onChange }: { id: AiProviderId; value:
       {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
       {!error && value && models.length > 0 && !models.some((m) => m.id === value) && <p className="mt-1 text-xs text-amber-500">This model is no longer offered. Pick another.</p>}
     </div>
+  );
+}
+
+/** For the phone, which can only use the online services. Which one goes first is the desktop's choice. */
+export function AiKeysCard() {
+  const [keys, setKeys] = useState<Partial<Record<AiProviderId, string>> | null>(null);
+  const online = ORDER.filter((id) => KEYS[id]);
+  useEffect(() => {
+    void Promise.all(online.map(async (id) => [id, (await getApi().settings.get(`${id}ApiKey`)) ?? ''] as const)).then((rows) => setKeys(Object.fromEntries(rows)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!keys) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>AI keys</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm text-muted">One is enough. Keys stay on this phone: they aren't synced or put in backups, so enter them here even if your computer has them.</p>
+        {online.map((id) => (
+          <div key={id}>
+            <Field label={AI_PROVIDER_LABEL[id]}>
+              <Input
+                type="password"
+                autoComplete="off"
+                value={keys[id]}
+                placeholder={KEYS[id]!.placeholder}
+                onChange={(e) => setKeys({ ...keys, [id]: e.target.value })}
+                onBlur={(e) => void getApi().settings.set(`${id}ApiKey`, e.target.value.trim())}
+              />
+            </Field>
+            {!keys[id] && (
+              <Button variant="ghost" size="sm" onClick={() => void getApi().system.openExternal(KEYS[id]!.url)}>
+                <ExternalLink size={12} /> Get a key
+              </Button>
+            )}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

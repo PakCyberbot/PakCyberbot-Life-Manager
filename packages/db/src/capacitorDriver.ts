@@ -11,7 +11,7 @@ import { Filesystem } from '@capacitor/filesystem';
 import { SQLiteConnection, CapacitorSQLite, type SQLiteDBConnection } from '@capacitor-community/sqlite';
 import { COLUMN_MIGRATIONS, EPHEMERAL_TABLES, SCHEMA_STATEMENTS, TRASH_DAYS } from './schema';
 import { planMerge, type MergeResult, type SqlReader } from './merge';
-import { decryptSecretWeb, encryptSecretWeb, SECRET_SETTING_KEYS_WEB } from './secretCryptoWeb';
+import { moveSecretsOut, SECRET_SETTING_KEYS, type SecretStore } from './secrets';
 
 const DB_NAME = 'life-manager';
 
@@ -72,6 +72,8 @@ export interface MobileDataStore {
   /** Merges another copy of the database into this one, row by row. `readOther` queries that copy
    * (see drive/readDatabase.ts). Calls `beforeApply` only if there is something to change. */
   mergeFrom(readOther: SqlReader, lastSyncAt: string | null, beforeApply?: () => Promise<void>): Promise<MergeResult>;
+  /** Old copies of API keys were just moved out of the database, so Drive's copy still has them. */
+  movedSecrets: boolean;
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
   /** The real on-device path of the native SQLite file (via SQLiteDBConnection.getUrl()) — the exact same
@@ -95,7 +97,7 @@ export interface MobileDataStore {
   close(): Promise<void>;
 }
 
-export async function createCapacitorDataStore(): Promise<MobileDataStore> {
+export async function createCapacitorDataStore(secrets: SecretStore): Promise<MobileDataStore> {
   const sqlite = new SQLiteConnection(CapacitorSQLite);
 
   const consistency = await sqlite.checkConnectionsConsistency();
@@ -321,7 +323,13 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
     }
   }
 
+  const readOurs: SqlReader = async (sql, params = []) => (await db.query(sql, params as never[])).values ?? [];
+  const movedSecrets = await moveSecretsOut(readOurs, (sql, params) => db.run(sql, params as never[]), secrets);
+  if (movedSecrets) await db.execute('VACUUM', false); // not allowed inside a transaction
+
   return {
+    movedSecrets,
+
     async list<T>(table: string, where?: Record<string, unknown>): Promise<T[]> {
       let sql = `SELECT * FROM ${table} WHERE deletedAt IS NULL`;
       const params: unknown[] = [];
@@ -372,7 +380,6 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
     },
 
     async mergeFrom(readOther, lastSyncAt, beforeApply): Promise<MergeResult> {
-      const readOurs: SqlReader = async (sql, params = []) => (await db.query(sql, params as never[])).values ?? [];
       const plan = await planMerge(readOurs, readOther, { lastSyncAt });
       if (plan.statements.length > 0) {
         await beforeApply?.();
@@ -386,17 +393,16 @@ export async function createCapacitorDataStore(): Promise<MobileDataStore> {
     },
 
     async getSetting(key: string): Promise<string | null> {
+      if (SECRET_SETTING_KEYS.has(key)) return secrets.get(key);
       const result = await db.query('SELECT value FROM settings WHERE key = ?', [key]);
-      const value = result.values?.[0]?.value as string | undefined;
-      if (!value) return value ?? null;
-      return SECRET_SETTING_KEYS_WEB.has(key) ? decryptSecretWeb(value) : value;
+      return (result.values?.[0]?.value as string | undefined) ?? null;
     },
 
     async setSetting(key: string, value: string): Promise<void> {
-      const stored = SECRET_SETTING_KEYS_WEB.has(key) && value ? await encryptSecretWeb(value) : value;
+      if (SECRET_SETTING_KEYS.has(key)) return secrets.set(key, value);
       await db.run(
         'INSERT INTO settings (key, value, updatedAt) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt',
-        [key, stored, new Date().toISOString()]
+        [key, value, new Date().toISOString()]
       );
     },
 

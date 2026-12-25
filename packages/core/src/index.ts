@@ -36,3 +36,4 @@ export * from './reminderData';
 export * from './stores/libraryStores';
 export * from './article';
 export { hasBiometrics, MIN_PIN_LENGTH, setBiometrics, useLockStore, type Biometrics } from './appLock';
+export { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, MIN_BACKUP_PASSWORD, unlockBackup } from './backupFile';

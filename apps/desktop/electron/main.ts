@@ -10,6 +10,9 @@ import type { DeviceSettings, OpenRequest } from '@life-manager/core/src/api';
 import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-manager/core/src/sync/syncEngine';
 import { createDriveSync, writeDriveSyncState } from './driveSync';
 import { createBackups, type Backups } from './backups';
+import { createSecretStore } from './secretStore';
+import type { SecretStore } from '@life-manager/db/src/secrets';
+import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core/src/backupFile';
 import { createDeviceSettings } from './deviceSettings';
 import { createReminders } from './reminders';
 import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
@@ -61,9 +64,9 @@ function restartWithoutSaving() {
 
 /** Opens the database. If the file is damaged, sets it aside (never deletes it) and falls back to
  * the newest local backup that opens, so the app always starts. */
-async function openStore(dbPath: string, backups: Backups): Promise<{ store: ElectronDataStore; notice: string | null }> {
+async function openStore(dbPath: string, backups: Backups, secrets: SecretStore): Promise<{ store: ElectronDataStore; notice: string | null }> {
   try {
-    return { store: await createElectronDataStore(dbPath), notice: null };
+    return { store: await createElectronDataStore(dbPath, secrets), notice: null };
   } catch (err) {
     console.error('[main] could not open the database:', err);
   }
@@ -72,7 +75,7 @@ async function openStore(dbPath: string, backups: Backups): Promise<{ store: Ele
   for (const backup of backups.list()) {
     try {
       fs.copyFileSync(backups.pathOf(backup.id)!, dbPath);
-      const restored = await createElectronDataStore(dbPath);
+      const restored = await createElectronDataStore(dbPath, secrets);
       return {
         store: restored,
         notice: `Your data file was damaged, so the backup from ${new Date(backup.createdAt).toLocaleString()} was opened instead. The damaged file was kept: ${damagedPath}`,
@@ -82,7 +85,7 @@ async function openStore(dbPath: string, backups: Backups): Promise<{ store: Ele
     }
   }
   return {
-    store: await createElectronDataStore(dbPath),
+    store: await createElectronDataStore(dbPath, secrets),
     notice: `Your data file was damaged and there was no backup to open, so the app started empty. The damaged file was kept: ${damagedPath}. If you use Google Drive sync, reconnect it in Settings to get your data back.`,
   };
 }
@@ -593,8 +596,9 @@ app.whenReady().then(async () => {
   if (!isOnlyInstance) return;
   const dbPath = path.join(app.getPath('userData'), 'life-manager.sqlite');
   const backups = createBackups(dbPath);
-  const opened = await openStore(dbPath, backups);
+  const opened = await openStore(dbPath, backups, createSecretStore(path.join(app.getPath('userData'), 'secrets.json')));
   store = opened.store;
+  if (store.movedSecrets) writeDriveSyncState({ dirty: true }); // replace Drive's copy, which still has them
 
   // --- Automatic backups ---
   // One copy a day. Checked hourly too, for a computer that stays on for weeks.
@@ -1039,38 +1043,57 @@ app.whenReady().then(async () => {
   ipcMain.handle('drive:syncState', () => engine.getState());
   ipcMain.handle('drive:uploadBookFile', (_e, base64: string, filename: string) => driveSync.uploadBookFile(base64, filename));
   ipcMain.handle('drive:downloadBookFile', (_e, driveFileId: string, bookId: string) => driveSync.downloadBookFile(driveFileId, bookId));
-  ipcMain.handle('db:export', async () => {
+  ipcMain.handle('db:export', async (_e, password?: string) => {
     const win = BrowserWindow.getFocusedWindow();
     const options: Electron.SaveDialogOptions = {
-      defaultPath: `life-manager-backup-${toLocalDateKey(new Date())}.sqlite`,
-      filters: [{ name: 'SQLite database', extensions: ['sqlite'] }],
+      defaultPath: `life-manager-backup-${toLocalDateKey(new Date())}.${password ? LOCKED_BACKUP_EXTENSION : 'sqlite'}`,
+      filters: [password ? { name: 'Locked backup', extensions: [LOCKED_BACKUP_EXTENSION] } : { name: 'SQLite database', extensions: ['sqlite'] }],
     };
     const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
     try {
       store!.flush(); // guarantee the copy reflects the very latest state, not whatever the debounced autosave last wrote
-      fs.copyFileSync(dbPath, result.filePath);
+      if (password) fs.writeFileSync(result.filePath, await lockBackup(fs.readFileSync(dbPath), password));
+      else fs.copyFileSync(dbPath, result.filePath);
       return { ok: true, path: result.filePath };
     } catch (err) {
       return { ok: false, error: String(err) };
     }
   });
 
+  /** A picked file waiting for its password. */
+  let lockedImport: Uint8Array | null = null;
   ipcMain.handle('db:import', async () => {
     const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ['openFile'],
-      filters: [{ name: 'SQLite database', extensions: ['sqlite', 'db'] }],
+      filters: [{ name: 'Life Manager data', extensions: ['sqlite', 'db', LOCKED_BACKUP_EXTENSION] }],
     };
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true };
 
     const picked = result.filePaths[0];
     try {
-      if (!looksLikeSqlite(fs.readFileSync(picked))) {
-        return { ok: false, error: "That file doesn't look like a valid SQLite database." };
+      const bytes = fs.readFileSync(picked);
+      if (isLockedBackup(bytes)) {
+        lockedImport = bytes;
+        return { ok: false, needsPassword: true };
       }
+      if (!looksLikeSqlite(bytes)) return { ok: false, error: "That file isn't a Life Manager backup." };
       replaceDatabase(picked, 'before-import');
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  });
+
+  ipcMain.handle('db:unlockImport', async (_e, password: string) => {
+    if (!lockedImport) return { ok: false, error: 'Choose the file again.' };
+    try {
+      const bytes = await unlockBackup(lockedImport, password);
+      if (!bytes) return { ok: false, needsPassword: true, error: 'Wrong password, or the file is damaged.' };
+      if (!looksLikeSqlite(bytes)) return { ok: false, error: "That file isn't a Life Manager backup." };
+      replaceDatabase(bytes, 'before-import');
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String(err) };
@@ -1079,9 +1102,10 @@ app.whenReady().then(async () => {
 
   /** Puts another file in place of the live database (keeping a backup) and restarts. The next sync
    * will ask which version to keep instead of merging Drive's newer rows back in. */
-  function replaceDatabase(source: string, backupKind: 'before-import' | 'before-restore') {
+  function replaceDatabase(source: string | Uint8Array, backupKind: 'before-import' | 'before-restore') {
     const incoming = `${dbPath}.incoming`;
-    fs.copyFileSync(source, incoming); // first: making a backup can prune the one being restored
+    if (typeof source !== 'string') fs.writeFileSync(incoming, source);
+    else fs.copyFileSync(source, incoming); // first: making a backup can prune the one being restored
     store!.flush();
     backups.create(backupKind);
     replaceFile(incoming, dbPath);

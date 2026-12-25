@@ -27,7 +27,7 @@ export async function mobileAis(getSetting: (key: string) => Promise<string | nu
 
 /** The first answer, trying each in turn. */
 export async function askMobileAi(ais: MobileAi[], prompt: string): Promise<{ text: string } | { text: null; error: string }> {
-  let error = 'No AI provider configured. Add an API key in Settings on the desktop app, then sync.';
+  let error = 'No AI provider configured. Add an API key in Settings.';
   for (const ai of ais) {
     const reply = await callApiProvider(ai.provider, ai.apiKey, prompt, ai.model);
     if (reply.text !== null) return { text: reply.text };

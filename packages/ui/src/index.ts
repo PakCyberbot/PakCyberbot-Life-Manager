@@ -30,6 +30,7 @@ export { ErrorBoundary } from './components/feedback/ErrorBoundary';
 export { SyncBadge } from './components/feedback/SyncBadge';
 export { DriveSyncCard } from './components/settings/DriveSyncCard';
 export { BackupCard } from './components/settings/BackupCard';
+export { AiKeysCard } from './components/settings/AiProvidersCard';
 export { TrashCard } from './components/settings/TrashCard';
 export { EventDialog } from './components/calendar/EventDialog';
 export { EVENT_COLORS, eventColor } from './components/calendar/eventColors';

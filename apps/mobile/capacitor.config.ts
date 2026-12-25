@@ -26,7 +26,7 @@ const config: CapacitorConfig = {
     // an opaque "CapacitorSQLitePlugin: null" thrown before createConnection()/open() ever runs,
     // blocking every boot with no relation to the database file itself. This app never uses the
     // plugin's own encryption feature (every connection is opened 'no-encryption'; secret
-    // settings go through this app's own independent secretCryptoWeb.ts AES-256-GCM layer
+    // settings go through this app's own SecretStorePlugin, which copes with a broken key store
     // instead) — explicitly declaring it off here skips that whole keystore/MasterKey code path
     // entirely, removing a fragile, unnecessary dependency for every device, not just this one.
     CapacitorSQLite: {

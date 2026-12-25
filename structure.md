@@ -322,9 +322,9 @@ Two ways this status gets updated:
 
 The result is pushed to every renderer window via an `ai:statusChanged` event (same push-event pattern as `book:bookmarkUpdated`), consumed by a shared `useAiStatusStore` so Settings' full status panel and the Sidebar's compact warning banner (shown only when the active provider isn't OK, wording differing for "usage limit reached" vs. general "unavailable") stay in sync without either one polling.
 
-### Encrypted settings
+### API keys and sign-ins
 
-Any settings key that holds a credential (`googleClientId`, `googleClientSecret`, `googleRefreshToken`, `geminiApiKey`, `openaiApiKey`, `anthropicApiKey`) is transparently encrypted at rest with AES-256-GCM (`packages/db/src/secretCrypto.ts`), keyed off a hardcoded app passphrase — `getSetting`/`setSetting` encrypt/decrypt automatically, so callers never see ciphertext. Honest caveat documented in the code: a hardcoded key can't stop someone with the app's own source from deriving it — there's no server-side secret to lean on in a purely local app. What it does protect against, and the actual point of it, is the far more likely case: the raw `.sqlite` file (or a cloud backup of it, or another process scanning disk) exposing API keys just by being opened in a viewer. Verified during the build by grepping the raw DB file for a real seeded key — absent in plaintext, present as `enc:iv:tag:ciphertext`.
+Kept per device, outside the database, protected by Windows or by Android's key store. So they are never in a Drive copy or a backup, and have to be entered once on each device. Backups exported to a file can be locked with a password of the user's choice. See CLAUDE.md for how.
 
 ### News & Updates
 

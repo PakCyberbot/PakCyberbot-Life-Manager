@@ -21,7 +21,7 @@
     "../../packages/core/src",
     "../../packages/ui/src",
     // Only the platform-neutral + mobile-specific files from packages/db —
-    // NOT electronDriver.ts/secretCrypto.ts, which use Node built-ins
+    // NOT electronDriver.ts, which uses Node built-ins
     // (node:fs, node:crypto, Buffer) that don't exist in a WebView and would
     // otherwise fail typecheck here even though nothing in this app ever
     // imports them (tsconfig's "include" is a typecheck scope, unrelated to
@@ -30,7 +30,7 @@
     "../../packages/db/src/schema.ts",
     "../../packages/db/src/merge.ts",
     "../../packages/db/src/capacitorDriver.ts",
-    "../../packages/db/src/secretCryptoWeb.ts",
+    "../../packages/db/src/secrets.ts",
     "../../packages/db/src/index.ts"
   ],
   // Same reasoning as apps/desktop/tsconfig.json's matching exclude — *.test.ts files use a

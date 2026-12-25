@@ -17,7 +17,7 @@ import initSqlJs, { type Database } from 'sql.js';
 import { COLUMN_MIGRATIONS, EPHEMERAL_TABLES, SCHEMA_STATEMENTS, TRASH_DAYS } from './schema';
 import { planMerge, type MergeResult, type SqlReader } from './merge';
 import type { DataStore } from './DataStore';
-import { decryptSecret, encryptSecret, SECRET_SETTING_KEYS } from './secretCrypto';
+import { moveSecretsOut, SECRET_SETTING_KEYS, type SecretStore } from './secrets';
 
 const SAVE_DEBOUNCE_MS = 250;
 
@@ -99,11 +99,13 @@ function seedDefaultDaySchedules(db: Database, tableId: string) {
 
 /** The desktop store adds a few methods beyond the generic DataStore shape:
  * - getSetting/setSetting: `settings` is keyed by `key`, not `id`, and
- *   transparently encrypts/decrypts anything in SECRET_SETTING_KEYS.
+ *   keeps anything in SECRET_SETTING_KEYS in the device's SecretStore, not in the database.
  * - replaceNewsItems: `newsItems` holds only the latest fetch per category
  *   (hard-deleted and reinserted on refresh) rather than an ever-growing
  *   history, so it doesn't go through the soft-delete generic `remove()`. */
 export interface ElectronDataStore extends DataStore {
+  /** Old copies of API keys were just moved out of the database, so Drive's copy still has them. */
+  movedSecrets: boolean;
   getSetting(key: string): string | null;
   setSetting(key: string, value: string): void;
   /** Forces an immediate synchronous write to disk, without closing the store — use before copying the DB file out. */
@@ -167,7 +169,7 @@ export function replaceFile(from: string, to: string): void {
   }
 }
 
-export async function createElectronDataStore(dbFilePath: string): Promise<ElectronDataStore> {
+export async function createElectronDataStore(dbFilePath: string, secrets: SecretStore): Promise<ElectronDataStore> {
   const SQL = await initSqlJs();
 
   const isFreshDb = !fs.existsSync(dbFilePath);
@@ -290,7 +292,16 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
     }
   }
 
+  const readOurs: SqlReader = async (sql, params) => queryAll(sql, params);
+  const movedSecrets = await moveSecretsOut(readOurs, (sql, params) => void db.run(sql, params as never), secrets);
+  if (movedSecrets) {
+    db.run('VACUUM');
+    writeToDisk();
+  }
+
   return {
+    movedSecrets,
+
     list<T>(table: string, where?: Record<string, unknown>): T[] {
       let sql = `SELECT * FROM ${table} WHERE deletedAt IS NULL`;
       const params: unknown[] = [];
@@ -379,16 +390,15 @@ export async function createElectronDataStore(dbFilePath: string): Promise<Elect
     },
 
     getSetting(key: string): string | null {
-      const row = queryAll<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])[0];
-      if (!row?.value) return row?.value ?? null;
-      return SECRET_SETTING_KEYS.has(key) ? decryptSecret(row.value) : row.value;
+      if (SECRET_SETTING_KEYS.has(key)) return secrets.get(key);
+      return queryAll<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])[0]?.value ?? null;
     },
 
     setSetting(key: string, value: string): void {
-      const stored = SECRET_SETTING_KEYS.has(key) && value ? encryptSecret(value) : value;
+      if (SECRET_SETTING_KEYS.has(key)) return void secrets.set(key, value);
       db.run(
         'INSERT INTO settings (key, value, updatedAt) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt',
-        [key, stored, new Date().toISOString()]
+        [key, value, new Date().toISOString()]
       );
       persist();
     },

@@ -188,14 +188,18 @@ export interface BackupResult {
   path?: string;
   error?: string;
   cancelled?: boolean;
+  /** The picked file is locked: call unlockImport with its password. */
+  needsPassword?: boolean;
 }
 
 /** Manual local export/import — a Google-account-free alternative/complement to Drive sync. */
 export interface BackupApi {
-  /** Opens a native save dialog; copies the live (freshly flushed) database there. */
-  exportDatabase(): Promise<BackupResult>;
+  /** Opens a native save dialog; copies the live (freshly flushed) database there, locked if a
+   * password is given. API keys and sign-ins are never in it. */
+  exportDatabase(password?: string): Promise<BackupResult>;
   /** Opens a native open dialog; validates the file looks like SQLite, then overwrites the local DB. On success, the app relaunches itself. */
   importDatabase(): Promise<BackupResult>;
+  unlockImport(password: string): Promise<BackupResult>;
   /** Automatic and manual safety copies kept on this device, newest first. */
   list(): Promise<BackupInfo[]>;
   create(): Promise<BackupInfo | null>;

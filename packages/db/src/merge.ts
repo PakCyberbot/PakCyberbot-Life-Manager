@@ -8,6 +8,7 @@
 // database, which keeps this file free of sql.js/Capacitor and easy to test.
 
 import { EPHEMERAL_TABLES } from './schema';
+import { SECRET_SETTING_KEYS } from './secrets';
 
 export type SqlRow = Record<string, unknown>;
 export type SqlReader = (sql: string, params?: unknown[]) => Promise<SqlRow[]>;
@@ -40,7 +41,8 @@ export const DATA_EPOCH_KEY = 'dataEpoch';
 /** Facts about one device, never merged: signing out or switching a PDF reader here must not change
  * the other device. */
 const DEVICE_LOCAL_SETTINGS: ReadonlySet<string> = new Set([
-  'googleRefreshToken',
+  // An app from before 1.5 still puts its keys in the copy it uploads.
+  ...SECRET_SETTING_KEYS,
   'googleConnectedEmail',
   'autoSyncEnabled',
   'readerPath',

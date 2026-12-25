@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createElectronDataStore, type ElectronDataStore } from './electronDriver';
 import { DATA_EPOCH_KEY } from './merge';
+import { memorySecrets } from './secrets';
 
 // Two real databases standing in for a PC and a phone, merged through the real desktop driver.
 
@@ -12,7 +13,7 @@ async function device(): Promise<{ store: ElectronDataStore; file: string }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lm-merge-'));
   dirs.push(dir);
   const file = path.join(dir, 'db.sqlite');
-  return { store: await createElectronDataStore(file), file };
+  return { store: await createElectronDataStore(file, memorySecrets()), file };
 }
 const bytesOf = (d: { store: ElectronDataStore; file: string }) => {
   d.store.flush();
@@ -37,7 +38,7 @@ async function pair(...rows: ReturnType<typeof goal>[]) {
   dirs.push(phoneDir);
   const file = path.join(phoneDir, 'db.sqlite');
   fs.writeFileSync(file, bytesOf(pc));
-  return { pc, phone: { store: await createElectronDataStore(file), file } };
+  return { pc, phone: { store: await createElectronDataStore(file, memorySecrets()), file } };
 }
 
 describe('merge sync', () => {
@@ -183,7 +184,7 @@ describe('desktop store', () => {
     d.store.create('goals', { ...goal('old', 'Old', T(1)), deletedAt: new Date(Date.now() - 31 * 86_400_000).toISOString() });
     d.store.create('goals', { ...goal('new', 'New', T(1)), deletedAt: new Date(Date.now() - 86_400_000).toISOString() });
     d.store.flush();
-    const reopened = await createElectronDataStore(d.file);
+    const reopened = await createElectronDataStore(d.file, memorySecrets());
     expect(reopened.listDeleted<Titled>('goals').map((g) => g.id)).toEqual(['new']);
     expect(reopened.list<{ id: string }>('tombstones').map((t) => t.id)).toEqual(['goals:old']);
   });

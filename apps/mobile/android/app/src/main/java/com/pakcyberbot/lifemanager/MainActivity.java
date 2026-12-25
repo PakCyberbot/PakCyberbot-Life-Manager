@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ShareIntentPlugin.class);
     registerPlugin(DeviceLockPlugin.class);
     registerPlugin(WidgetsPlugin.class);
+    registerPlugin(SecretStorePlugin.class);
     super.onCreate(savedInstanceState);
   }
 }

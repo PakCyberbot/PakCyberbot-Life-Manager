@@ -76,8 +76,9 @@ const api: LifeManagerApi = {
     },
   },
   backup: {
-    exportDatabase: () => ipcRenderer.invoke('db:export'),
+    exportDatabase: (password) => ipcRenderer.invoke('db:export', password),
     importDatabase: () => ipcRenderer.invoke('db:import'),
+    unlockImport: (password) => ipcRenderer.invoke('db:unlockImport', password),
     list: () => ipcRenderer.invoke('backup:list'),
     create: () => ipcRenderer.invoke('backup:create'),
     restore: (id) => ipcRenderer.invoke('backup:restore', id),

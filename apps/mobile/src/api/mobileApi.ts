@@ -38,6 +38,8 @@ import type {
   SettingsApi,
   SystemApi,
 } from '@life-manager/core';
+import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core';
+import { base64ToBytes } from '@life-manager/ui';
 import { DB_RECOVERY_NOTICE_KEY, type MobileDataStore } from '@life-manager/db/src/capacitorDriver';
 import { toLocalDateKey, type NewsCategory, type NewsItem } from '@life-manager/shared';
 import { createMobileDriveSync, writeDriveSyncState } from '../drive/mobileDriveSync';
@@ -376,14 +378,14 @@ const dialog: DialogApi = {
 // deep inside the native plugin.
 const SQLITE_MAGIC = 'SQLite format 3\0';
 
-async function looksLikeSqlite(file: File): Promise<boolean> {
+async function looksLikeSqlite(file: Blob): Promise<boolean> {
   const header = await file.slice(0, SQLITE_MAGIC.length).text();
   return header === SQLITE_MAGIC;
 }
 
 // Exported so MobileLibraryScreen's NewBookDialog can reuse it for the same
 // picked-File-to-base64 step, rather than duplicating this FileReader wrapper.
-export function readFileAsBase64(file: File): Promise<string> {
+export function readFileAsBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -405,6 +407,8 @@ export function readFileAsBase64(file: File): Promise<string> {
 // Capacitor WebView is real Chromium, so this already opens the native
 // document picker with no extra plugin needed.
 function buildBackup(store: MobileDataStore, backups: MobileBackups): BackupApi {
+  /** A picked file waiting for its password. */
+  let lockedImport: Uint8Array | null = null;
   return {
     list: () => backups.list(),
     create: () => backups.create('manual'),
@@ -420,11 +424,18 @@ function buildBackup(store: MobileDataStore, backups: MobileBackups): BackupApi 
       }
     },
 
-    async exportDatabase(): Promise<BackupResult> {
+    async exportDatabase(password): Promise<BackupResult> {
       try {
         const dbFilePath = await store.getDatabaseFilePath();
         if (!dbFilePath) return { ok: false, error: 'Could not locate the database file on this device.' };
-        const fileName = `life-manager-backup-${toLocalDateKey(new Date())}.sqlite`;
+        await store.checkpoint(); // recent changes can still be in a file next to it
+        const name = `life-manager-backup-${toLocalDateKey(new Date())}`;
+        if (password) {
+          const { data } = await Filesystem.readFile({ path: dbFilePath });
+          const locked = await lockBackup(base64ToBytes(data as string), password);
+          return await buildSystem().saveFile({ name: `${name}.${LOCKED_BACKUP_EXTENSION}`, base64: await readFileAsBase64(new Blob([locked])) });
+        }
+        const fileName = `${name}.sqlite`;
         const copied = await Filesystem.copy({ from: dbFilePath, to: fileName, toDirectory: Directory.Cache });
         await Share.share({ title: 'PakCyberbot Life Manager backup', url: copied.uri });
         return { ok: true, path: fileName };
@@ -453,8 +464,14 @@ function buildBackup(store: MobileDataStore, backups: MobileBackups): BackupApi 
             return;
           }
           (async () => {
+            const start = new Uint8Array(await file.slice(0, 100).arrayBuffer());
+            if (isLockedBackup(start)) {
+              lockedImport = new Uint8Array(await file.arrayBuffer());
+              resolve({ ok: false, needsPassword: true });
+              return;
+            }
             if (!(await looksLikeSqlite(file))) {
-              resolve({ ok: false, error: "That file doesn't look like a SQLite database (bad header)." });
+              resolve({ ok: false, error: "That file isn't a Life Manager backup." });
               return;
             }
             const base64 = await readFileAsBase64(file);
@@ -466,6 +483,20 @@ function buildBackup(store: MobileDataStore, backups: MobileBackups): BackupApi 
         document.body.appendChild(input);
         input.click();
       });
+    },
+
+    async unlockImport(password): Promise<BackupResult> {
+      if (!lockedImport) return { ok: false, error: 'Choose the file again.' };
+      try {
+        const bytes = await unlockBackup(lockedImport, password);
+        if (!bytes) return { ok: false, needsPassword: true, error: 'Wrong password, or the file is damaged.' };
+        const file = new Blob([bytes]);
+        if (!(await looksLikeSqlite(file))) return { ok: false, error: "That file isn't a Life Manager backup." };
+        await replaceWith(await readFileAsBase64(file), 'before-import');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
     },
   };
 
