@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { newId } from '@life-manager/shared';
+import { logError } from '../errorLog';
 
 // Everything either app says to the user outside a screen: short messages at the bottom, "Deleted ·
 // Undo", and yes/no questions. Imports no other store, so every store can use it.
@@ -44,6 +45,7 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
 
 export function showToast(message: string, options: Partial<Omit<ToastItem, 'id' | 'message'>> = {}) {
   const toast: ToastItem = { id: newId(), message, tone: 'info', durationMs: 6000, ...options };
+  if (toast.tone === 'error') logError('message', message);
   useFeedbackStore.setState((s) => ({ toasts: [...s.toasts, toast].slice(-MAX_TOASTS) }));
 }
 

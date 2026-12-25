@@ -11,9 +11,10 @@ interface Stored {
   lastReminderCheck: string | null;
   /** The "still running in the tray" explanation has been shown. */
   trayExplained: boolean;
+  autoUpdate: boolean;
 }
 
-const DEFAULTS: Stored = { closeToTray: false, lastReminderCheck: null, trayExplained: false };
+const DEFAULTS: Stored = { closeToTray: false, lastReminderCheck: null, trayExplained: false, autoUpdate: true };
 
 export function createDeviceSettings(file: string) {
   let stored = DEFAULTS;
@@ -33,6 +34,7 @@ export function createDeviceSettings(file: string) {
   // In development this would register the bare electron.exe.
   const forWindows = (): DeviceSettings => ({
     closeToTray: stored.closeToTray,
+    autoUpdate: stored.autoUpdate,
     startWithWindows: app.isPackaged && app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin,
   });
   return {
@@ -41,6 +43,7 @@ export function createDeviceSettings(file: string) {
     forWindows,
     change(patch: Partial<DeviceSettings>): DeviceSettings {
       if (patch.closeToTray !== undefined) save({ closeToTray: patch.closeToTray });
+      if (patch.autoUpdate !== undefined) save({ autoUpdate: patch.autoUpdate });
       if (patch.startWithWindows !== undefined && app.isPackaged) app.setLoginItemSettings({ openAtLogin: patch.startWithWindows, args: ['--hidden'] });
       return forWindows();
     },

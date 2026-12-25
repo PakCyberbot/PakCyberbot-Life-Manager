@@ -4,7 +4,7 @@
 // and reusable once a mobile/web shell exists (they'd just implement the same shape
 // differently, e.g. calling into @capacitor-community/sqlite instead of IPC).
 
-import type { AiProviderId, BackupInfo, ToggleableSectionId, StorageUse } from '@life-manager/shared';
+import type { AiProviderId, BackupInfo, ToggleableSectionId, StorageUse, UpdateStatus } from '@life-manager/shared';
 import type { AiModel } from './ai/apiProviders';
 import type { SyncOutcome, SyncResolution, SyncState } from './sync/syncEngine';
 
@@ -49,6 +49,7 @@ export interface BookmarkUpdate {
 export interface DeviceSettings {
   closeToTray: boolean;
   startWithWindows: boolean;
+  autoUpdate: boolean;
 }
 
 /** Something outside the window asked for a place in the app: a clicked notification or the tray menu. */
@@ -205,6 +206,14 @@ export interface BackupApi {
   create(): Promise<BackupInfo | null>;
   /** Replaces everything with a backup (saving a copy of the current data first), then restarts. */
   restore(id: string): Promise<BackupResult>;
+}
+
+export interface UpdatesApi {
+  status(): Promise<UpdateStatus>;
+  check(): Promise<UpdateStatus>;
+  /** Restarts into a downloaded update (desktop only). */
+  install(): Promise<void>;
+  onChange(callback: (status: UpdateStatus) => void): () => void;
 }
 
 export interface StorageApi {
@@ -364,6 +373,7 @@ export interface LifeManagerApi {
   drive: DriveApi;
   backup: BackupApi;
   storage: StorageApi;
+  updates: UpdatesApi;
   news: NewsApi;
   entertainment: EntertainmentApi;
   earningWays: EarningWaysApi;

@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { getApi } from '@life-manager/core';
+import { getApi, logError } from '@life-manager/core';
+import { CopyErrorButton } from '../settings/HelpCard';
 import { Button } from '../ui/Button';
 
 /** Keeps one broken screen from taking the whole window down. Give it a `key` that changes with the
@@ -10,6 +11,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    logError('screen', error);
   }
 
   render() {
@@ -23,7 +28,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
         <p className="mt-3 max-h-24 overflow-y-auto break-words rounded-lg bg-background p-2 text-left font-mono text-xs text-muted">
           {error.message}
         </p>
-        <div className="mt-4 flex justify-center gap-2">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Button size="sm" onClick={() => this.setState({ error: null })}>
             Try again
           </Button>
@@ -33,6 +38,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
           <Button size="sm" variant="outline" onClick={() => void getApi().backup.exportDatabase()}>
             Export backup
           </Button>
+          <CopyErrorButton />
         </div>
       </div>
     );

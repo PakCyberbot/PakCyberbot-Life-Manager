@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { StatusBar } from '@capacitor/status-bar';
 import { createCapacitorDataStore } from '@life-manager/db/src/capacitorDriver';
 import { buildMobileApi } from './api/mobileApi';
+import { logError, watchErrors } from '@life-manager/core';
+import { CopyErrorButton } from '@life-manager/ui';
 import { App } from './App';
 import { writeDriveSyncState } from './drive/mobileDriveSync';
 import { openPictures } from './native/pictures';
@@ -17,6 +19,7 @@ import './index.css';
 // than relying on CSS env(safe-area-inset-top), which behaves inconsistently
 // across OEM WebViews. No-ops harmlessly (rejects silently) in a plain
 // browser during `npm run mobile:dev`, where there's no native status bar.
+watchErrors();
 StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
 
 // Unlike Electron's preload script (window.api exists before the renderer's
@@ -47,6 +50,7 @@ async function bootstrap() {
     );
   } catch (err) {
     console.error('[bootstrap] failed to open the local database:', err);
+    logError('start', err);
     root.render(<StartupErrorScreen message={err instanceof Error ? err.message : String(err)} />);
   }
 }
@@ -76,6 +80,7 @@ function StartupErrorScreen({ message }: { message: string }) {
       >
         Try again
       </button>
+      <CopyErrorButton />
     </div>
   );
 }

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppLockCard, Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, AiKeysCard, BackupCard, ExportListCard, StorageCard, DriveSyncCard, RemindersCard, TrashCard, buzz, VIBRATION_OFF_KEY } from '@life-manager/ui';
+import { AppLockCard, Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, AiKeysCard, BackupCard, ExportListCard, StorageCard, UpdateCard, HelpCard, DriveSyncCard, RemindersCard, TrashCard, buzz, VIBRATION_OFF_KEY } from '@life-manager/ui';
 import { getApi, useSettingsStore } from '@life-manager/core';
 import type { ClockStyle, ClockTimeFormat } from '@life-manager/core';
-import { ExternalLink } from 'lucide-react';
 import { SectionHeader } from '../components/SectionHeader';
 import { MOBILE_SECTIONS, type MobileScreenId } from '../navigation';
 import { askToNotify } from '../notifications/reminders';
@@ -35,6 +34,7 @@ export function MobileSettingsScreen({ onNavigate }: { onNavigate: (s: MobileScr
         <ExportListCard />
         <StorageCard />
         <TrashCard />
+        <UpdateCard />
         <HelpCard />
       </div>
     </div>
@@ -148,26 +148,6 @@ function BlogDigestPromptCard() {
           placeholder="e.g. Only cybersecurity and AI research — skip marketing and hiring posts."
           rows={3}
         />
-      </CardContent>
-    </Card>
-  );
-}
-
-function HelpCard() {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Help &amp; feedback</CardTitle>
-      </CardHeader>
-      <CardContent className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted">Found a bug, or something behaving oddly? Open an issue on GitHub.</p>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => getApi().system.openExternal('https://github.com/PakCyberbot/PakCyberbot-Life-Manager/issues')}
-        >
-          <ExternalLink size={14} /> Report
-        </Button>
       </CardContent>
     </Card>
   );

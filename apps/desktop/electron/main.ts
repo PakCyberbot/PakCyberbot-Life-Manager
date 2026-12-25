@@ -11,6 +11,7 @@ import { createSyncEngine, type SyncEngine, type SyncResolution } from '@life-ma
 import { createDriveSync, writeDriveSyncState } from './driveSync';
 import { createBackups, type Backups } from './backups';
 import { openSecretStore } from './secretStore';
+import { createUpdates } from './updates';
 import { createPictures, type DesktopPictures } from './pictures';
 import { pictureType, tidyPictures } from '@life-manager/db/src/pictures';
 import type { SecretStore } from '@life-manager/db/src/secrets';
@@ -1141,6 +1142,21 @@ app.whenReady().then(async () => {
     writeDriveSyncState({ dirty: true, needsDecision: true });
     restartWithoutSaving();
   }
+
+  // --- Updates ---
+  const updates = createUpdates({
+    installByItself: () => device.get().autoUpdate,
+    onChange: (status) => sendToWindow('updates:changed', status),
+    beforeInstall: async () => {
+      reallyQuitting = true;
+      if (engine.hasUnsavedChanges()) await Promise.race([engine.flush(), new Promise((resolve) => setTimeout(resolve, 8000))]);
+      store!.flush();
+    },
+  });
+  updates.start();
+  ipcMain.handle('updates:status', () => updates.status());
+  ipcMain.handle('updates:check', () => updates.check());
+  ipcMain.handle('updates:install', () => updates.install());
 
   // --- Storage ---
   const booksDir = path.join(app.getPath('userData'), 'Books');

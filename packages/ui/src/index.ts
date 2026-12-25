@@ -32,6 +32,8 @@ export { DriveSyncCard } from './components/settings/DriveSyncCard';
 export { BackupCard } from './components/settings/BackupCard';
 export { AiKeysCard } from './components/settings/AiProvidersCard';
 export { StorageCard, ExportListCard } from './components/settings/StorageCard';
+export { UpdateCard } from './components/settings/UpdateCard';
+export { HelpCard, CopyErrorButton } from './components/settings/HelpCard';
 export { TrashCard } from './components/settings/TrashCard';
 export { EventDialog } from './components/calendar/EventDialog';
 export { EVENT_COLORS, eventColor } from './components/calendar/eventColors';

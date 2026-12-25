@@ -2,7 +2,7 @@
 
 A local-first, cross-platform personal life management app — goals (with tasks, milestones, an Assigned Tasks watchlist linkable to Time Table slots, and auto-tracked progress built in), calendar with recurring birthdays, a weekly Time Table with a creative live rotating clock, personal savings + a Needs/Wants wishlist, a book/video/web-link library (with an in-app PDF reader — on desktop *and* mobile — that tracks your bookmark automatically), life quotes, Google Drive sync (manual or fully automatic), an AI-powered News digest (including a categorized "what's new across my blogs" Dashboard section), Entertainment "worth it" verdicts, Earning Ways ideas/guides, a Jobs aggregator, a Health section, and an optional File Manager. Desktop-first (Electron), with a genuinely capable Android companion app (`apps/mobile`) sharing the same codebase — not just a read-only mirror.
 
-**Status**: v1.4.0 — desktop is fully built out and the mobile companion has real editing (Goals, Library, Savings), its own in-app PDF reader, News refresh, and two-way Google Drive sync. A vitest test suite covers the trickiest logic (schema invariants, clock-face geometry, cross-store cleanup). Signed builds for both platforms are on the [Releases page](https://github.com/PakCyberbot/PakCyberbot-Life-Manager/releases).
+**Status**: v1.4.0 — desktop is fully built out and the mobile companion has real editing (Goals, Library, Savings), its own in-app PDF reader, News refresh, and two-way Google Drive sync. Tests cover the trickiest logic, sync between both apps, and every screen, and run on GitHub with each push. Signed builds for both platforms are on the [Releases page](https://github.com/PakCyberbot/PakCyberbot-Life-Manager/releases).
 
 ## Features
 
@@ -35,6 +35,7 @@ A local-first, cross-platform personal life management app — goals (with tasks
 - **AI provider** — Gemini, OpenAI or Anthropic with your own API key; **Ollama** for a private, free model on your own computer; or, on desktop, a command-line tool you're already signed in to (Claude Code, Codex, opencode). Pick the model for each one from a live list, and a second provider for when the first fails. "Check now" in Settings shows whether it's working
 - **Google Drive sync** — connect your own Drive and turn on **Auto Sync**: changes from your computer and phone are combined row by row, in the background, so editing on both never loses either. A small badge shows whether you're synced, offline or need to sign in again. In the rare case it can't decide, it asks, and keeps a backup of the other version
 - **Backups and Trash** — automatic daily backups you can restore from Settings, plus export/import as a plain file. Every delete can be undone, and stays in Trash for 30 days. Settings shows what is using space and can clean up
+- **Updates** — the app tells you about a new version, and on Windows installs it by itself (you can switch that off)
 - **Your lists as files** — export savings, tasks or books as a spreadsheet (CSV) or JSON
 - Light / dark / system theme, opens maximized by default; date/time fields open their calendar/clock picker on a click anywhere in the field
 

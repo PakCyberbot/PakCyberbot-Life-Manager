@@ -40,6 +40,8 @@ import { RemindersCard } from '../components/settings/RemindersCard';
 import { AiProvidersCard } from '../components/settings/AiProvidersCard';
 import { BackupCard } from '../components/settings/BackupCard';
 import { ExportListCard, StorageCard } from '../components/settings/StorageCard';
+import { UpdateCard } from '../components/settings/UpdateCard';
+import { HelpCard } from '../components/settings/HelpCard';
 import { TrashCard } from '../components/settings/TrashCard';
 import { NewsCategoriesDialog } from '../components/news/NewsCategoriesDialog';
 import { renderQuoteMarkdown } from '../lib/quoteMarkdown';
@@ -202,27 +204,8 @@ export function SettingsScreen() {
         <QuotesCard />
       ),
     },
-    {
-      tab: 'general',
-      words: 'bug report help feedback',
-      card: (
-      <Card>
-        <CardHeader>
-          <CardTitle>Help &amp; feedback</CardTitle>
-        </CardHeader>
-        <CardContent className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted">Found a bug, or something behaving oddly? Open an issue on GitHub.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => getApi().system.openExternal('https://github.com/PakCyberbot/PakCyberbot-Life-Manager/issues')}
-          >
-            <ExternalLink size={14} /> Report a bug
-          </Button>
-        </CardContent>
-      </Card>
-      ),
-    },
+    { tab: 'general', words: 'update new version download install', card: <UpdateCard /> },
+    { tab: 'general', words: 'bug report help feedback error details copy', card: <HelpCard /> },
     {
       tab: 'data',
       words: 'google drive sync auto connect',

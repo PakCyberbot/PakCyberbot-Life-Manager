@@ -75,6 +75,16 @@ const api: LifeManagerApi = {
       return () => ipcRenderer.removeListener('drive:dataChanged', listener);
     },
   },
+  updates: {
+    status: () => ipcRenderer.invoke('updates:status'),
+    check: () => ipcRenderer.invoke('updates:check'),
+    install: () => ipcRenderer.invoke('updates:install'),
+    onChange: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, status: Parameters<typeof callback>[0]) => callback(status);
+      ipcRenderer.on('updates:changed', listener);
+      return () => ipcRenderer.removeListener('updates:changed', listener);
+    },
+  },
   storage: {
     usage: () => ipcRenderer.invoke('storage:usage'),
     cleanUp: () => ipcRenderer.invoke('storage:cleanUp'),

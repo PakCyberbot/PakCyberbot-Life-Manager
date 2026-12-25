@@ -36,12 +36,13 @@ import type {
   NewsApi,
   NewsFetchResult,
   SettingsApi,
-  SystemApi, StorageApi } from '@life-manager/core';
+  SystemApi, StorageApi, UpdatesApi } from '@life-manager/core';
 import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core';
 import { base64ToBytes } from '@life-manager/ui';
 import { DB_RECOVERY_NOTICE_KEY, type MobileDataStore } from '@life-manager/db/src/capacitorDriver';
-import { toLocalDateKey, type NewsCategory, type NewsItem, unusedBookFiles, type Book, type BookLocalFile } from '@life-manager/shared';
+import { toLocalDateKey, type NewsCategory, type NewsItem, unusedBookFiles, LATEST_RELEASE_API, newerRelease, type UpdateStatus, type Book, type BookLocalFile } from '@life-manager/shared';
 import { createMobileDriveSync, writeDriveSyncState } from '../drive/mobileDriveSync';
+import rootPackage from '../../../../package.json';
 import { pictureType, tidyPictures } from '@life-manager/db/src/pictures';
 import type { MobilePictures } from '../native/pictures';
 import { createMobileBackups, type MobileBackups } from './mobileBackups';
@@ -349,7 +350,7 @@ function buildSystem(): SystemApi {
     onBookmarkUpdate: () => () => {},
     openLocalPath: async () => ({ ok: false, error: NOT_AVAILABLE }),
     getDeviceSettings: async () => null,
-    setDeviceSettings: async () => ({ closeToTray: false, startWithWindows: false }),
+    setDeviceSettings: async () => ({ closeToTray: false, startWithWindows: false, autoUpdate: false }),
     onOpenRequest: () => () => {},
     printPage: async () => null,
     saveFile: async ({ name, base64 }) => {
@@ -641,6 +642,35 @@ function buildAi(store: MobileDataStore): AiApi {
   };
 }
 
+let updateStatus: UpdateStatus = { current: rootPackage.version, latest: null, phase: 'idle', error: null };
+const updateListeners = new Set<(status: UpdateStatus) => void>();
+const updates: UpdatesApi = {
+  status: async () => updateStatus,
+  async check() {
+    updateStatus = { ...updateStatus, error: null };
+    try {
+      const res = await fetchWithTimeout(LATEST_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      updateStatus = { ...updateStatus, latest: newerRelease(await res.json(), updateStatus.current) };
+      localStorage.setItem(UPDATE_CHECKED_KEY, String(Date.now()));
+    } catch (err) {
+      console.warn('[updates]', err);
+      updateStatus = { ...updateStatus, error: "Couldn't check for updates." };
+    }
+    updateListeners.forEach((listener) => listener(updateStatus));
+    return updateStatus;
+  },
+  install: async () => {}, // Android installs the downloaded file itself
+  onChange(callback) {
+    updateListeners.add(callback);
+    return () => updateListeners.delete(callback);
+  },
+};
+const UPDATE_CHECKED_KEY = 'updateCheckedAt';
+const checkForUpdateDaily = () => {
+  if (Date.now() - Number(localStorage.getItem(UPDATE_CHECKED_KEY) ?? 0) > 20 * 60 * 60_000) void updates.check();
+};
+
 function buildStorage(store: MobileDataStore, backups: MobileBackups, pictures: MobilePictures, markChanged: () => void): StorageApi {
   const directory = Directory.Data;
   const bookFiles = async () => (await Filesystem.readdir({ path: '', directory })).files.filter((f) => /\.pdf$/i.test(f.name));
@@ -685,7 +715,11 @@ export function buildMobileApi(store: MobileDataStore, pictures: MobilePictures)
   // Android may suspend or kill the app soon after it leaves the screen, so finish a pending upload
   // right away. Coming back is when another device's changes matter most.
   void CapacitorApp.addListener('pause', () => void engine.flush());
-  void CapacitorApp.addListener('resume', () => void engine.poke());
+  void CapacitorApp.addListener('resume', () => {
+    void engine.poke();
+    checkForUpdateDaily();
+  });
+  setTimeout(checkForUpdateDaily, 10_000);
 
   void backups
     .createDailyIfDue()
@@ -701,6 +735,7 @@ export function buildMobileApi(store: MobileDataStore, pictures: MobilePictures)
     media,
     drive,
     backup: buildBackup(store, backups),
+    updates,
     storage: buildStorage(store, backups, pictures, markChanged),
     news: buildNews(store, markChanged),
     entertainment,

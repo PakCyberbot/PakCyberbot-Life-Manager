@@ -857,3 +857,4 @@ export * from './lenientJson';
 export * from './ask';
 export * from './aiHelp';
 export * from './storage';
+export * from './version';

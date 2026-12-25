@@ -7,6 +7,8 @@ export * from './stores/plannerStores';
 export * from './stores/useQuickAddStore';
 export * from './sync/syncEngine';
 export * from './sync/pictureSync';
+export * from './errorLog';
+export * from './stores/useUpdateStore';
 export * from './stores/useFeedbackStore';
 export * from './stores/refreshStores';
 export * from './stores/useTrashStore';

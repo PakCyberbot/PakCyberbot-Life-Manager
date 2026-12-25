@@ -3,6 +3,7 @@ import { getApi, showToast, useFeedbackStore, useSettingsStore, useSyncStore, ty
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { QuickAddHost } from '../quick/QuickAddDialog';
+import { UpdateNotice } from '../settings/UpdateCard';
 import { Celebration } from './Celebration';
 import { Toaster } from './Toaster';
 
@@ -32,6 +33,7 @@ export function AppFeedback() {
         </div>
       </Dialog>
       <ConfirmHost />
+      <UpdateNotice />
       <Celebration />
       <Toaster />
     </>

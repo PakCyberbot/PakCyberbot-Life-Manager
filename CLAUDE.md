@@ -60,7 +60,21 @@ Every table (goals, tasks, events, accounts, transactions, budgets, books, video
 - **The window icon needs `extraResources`, the same way `framework.md` does (see `ai/framework.ts` / `resolveIconPath()` in `main.ts`).** `main.ts` computed the icon path as `path.join(__dirname, '../../resources/icon.ico')`, which resolves to a real file only in dev — packaged, `__dirname` is a *virtual* path inside `app.asar`, and that same relative traversal lands on a path that's still inside the asar's virtual namespace (nothing copies `resources/` into the asar by default; the build's `files` list is intentionally just `out/**/*`). Confirmed live: the packaged app launched fine but logged `Failed to load image from path ...app.asar\resources\icon.ico`, and the window had no icon. Fixed the same way as `framework.md`: an `extraResources` entry copies the real `resources/icon.ico` to `process.resourcesPath/resources/icon.ico` (a real file next to `app.asar`, not inside it), and `resolveIconPath()` tries that packaged location first, falling back to the dev-relative path. Any *new* file main.ts needs to read at a real filesystem path (not just `require`-bundled code, which Vite already inlines) — an icon, a template, anything — needs this same extraResources + dual-path-resolution treatment, or it'll silently work in dev and silently fail once packaged.
 - **Building `npm run dist` straight into `apps/desktop/release/` can fail with `EPERM: operation not permitted, rename '...release\win-unpacked.tmp' -> '...release\win-unpacked'`, purely because of this repo's own long folder path.** Hit repeatedly and reproduced deterministically while packaging the 1.0.0 release — retrying, a fresh output directory, clearing the electron/electron-builder download caches, disabling this tool's sandbox, and switching from Bash to PowerShell all failed identically, which ruled out antivirus and shell-specific theories (Windows Defender real-time protection was confirmed off via `Get-MpComputerStatus` too). The actual cause: `electron-vite`/`electron-builder` extracts the full Electron distribution (hundreds of deeply-nested files — locales, native modules, etc.) into `<output>\win-unpacked.tmp` then `fs.rename()`s the whole tree to `win-unpacked`; Node's `fs.rename` on Windows can fail once some file *inside* that tree's full path exceeds `MAX_PATH` (260 chars), and this repo's own folder name (`...\PakCyberbot's LIFE Manager\apps\desktop\release\win-unpacked.tmp\...`) eats a large chunk of that budget before Electron's own nested paths even start — the same category of Windows-long-path pain CLAUDE.md already documents for `better-sqlite3`'s native builds. Confirmed by building to a short path instead (`npx electron-builder --win --config.directories.output=C:/reltmp` from the repo root) — succeeded immediately, first try — then copying the finished `.exe`/`.blockmap` into `apps/desktop/release/` afterward (that final copy, of just two files with normal-length names, doesn't hit the same limit). If this recurs, that's the workaround: build to any short-pathed directory via `--config.directories.output`, don't fight the long path.
 
-Not yet done: code signing (the installer is unsigned — Windows SmartScreen will warn "unknown publisher" on first run; there's no code-signing certificate for this project), a macOS/Linux target (`win` only currently, matching "desktop-only, Windows-developed" reality), and auto-update (no `publish` config — every new version is a manual download/reinstall for now).
+Not yet done: code signing (the installer is unsigned — Windows SmartScreen will warn "unknown publisher" on first run; there's no code-signing certificate for this project), and a macOS/Linux target (`win` only currently, matching "desktop-only, Windows-developed" reality).
+
+**Only what must be loaded at runtime belongs in `apps/desktop`'s `dependencies`** (`sql.js`, `cross-spawn`, `electron-updater`). Everything else is bundled by Vite, so it goes in `devDependencies`; otherwise it's packed a second time (this made the app 95 MB bigger).
+
+### Updates (`apps/desktop/electron/updates.ts`, `UpdateCard`, `packages/shared/src/version.ts`)
+
+- Both apps ask GitHub for the newest release (desktop 20 seconds after starting and every 12 hours, phone about once a day) and show a message with a download link.
+- The installed desktop app also downloads it through `electron-updater` and installs it on closing, unless "Install updates automatically" is off. That needs **`latest.yml` in the GitHub release**, next to the installer. Without it, people only get the link.
+- The download is checked against the hash in `latest.yml`, but the installer isn't signed: whoever can publish a release on GitHub can put code on every computer. Keep that account safe.
+- Versions must be plain `1.2.3`, with the tag `v1.2.3`. Anything else is ignored.
+- To test: a packaged copy with its own data folder and `LOCALAPPDATA`, and `autoUpdater.setFeedURL` pointed at a local server. Never let a test install: it would replace the real app.
+
+### Error details
+
+`logError()` (core) keeps the last 15 errors in memory: uncaught ones, broken screens and error messages. "Copy error details" copies them through `hidePrivate()` (shared, tested), which removes user names in paths, keys and addresses.
 
 ### Cutting a release — copy-pasteable commands for both platforms
 
@@ -70,10 +84,10 @@ The exact sequence that works in this dev environment, gotchas included (all fir
 ```
 npm run build
 rm -rf /c/reltmp && mkdir -p /c/reltmp
-cd apps/desktop && npx electron-builder --win --config.directories.output=C:/reltmp
-cp /c/reltmp/PakCyberbot-Life-Manager-Setup-<version>.exe* apps/desktop/release/
+cd apps/desktop && npx electron-builder --win --publish never --config.directories.output=C:/reltmp
+cp /c/reltmp/PakCyberbot-Life-Manager-Setup-<version>.exe* /c/reltmp/latest.yml release/
 ```
-Building straight into `apps/desktop/release/` hits the `win-unpacked.tmp` rename `EPERM` from the long-path gotcha above — always build to `C:/reltmp` (or any short path) and copy the two finished files (`.exe` + `.exe.blockmap`) into `release/` afterward, never fight the long path.
+Building straight into `apps/desktop/release/` hits the `win-unpacked.tmp` rename `EPERM` from the long-path gotcha above — always build to `C:/reltmp` (or any short path) and copy the three finished files (`.exe`, `.exe.blockmap` and `latest.yml`) into `release/` afterward, never fight the long path.
 
 **Android signed release APK** (PowerShell — gradlew's own `.bat` launcher needs real Windows path handling, Bash/git-bash mangles the keystore path):
 ```
@@ -134,7 +148,7 @@ Structure that's worked for 1.0.0/1.1.0 — copy this shape, fill in what actual
 - Any honest caveat about what's least battle-tested in this release — this project's own established style is to flag the riskiest/newest piece rather than imply everything was verified equally.
 ````
 
-Tag as `v<version>` (e.g. `v1.1.0`), title the release the same. Write this *after* both builds are done and at least boot-verified (previous paragraph) — not before, since "what shipped" should describe what's actually in the artifacts being uploaded, not what was merely intended.
+Tag as `v<version>` (e.g. `v1.1.0`), title the release the same. **Upload `latest.yml` and the `.exe.blockmap` too**, with the names they were built with: automatic updates read them. Write this *after* both builds are done and at least boot-verified (previous paragraph) — not before, since "what shipped" should describe what's actually in the artifacts being uploaded, not what was merely intended.
 
 ### In-app PDF viewer + automatic bookmark (`apps/desktop/electron/main.ts`)
 
@@ -516,7 +530,10 @@ Books previously had **zero** add UI on mobile (the `Plus` header button was exp
 
 ## Non-obvious state
 
-- Tests: `npx vitest run` from the repo root (`packages/*/src/**/*.test.ts`, about two seconds). They cover shared logic, the stores (through `tests/fakeApi.ts`), the schema, merging and the sync engine.
+- Tests: `npx vitest run` from the repo root (about 15 seconds). Next to the code: shared logic, the stores (through `tests/fakeApi.ts`), the schema, merging and the sync engine. In `tests/`:
+  - `sync.test.ts` runs the real desktop **and** phone sync code and database drivers against a Google Drive in memory (`fakeGoogle.ts`, `fakePhone.ts`).
+  - `screens.test.tsx` opens every section of both apps, empty and with data. A new section should get a row in `ROWS` and `titles` there.
+- GitHub runs types, tests and both builds on every push (`.github/workflows/tests.yml`).
 - `npm run dist` produces a real Windows installer (NSIS `.exe`) via `electron-builder` — see the Packaging section below. `npm run build` alone still only produces the unpacked `out/` folder.
 - Git repo is initialized with regular commits — commit after each noticeable change, per the user's standing instruction.
 - AI features live in `apps/desktop/electron/ai/`, not a `packages/ai` workspace package as structure.md originally sketched — main-process-only code (network calls, `framework.md` file access), so it never needed to be a shared package; nothing in `packages/ai` exists.
