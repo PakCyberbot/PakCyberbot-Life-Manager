@@ -1,8 +1,14 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Cake, CalendarDays, CheckCircle2, Dumbbell, Flag, Plus, Stethoscope, Target } from 'lucide-react';
+import { Cake, CalendarDays, CheckCircle2, Dumbbell, Flag, HandCoins, MessageCircle, Plus, Receipt, Stethoscope, Sunrise, Target } from 'lucide-react';
 import clsx from 'clsx';
 import {
+  doneDates,
+  useBillsStore,
   useBirthdaysStore,
+  useDailyLogsStore,
+  useLoansStore,
+  usePeopleStore,
+  useReviewsStore,
   useCalendarStore,
   useGoalsStore,
   useHealthStore,
@@ -13,7 +19,8 @@ import {
   useTimeTableStore,
   useUiFocusStore,
 } from '@life-manager/core';
-import { buildToday, formatMinutes, occurrenceTimeLabel, type DueItem, type Today } from '@life-manager/shared';
+import { TopThree } from '../../planner/ReviewPage';
+import { buildToday, formatDate, toLocalDateKey, formatMinutes, occurrenceTimeLabel, type DueItem, type Today } from '@life-manager/shared';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { DueText } from '../ui/DueText';
@@ -29,6 +36,10 @@ export function useToday(): Today {
   const { exercises, appointments, loaded: healthLoaded, fetchAll: fetchHealth } = useHealthStore();
   const { slots, activeTableId, loaded: slotsLoaded, fetchAll: fetchTimeTable } = useTimeTableStore();
   const enabled = useSettingsStore((s) => s.enabledSections);
+  const bills = useBillsStore();
+  const loans = useLoansStore();
+  const people = usePeopleStore();
+  const reviews = useReviewsStore();
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -39,13 +50,14 @@ export function useToday(): Today {
     if (!birthdaysLoaded) void fetchBirthdays();
     if (!healthLoaded) void fetchHealth();
     if (!slotsLoaded) void fetchTimeTable();
+    for (const s of [bills, loans, people, reviews]) if (!s.loaded) void s.fetch();
     const timer = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return useMemo(() => {
-    const on = <T,>(section: 'goals' | 'calendar' | 'health' | 'timeTable', list: T[]) => (enabled[section] === false ? [] : list);
+    const on = <T,>(section: TodayTarget, list: T[]) => (enabled[section] === false ? [] : list);
     return buildToday(
       {
         tasks: on('goals', tasks),
@@ -56,13 +68,17 @@ export function useToday(): Today {
         exercises: on('health', exercises),
         appointments: on('health', appointments),
         slots: on('timeTable', slots.filter((s) => s.tableId === activeTableId)),
+        bills: on('money', bills.items),
+        loans: on('money', loans.items),
+        people: on('people', people.items),
+        reviews: on('review', reviews.reviews),
       },
       now
     );
-  }, [tasks, goals, byGoalId, events, birthdays, exercises, appointments, slots, activeTableId, enabled, now]);
+  }, [tasks, goals, byGoalId, events, birthdays, exercises, appointments, slots, activeTableId, bills.items, loans.items, people.items, reviews.reviews, enabled, now]);
 }
 
-type TodayTarget = 'goals' | 'calendar' | 'health' | 'timeTable';
+type TodayTarget = 'goals' | 'calendar' | 'health' | 'timeTable' | 'money' | 'people' | 'review';
 
 export function TodayPanel({ onNavigate }: { onNavigate: (s: TodayTarget) => void }) {
   const today = useToday();
@@ -73,7 +89,13 @@ export function TodayPanel({ onNavigate }: { onNavigate: (s: TodayTarget) => voi
     onNavigate('calendar');
   };
   const due = [...today.overdue, ...today.dueToday];
-  const plans = today.events.length + today.appointments.length + today.birthdays.length + today.exercises.length;
+  const plans = [today.events, today.appointments, today.birthdays, today.exercises, today.bills, today.loans, today.people].reduce((n, list) => n + list.length, 0);
+  const reviewOn = useSettingsStore((s) => s.enabledSections.review !== false);
+  const { doneByRef, loaded: logsLoaded, fetch: fetchLogs, setDone } = useDailyLogsStore();
+  useEffect(() => {
+    if (!logsLoaded) void fetchLogs();
+  }, [logsLoaded, fetchLogs]);
+  const todayKey = toLocalDateKey(new Date());
 
   return (
     <Card className="overflow-hidden">
@@ -98,6 +120,17 @@ export function TodayPanel({ onNavigate }: { onNavigate: (s: TodayTarget) => voi
               Next: <span className="font-medium text-foreground">{nextSlot.slot.label}</span> in {formatMinutes(nextSlot.minutesUntil)}
             </span>
           )}
+        </button>
+      )}
+      {reviewOn && today.topThree.length > 0 && (
+        <section className="border-b border-border p-5">
+          <h3 className="mb-2 text-sm font-semibold">Top three</h3>
+          <TopThree key={todayKey} type="day" date={todayKey} />
+        </section>
+      )}
+      {reviewOn && today.topThree.length === 0 && (
+        <button onClick={() => onNavigate('review')} className="flex w-full items-center gap-2 border-b border-border px-5 py-3 text-left text-sm text-muted hover:text-foreground">
+          <Sunrise size={15} className="text-accentReview" /> Pick today's top three
         </button>
       )}
       <div className="grid gap-x-8 gap-y-5 p-5 md:grid-cols-2">
@@ -130,7 +163,7 @@ export function TodayPanel({ onNavigate }: { onNavigate: (s: TodayTarget) => voi
         </section>
         <section>
           <h3 className="mb-2 text-sm font-semibold">Today's plans</h3>
-          {plans === 0 && <p className="text-sm text-muted">No events, appointments or exercises.</p>}
+          {plans === 0 && <p className="text-sm text-muted">Nothing planned.</p>}
           <div className="space-y-0.5">
             {today.birthdays.map(({ birthday, age }) => (
               <PlanRow key={birthday.id} icon={<Cake size={15} className="text-accentLibrary" />} onClick={() => onNavigate('calendar')}>
@@ -158,14 +191,38 @@ export function TodayPanel({ onNavigate }: { onNavigate: (s: TodayTarget) => voi
                 {a.doctorName}
               </PlanRow>
             ))}
-            {today.exercises.map((e) => (
-              <PlanRow
-                key={e.id}
-                icon={<Dumbbell size={15} className="text-accentHealth" />}
-                time={e.durationMinutes ? formatMinutes(e.durationMinutes) : undefined}
-                onClick={() => onNavigate('health')}
-              >
-                {e.name}
+            {today.exercises.map((e) => {
+              const done = doneDates(doneByRef, e.id).has(todayKey);
+              return (
+                <div key={e.id} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 hover:bg-background">
+                  <input
+                    type="checkbox"
+                    checked={done}
+                    onChange={() => void setDone(e.id, todayKey, !done)}
+                    aria-label={`Done: ${e.name}`}
+                    className="h-4 w-4 shrink-0 accent-[rgb(var(--color-primary))]"
+                  />
+                  <button onClick={() => onNavigate('health')} className={clsx('flex min-w-0 flex-1 items-center gap-2 py-2 text-left text-sm', done && 'opacity-50')}>
+                    <span className="truncate">{e.name}</span>
+                    <Dumbbell size={12} className="shrink-0 text-accentHealth" aria-label="Exercise" />
+                    {!!e.durationMinutes && <span className="ml-auto shrink-0 text-xs text-muted">{formatMinutes(e.durationMinutes)}</span>}
+                  </button>
+                </div>
+              );
+            })}
+            {today.bills.map((b) => (
+              <PlanRow key={b.id} icon={<Receipt size={15} className="text-accentMoney" />} time={b.nextDate === todayKey ? 'today' : b.nextDate < todayKey ? 'late' : formatDate(b.nextDate)} onClick={() => onNavigate('money')}>
+                {b.name} bill
+              </PlanRow>
+            ))}
+            {today.loans.map((l) => (
+              <PlanRow key={l.id} icon={<HandCoins size={15} className="text-accentMoney" />} time={l.dueDate === todayKey ? 'today' : 'late'} onClick={() => onNavigate('money')}>
+                {l.direction === 'lent' ? `${l.person} pays you back` : `Pay ${l.person} back`}
+              </PlanRow>
+            ))}
+            {today.people.slice(0, 3).map((p) => (
+              <PlanRow key={p.id} icon={<MessageCircle size={15} className="text-accentPeople" />} onClick={() => onNavigate('people')}>
+                Get in touch with {p.name}
               </PlanRow>
             ))}
           </div>

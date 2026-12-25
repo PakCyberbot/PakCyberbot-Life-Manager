@@ -3,7 +3,7 @@
 
 import { toLocalDateKey } from './index';
 
-export type QuickKind = 'task' | 'event' | 'money' | 'link' | 'note';
+export type QuickKind = 'task' | 'event' | 'money' | 'link' | 'note' | 'inbox';
 
 export interface QuickParse {
   kind: QuickKind;

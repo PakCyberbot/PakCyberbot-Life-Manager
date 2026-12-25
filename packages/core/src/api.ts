@@ -81,6 +81,8 @@ export interface SystemApi {
   onBookmarkUpdate(callback: (update: BookmarkUpdate) => void): () => void;
   /** Opens a folder in the OS file browser, or a file with its default app. Only ever call this after confirming the path's hostname matches the current one. */
   openLocalPath(path: string): Promise<{ ok: boolean; error?: string }>;
+  /** Hands the user a file the app made: a Save dialog on desktop, the Share sheet on the phone. */
+  saveFile(file: { name: string; base64: string }): Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
 }
 
 export interface PickedFileOrFolder {

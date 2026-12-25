@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, CheckSquare, Link2, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarDays, CheckSquare, Inbox, Link2, NotebookPen, Wallet, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import {
   showToast,
   useCalendarStore,
+  useInboxStore,
   useMoneyStore,
+  useNotesStore,
   useQuickAddStore,
   useSettingsStore,
   useTasksStore,
@@ -14,29 +16,42 @@ import {
 import { parseQuick, toLocalDateKey, type QuickKind, type QuickParse } from '@life-manager/shared';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { Field, Input, Select } from '../ui/FormControls';
+import { Field, Input, Select, Textarea } from '../ui/FormControls';
 
 const KINDS: { id: QuickKind; label: string; icon: LucideIcon }[] = [
   { id: 'task', label: 'Task', icon: CheckSquare },
   { id: 'event', label: 'Event', icon: CalendarDays },
   { id: 'money', label: 'Money', icon: Wallet },
   { id: 'link', label: 'Link', icon: Link2 },
+  { id: 'note', label: 'Note', icon: NotebookPen },
+  { id: 'inbox', label: 'Inbox', icon: Inbox },
 ];
 
 const isYouTube = (url: string) => /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url);
 
 /** Mounted once by each app. */
 export function QuickAddHost() {
-  const { open, text, kind, close } = useQuickAddStore();
-  return open ? <QuickAddDialog initialText={text} initialKind={kind} onClose={close} /> : null;
+  const { open, text, kind, onSaved, close } = useQuickAddStore();
+  return open ? <QuickAddDialog initialText={text} initialKind={kind} onSaved={onSaved} onClose={close} /> : null;
 }
 
-function QuickAddDialog({ initialText, initialKind, onClose }: { initialText: string; initialKind: QuickKind | null; onClose: () => void }) {
+function QuickAddDialog({
+  initialText,
+  initialKind,
+  onSaved,
+  onClose,
+}: {
+  initialText: string;
+  initialKind: QuickKind | null;
+  onSaved: (() => void) | null;
+  onClose: () => void;
+}) {
   const currency = useSettingsStore((s) => s.currency);
   const [text, setText] = useState(initialText);
   const [chosenKind, setChosenKind] = useState<QuickKind | null>(initialKind);
   /** What was corrected by hand; everything else keeps following the text. */
   const [edits, setEdits] = useState<Partial<QuickParse>>({});
+  const [body, setBody] = useState('');
   const [saving, setSaving] = useState(false);
 
   const parsed = useMemo(() => parseQuick(text, new Date()), [text]);
@@ -45,7 +60,7 @@ function QuickAddDialog({ initialText, initialKind, onClose }: { initialText: st
   const edit = (patch: Partial<QuickParse>) => setEdits((e) => ({ ...e, ...patch }));
 
   const ready =
-    kind === 'link' ? !!v.url : kind === 'money' ? !!v.amount && v.amount > 0 : !!v.title && (kind !== 'event' || !!v.date);
+    kind === 'link' ? !!v.url : kind === 'inbox' ? !!text.trim() : kind === 'money' ? !!v.amount && v.amount > 0 : !!v.title && (kind !== 'event' || !!v.date);
 
   const save = async () => {
     if (!ready || saving) return;
@@ -69,7 +84,14 @@ function QuickAddDialog({ initialText, initialKind, onClose }: { initialText: st
       if (isYouTube(v.url!)) void useVideosStore.getState().addVideo({ url: v.url!, kind: /[?&]list=/.test(v.url!) ? 'playlist' : 'video', title: v.title || undefined });
       else void useWebLinksStore.getState().addWebLink(v.url!, v.title || undefined);
       showToast('Saved to Library.', { tone: 'success' });
+    } else if (kind === 'note') {
+      await useNotesStore.getState().add({ title: v.title, body, links: '[]', pinned: 0 });
+      showToast('Note saved.', { tone: 'success' });
+    } else {
+      await useInboxStore.getState().add({ text: text.trim() });
+      showToast('In your Inbox, to sort later.', { tone: 'success' });
     }
+    onSaved?.();
     onClose();
   };
 
@@ -90,7 +112,7 @@ function QuickAddDialog({ initialText, initialKind, onClose }: { initialText: st
           aria-label="What to add"
           className="!text-base"
         />
-        <div className="grid grid-cols-4 gap-1 rounded-xl bg-background p-1" role="tablist" aria-label="Kind">
+        <div className="grid grid-cols-6 gap-1 rounded-xl bg-background p-1" role="tablist" aria-label="Kind">
           {KINDS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -113,12 +135,19 @@ function QuickAddDialog({ initialText, initialKind, onClose }: { initialText: st
           <Field label="Address">
             <Input value={v.url ?? ''} onChange={(e) => edit({ url: e.target.value || null })} placeholder="https://…" />
           </Field>
+        ) : kind === 'inbox' ? (
+          <p className="text-xs text-muted">Saved as you typed it. Turn it into a task, event, goal or note from your Inbox.</p>
         ) : (
           <Field label={kind === 'money' ? 'Note' : 'Title'}>
             <Input value={v.title} onChange={(e) => edit({ title: e.target.value })} />
           </Field>
         )}
 
+        {kind === 'note' && (
+          <Field label="Text (optional)">
+            <Textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
+          </Field>
+        )}
         {kind === 'money' && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_1.3fr]">
             <Field label={`Amount (${currency})`}>

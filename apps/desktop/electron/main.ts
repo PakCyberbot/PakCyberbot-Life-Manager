@@ -653,10 +653,24 @@ app.whenReady().then(async () => {
   ipcMain.handle('system:openBookInApp', (_e, input) => openBookInAppWindow(input));
   ipcMain.handle('system:openBookExternally', (_e, input) => openBookExternally(input));
   ipcMain.handle('system:openExternal', async (_e, url: string) => {
-    if (isWebUrl(url) || /^mailto:/i.test(url)) await shell.openExternal(url);
+    if (isWebUrl(url) || /^mailto:/i.test(url) || /^tel:\+?\d+$/i.test(url)) await shell.openExternal(url);
   });
   ipcMain.handle('system:startupNotice', () => opened.notice);
   ipcMain.handle('system:openWebsite', (_e, url: string, title?: string) => openWebsitePreviewWindow(url, title));
+  ipcMain.handle('system:saveFile', async (_e, file: { name: string; base64: string }) => {
+    const name = path.basename(file.name);
+    const extension = path.extname(name).slice(1);
+    const options: Electron.SaveDialogOptions = { defaultPath: name, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] };
+    const win = BrowserWindow.getFocusedWindow();
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
+    try {
+      await fs.promises.writeFile(result.filePath, Buffer.from(file.base64, 'base64'));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
   ipcMain.handle('system:openLocalPath', async (_e, targetPath: string) => {
     if (!fs.existsSync(targetPath)) return { ok: false, error: 'This path does not exist on this machine.' };
     // shell.openPath opens a folder in the OS file browser or a file with its

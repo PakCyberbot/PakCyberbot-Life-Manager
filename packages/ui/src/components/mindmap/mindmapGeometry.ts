@@ -10,7 +10,7 @@ const COLOR_VARS: Record<MindMapColor, string> = {
   violet: '--color-accent-goals',
   blue: '--color-accent-calendar',
   amber: '--color-accent-tasks',
-  emerald: '--color-accent-money',
+  emerald: '--color-green',
   rose: '--color-accent-library',
   teal: '--color-accent-health',
   ink: '--color-foreground',

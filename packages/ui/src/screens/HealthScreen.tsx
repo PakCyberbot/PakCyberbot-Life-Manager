@@ -28,6 +28,8 @@ import {
   type Exercise,
   type ExerciseCategory,
 } from '@life-manager/shared';
+import { RowActions } from '../planner/bits';
+import { ExerciseRow } from '../planner/ExerciseLog';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { AiRetry } from '../components/ui/AiRetry';
@@ -239,39 +241,30 @@ function ExerciseTab({ onEmptyAdd }: { onEmptyAdd: () => void }) {
               {dayExercises.map((exercise) => {
                 const Icon = CATEGORY_ICON[exercise.category] ?? Activity;
                 return (
-                  <div key={exercise.id} className="flex items-center gap-3 rounded-lg bg-background px-3 py-2.5">
-                    {exercise.videoThumbnail ? (
-                      <img src={exercise.videoThumbnail} alt="" className="h-8 w-12 shrink-0 rounded-md object-cover" />
-                    ) : (
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accentHealth/10 text-accentHealth">
-                        <Icon size={15} />
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{exercise.name}</p>
-                      <p className="truncate text-xs capitalize text-muted">
-                        {exercise.category}
-                        {exercise.durationMinutes ? ` · ${exercise.durationMinutes} min` : ''}
-                        {exercise.sets && exercise.reps ? ` · ${exercise.sets}×${exercise.reps}` : ''}
-                        {exercise.notes ? ` · ${exercise.notes}` : ''}
-                      </p>
-                    </div>
-                    {exercise.videoUrl && (
-                      <button
-                        onClick={() => getApi().system.openExternal(exercise.videoUrl!)}
-                        title="Watch reference video"
-                        className="shrink-0 text-muted hover:text-accentHealth"
-                      >
-                        <Play size={14} />
-                      </button>
-                    )}
-                    <button onClick={() => setEditing(exercise)} title="Edit" className="shrink-0 text-muted hover:text-foreground">
-                      <Pencil size={13} />
-                    </button>
-                    <button onClick={() => removeExercise(exercise.id)} title="Delete" className="shrink-0 text-muted hover:text-red-500">
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
+                  <ExerciseRow
+                    key={exercise.id}
+                    exercise={exercise}
+                    canTick={dayOfWeek === new Date().getDay()}
+                    picture={
+                      exercise.videoThumbnail ? (
+                        <img src={exercise.videoThumbnail} alt="" className="h-8 w-12 shrink-0 rounded-md object-cover" />
+                      ) : (
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accentHealth/10 text-accentHealth">
+                          <Icon size={15} />
+                        </span>
+                      )
+                    }
+                    actions={
+                      <>
+                        {exercise.videoUrl && (
+                          <button onClick={() => getApi().system.openExternal(exercise.videoUrl!)} title="Watch reference video" className="shrink-0 text-muted hover:text-accentHealth">
+                            <Play size={14} />
+                          </button>
+                        )}
+                        <RowActions name={exercise.name} onEdit={() => setEditing(exercise)} onRemove={() => void removeExercise(exercise.id)} />
+                      </>
+                    }
+                  />
                 );
               })}
             </div>

@@ -32,6 +32,8 @@ export interface Goal extends BaseRow {
   /** data: URI — auto-fetched from Wikipedia by title on creation, or manually uploaded; null if
    * removed/unavailable. See structure.md's Goals section. */
   imageUrl?: string | null;
+  areaId?: ID | null;
+  completedAt?: string | null;
 }
 
 export interface Milestone extends BaseRow {
@@ -230,6 +232,7 @@ export interface Book extends BaseRow {
   bookmarkPage: number;
   status: BookStatus;
   notes?: string | null;
+  finishedAt?: string | null;
   /** Set automatically to a goal's title when a Task links this book — see structure.md's Goals/Tasks section. */
   category?: string | null;
   /** 1 once the desktop user has turned on "Sync to mobile" for this book — the PDF's bytes were
@@ -545,6 +548,7 @@ export interface TimeSlot extends BaseRow {
   label: string;
   notes?: string | null;
   color: string;
+  areaId?: ID | null;
 }
 
 function toMinutes(hhmm: string): number {
@@ -807,6 +811,11 @@ export const TOGGLEABLE_SECTIONS = [
   'fileManager',
   'health',
   'mindMaps',
+  'inbox',
+  'habits',
+  'review',
+  'notes',
+  'people',
 ] as const;
 
 export type ToggleableSectionId = (typeof TOGGLEABLE_SECTIONS)[number];
@@ -817,3 +826,4 @@ export * from './health';
 export * from './today';
 export * from './quickParse';
 export * from './charts';
+export * from './planner';

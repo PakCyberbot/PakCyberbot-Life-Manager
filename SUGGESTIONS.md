@@ -127,9 +127,9 @@ The database already supports most of these; only the screens are missing.
 
 ## 5. New features for managing your life
 
-- [x] **E1. Habit tracker** 🔁 `L`
+- [x] 🏁 **E1. Habit tracker** 🔁 `L`
   Daily or weekly habits, streaks, a year heatmap, optional link to a goal. "Never miss twice" rather than punishing one missed day.
-- [x] **E2. Daily and weekly review** 🔁 `M`
+- [x] 🏁 **E2. Daily and weekly review** 🔁 `M`
   Morning: pick your top three. Evening: what went well, move unfinished tasks. Sunday: a guided weekly review. `framework.md` §8 already describes these rituals, but the app doesn't support them.
 - [ ] **E3. Journal** 🔁 `M`
   One entry a day with mood and energy, "on this day" memories and search.
@@ -137,31 +137,31 @@ The database already supports most of these; only the screens are missing.
   Pomodoro sessions on a task or time slot, with totals per goal so you see where your hours really go.
 - [ ] **E5. Plan vs. actual** 🔁 `M`
   Mark time slots done or skipped, then see how closely the week followed your Time Table.
-- [x] **E6. Inbox** 🔁 `M`
+- [x] 🏁 **E6. Inbox** 🔁 `M`
   Drop any thought in one place and sort it later into a task, event, goal, link or note.
-- [x] **E7. Task board and priority matrix** 🖥️ `M`
+- [x] 🏁 **E7. Task board and priority matrix** 🖥️ `M`
   See all tasks across goals as To do / Doing / Done, or as urgent / important.
 - [ ] **E8. Repeating tasks and subtasks** 🔁 `M`
-- [x] **E9. Notes** 🔁 `L`
+- [x] 🏁 **E9. Notes** 🔁 `L`
   Markdown notes that link to goals, books and events, and to each other.
-- [x] **E10. Subscriptions and bills** 🔁 `M`
+- [x] 🏁 **E10. Subscriptions and bills** 🔁 `M`
   Renewal dates, monthly total, a reminder before you're charged.
 - [ ] **E11. Spending categories and budgets** 🔁 `M`
   Categorise expenses, set monthly limits, get a warning at 80%.
-- [x] **E12. Saving targets** 🔁 `M`
+- [x] 🏁 **E12. Saving targets** 🔁 `M`
   Set money aside for a wishlist item or goal and see "at this pace: March 2027".
-- [x] **E13. Loans: who owes whom** 🔁 `S`
+- [x] 🏁 **E13. Loans: who owes whom** 🔁 `S`
 - [ ] **E14. Net worth and assets** 🔁 `M`
   Laptop, phone and gold, with purchase date, value and warranty end.
-- [x] **E15. People** 🔁 `M`
+- [x] 🏁 **E15. People** 🔁 `M`
   Contacts with birthdays, gift ideas, last-talked date and a "get in touch" nudge.
 - [ ] **E16. Important documents** 🔁 `L`
   CNIC, passport, certificates and warranties with expiry reminders. Needs I1 first.
 - [ ] **E17. Skills and certifications** 🔁 `M`
   Level, hours, courses and exam dates, linked to books, videos and goals.
-- [x] **E18. Life areas** 🔁 `M`
+- [x] 🏁 **E18. Life areas** 🔁 `M`
   Give goals, habits and time an area (Health, Career, Money, Family…) and see which one you're neglecting.
-- [x] **E19. Year in review** 🔁 `M`
+- [x] 🏁 **E19. Year in review** 🔁 `M`
   Goals finished, books read, money saved and best streaks, as a shareable image.
 
 ## 6. Upgrades to existing sections
@@ -188,7 +188,7 @@ The database already supports most of these; only the screens are missing.
 - [x] **F15. Timeline view** of goals and milestones 🖥️ `M`
 
 **Health**
-- [x] **F16. Mark exercises done** and see streaks and history 🔁 `M`
+- [x] 🏁 **F16. Mark exercises done** and see streaks and history 🔁 `M`
 - [ ] **F17. Water, sleep, steps and custom measurements** 🔁 `M`
 - [ ] **F18. Medicine reminders** 🔁 `M`
 - [ ] **F19. Target weight with a trend line** 🔁 `S`
@@ -215,7 +215,7 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] 🏁 **G3. Your own bottom bar**: choose the tabs. Goals and Calendar are hidden under More 📱 `S`
 - [x] **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
 - [x] **G5. Time Table screen**: other days and switching routine; mobile only shows today 📱 `M`
-- [x] **G6. Log health on the phone**: exercise done, weight, food 📱 `M`
+- [x] 🏁 **G6. Log health on the phone**: exercise done, weight, food 📱 `M`
 - [x] **G7. Tap a job to open it**: job cards do nothing when tapped 📱 `S`
 - [x] **G8. Full Entertainment, Earning and Food details**: currently cut short or missing 📱 `S`
 - [x] **G9. Fingerprint or PIN lock** 📱 `M`

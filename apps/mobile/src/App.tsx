@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { getApi, useCalendarStore, useSettingsStore, useTimeTableStore } from '@life-manager/core';
-import { AppFeedback, Button, closeTopDialog, Dialog, ErrorBoundary, ThemeProvider, Welcome } from '@life-manager/ui';
+import {
+  AppFeedback,
+  Button,
+  closeTopDialog,
+  Dialog,
+  ErrorBoundary,
+  HabitsPage,
+  InboxPage,
+  NotesPage,
+  PeoplePage,
+  ReviewPage,
+  ThemeProvider,
+  Welcome,
+} from '@life-manager/ui';
 import { MobileShell } from './layout/MobileShell';
-import { MOBILE_SECTIONS, type MobileScreenId } from './navigation';
+import type { ToggleableSectionId } from '@life-manager/shared';
+import { isMobileSection, MOBILE_SECTIONS, type MobileScreenId } from './navigation';
 import { scheduleTimeTableNotifications, TIME_TABLE_NOTIFICATIONS_SETTING_KEY } from './notifications/timeTableNotifications';
 import { scheduleCalendarNotifications, CALENDAR_NOTIFICATIONS_SETTING_KEY } from './notifications/calendarNotifications';
 import { useShareIntentCapture } from './native/useShareIntentCapture';
@@ -94,6 +108,11 @@ export function App() {
   // Every section's own back arrow asks for 'more'; one with its own tab came from Today instead.
   const openFromSection = (to: MobileScreenId) => setScreen(to === 'more' ? backTarget(screen) : to);
 
+  /** For screens shared with desktop, which can name sections the phone doesn't have. */
+  const openShared = (to: ToggleableSectionId) => {
+    if (isMobileSection(to)) setScreen(to);
+  };
+
   return (
     <ThemeProvider>
       <MobileShell screen={screen} onNavigate={setScreen}>
@@ -111,6 +130,11 @@ export function App() {
         {screen === 'health' && <HealthView onNavigate={openFromSection} />}
         {screen === 'news' && <NewsView onNavigate={openFromSection} />}
         {screen === 'mindMaps' && <MindMapsView onNavigate={openFromSection} />}
+        {screen === 'inbox' && <InboxPage onBack={() => openFromSection('more')} onNavigate={openShared} />}
+        {screen === 'habits' && <HabitsPage onBack={() => openFromSection('more')} />}
+        {screen === 'review' && <ReviewPage onBack={() => openFromSection('more')} onNavigate={openShared} />}
+        {screen === 'notes' && <NotesPage onBack={() => openFromSection('more')} onNavigate={openShared} />}
+        {screen === 'people' && <PeoplePage onBack={() => openFromSection('more')} />}
         </ErrorBoundary>
       </MobileShell>
       <Welcome sections={MOBILE_SECTIONS} onOpenSettings={() => setScreen('settings')} />

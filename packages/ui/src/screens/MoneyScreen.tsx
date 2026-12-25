@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
+import { MoneyPlans } from '../planner/MoneyPlans';
 import { EntryDialog } from '../components/money/EntryDialog';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -114,6 +115,8 @@ export function MoneyScreen() {
           )}
         </div>
       )}
+
+      <MoneyPlans />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <HistoryCard entries={entries} currency={defaultCurrency} onEdit={(entry) => setEntryForm({ entry })} onRemove={removeEntry} />

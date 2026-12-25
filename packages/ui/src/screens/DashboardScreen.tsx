@@ -40,6 +40,7 @@ import { TimeTableClock } from '../components/timetable/ClockView';
 import { LiveRotatingClock } from '../components/timetable/LiveRotatingClock';
 import { CardBoard, type BoardCard } from '../components/dashboard/CardBoard';
 import { useTrendsCard } from '../components/ui/Charts';
+import { useHabitsCard } from '../planner/HabitsCard';
 import { TodayPanel } from '../components/dashboard/TodayPanel';
 import type { ScreenId } from '../navigation';
 import { eventColor } from '../components/calendar/eventColors';
@@ -197,8 +198,10 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
 
   const on = (id: ToggleableSectionId) => enabledSections[id] !== false;
   const trends = useTrendsCard();
+  const habits = useHabitsCard(() => onNavigate('habits'));
   const cards: BoardCard[] = [
     { id: 'today', title: 'Today', wide: true, content: <TodayPanel onNavigate={onNavigate} /> },
+    { id: 'habits', title: 'Habits', wide: true, content: on('habits') ? habits : null },
     {
       id: 'stats',
       title: 'Numbers',

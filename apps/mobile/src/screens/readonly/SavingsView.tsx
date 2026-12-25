@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useMoneyStore, useSettingsStore, computeTotalSavings } from '@life-manager/core';
 import { formatCurrency, formatDate, type SavingsEntry, type WishlistCategory, type WishlistItem, type WishlistPriority, type WishlistStatus } from '@life-manager/shared';
-import { Card, CardContent, Badge, Button, Dialog, EmptyState, EntryDialog, Field, Input, Select, Textarea } from '@life-manager/ui';
+import { Card, CardContent, Badge, Button, Dialog, EmptyState, EntryDialog, Field, Input, MoneyPlans, Select, Textarea } from '@life-manager/ui';
 import { Pencil, Plus, Trash2, Wallet } from 'lucide-react';
 import { SectionHeader } from '../../components/SectionHeader';
 import type { MobileScreenId } from '../../navigation';
@@ -44,6 +44,10 @@ export function SavingsView({ onNavigate }: { onNavigate: (s: MobileScreenId) =>
         <p className="text-xs text-muted">Total savings</p>
         <p className="mt-1 text-3xl font-semibold tracking-tight text-accentMoney"><span className="private">{formatCurrency(total, currency)}</span></p>
       </Card>
+
+      <div className="mb-6">
+        <MoneyPlans />
+      </div>
 
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-muted">Wishlist</h2>

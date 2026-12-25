@@ -313,7 +313,9 @@ function buildSystem(): SystemApi {
     openBookInApp: async (input) => openBookWithSystemViewer(input.filePath),
     openBookExternally: async (input) => openBookWithSystemViewer(input.filePath),
     openExternal: async (url) => {
-      await Browser.open({ url });
+      // Custom Tabs only open web pages; Android hands tel: and mailto: to the right app.
+      if (/^(tel|mailto):/i.test(url)) window.location.href = url;
+      else await Browser.open({ url });
     },
     // No dedicated-window equivalent to Electron's BrowserWindow on mobile —
     // the system browser (Custom Tabs) is the closest "real page, not this
@@ -324,6 +326,17 @@ function buildSystem(): SystemApi {
     },
     onBookmarkUpdate: () => () => {},
     openLocalPath: async () => ({ ok: false, error: NOT_AVAILABLE }),
+    saveFile: async ({ name, base64 }) => {
+      try {
+        const { uri } = await Filesystem.writeFile({ path: name, data: base64, directory: Directory.Cache });
+        await Share.share({ title: name, files: [uri] });
+        return { ok: true };
+      } catch (err) {
+        // Closing the Share sheet is reported as an error too.
+        const error = err instanceof Error ? err.message : String(err);
+        return /cancel/i.test(error) ? { ok: false, cancelled: true } : { ok: false, error };
+      }
+    },
   };
 }
 

@@ -13,6 +13,19 @@ export function closeTopDialog(): boolean {
   return !!top;
 }
 
+/** Lets a detail view inside a page claim Android's back button while it's showing. */
+export function useBackButton(onBack: (() => void) | null) {
+  const latest = useRef(onBack);
+  latest.current = onBack;
+  const active = !!onBack;
+  useEffect(() => {
+    if (!active) return;
+    const entry = { requestClose: () => latest.current?.() };
+    openDialogs.push(entry);
+    return () => void openDialogs.splice(openDialogs.indexOf(entry), 1);
+  }, [active]);
+}
+
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Dialog({

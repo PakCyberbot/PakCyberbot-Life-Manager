@@ -101,6 +101,9 @@ export const useBooksStore = create<BooksState>((set, get) => {
 
   async updateBook(id, patch) {
     const updatedAt = nowIso();
+    if (patch.status && patch.status !== get().books.find((b) => b.id === id)?.status) {
+      patch = { ...patch, finishedAt: patch.status === 'finished' ? updatedAt : null };
+    }
     await getApi().db.update('books', id, { ...patch, updatedAt });
     set({ books: get().books.map((b) => (b.id === id ? { ...b, ...patch, updatedAt } : b)) });
   },

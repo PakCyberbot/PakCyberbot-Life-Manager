@@ -1,3 +1,4 @@
+import * as planner from './plannerStores';
 import { useBirthdaysStore } from './useBirthdaysStore';
 import { useBooksStore } from './useBooksStore';
 import { useCalendarStore } from './useCalendarStore';
@@ -51,6 +52,21 @@ export async function refreshLoadedStores(): Promise<void> {
     await s.fetchSearches();
     await Promise.all(Object.keys(s.listingsBySearch).map((id) => s.fetchCachedListings(id)));
   });
+  for (const store of [
+    planner.useHabitsStore,
+    planner.useDailyLogsStore,
+    planner.useAreasStore,
+    planner.useInboxStore,
+    planner.useNotesStore,
+    planner.usePeopleStore,
+    planner.useBillsStore,
+    planner.useLoansStore,
+    planner.useSavingTargetsStore,
+    planner.useTargetDepositsStore,
+    planner.useReviewsStore,
+  ]) {
+    reload<{ loaded: boolean; fetch: () => Promise<void> }>(store, (s) => s.fetch());
+  }
   jobs.push(useMilestonesStore.getState().fetchAll());
   await Promise.all(jobs);
 }

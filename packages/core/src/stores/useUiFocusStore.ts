@@ -25,6 +25,9 @@ interface UiFocusState {
   /** A mind map id — Mind Maps opens it. */
   mindMapFocus: string | null;
   setMindMapFocus: (mapId: string | null) => void;
+  /** A note id: Notes opens it. */
+  noteFocus: string | null;
+  setNoteFocus: (noteId: string | null) => void;
 }
 
 export const useUiFocusStore = create<UiFocusState>((set) => ({
@@ -39,4 +42,6 @@ export const useUiFocusStore = create<UiFocusState>((set) => ({
   clearEventFocus: () => set({ eventFocus: null }),
   mindMapFocus: null,
   setMindMapFocus: (mapId) => set({ mindMapFocus: mapId }),
+  noteFocus: null,
+  setNoteFocus: (noteId) => set({ noteFocus: noteId }),
 }));

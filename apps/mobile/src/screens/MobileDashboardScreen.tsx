@@ -32,6 +32,7 @@ import {
   SyncBadge,
   CardBoard,
   TodayPanel,
+  useHabitsCard,
   useTrendsCard,
   type BoardCard,
 } from '@life-manager/ui';
@@ -164,9 +165,11 @@ export function MobileDashboardScreen({ onNavigate }: { onNavigate: (s: MobileSc
   };
 
   const trends = useTrendsCard();
+  const habits = useHabitsCard(() => onNavigate('habits'));
   const on = (id: ToggleableSectionId) => enabledSections[id] !== false;
   const cards: BoardCard[] = [
     { id: 'today', title: 'Today', content: <TodayPanel onNavigate={(s) => onNavigate(s === 'timeTable' ? 'dashboard' : s)} /> },
+    { id: 'habits', title: 'Habits', content: on('habits') ? habits : null },
     {
       id: 'stats',
       title: "Numbers",

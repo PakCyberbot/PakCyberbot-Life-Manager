@@ -3,7 +3,7 @@ export const EVENT_COLORS: { value: string; label: string; className: string; bo
   { value: 'blue', label: 'Blue', className: 'bg-accentCalendar', borderClassName: 'border-l-accentCalendar', tintClassName: 'bg-accentCalendar/15' },
   { value: 'violet', label: 'Violet', className: 'bg-accentGoals', borderClassName: 'border-l-accentGoals', tintClassName: 'bg-accentGoals/15' },
   { value: 'amber', label: 'Amber', className: 'bg-accentTasks', borderClassName: 'border-l-accentTasks', tintClassName: 'bg-accentTasks/15' },
-  { value: 'emerald', label: 'Green', className: 'bg-accentMoney', borderClassName: 'border-l-accentMoney', tintClassName: 'bg-accentMoney/15' },
+  { value: 'emerald', label: 'Green', className: 'bg-emerald-500', borderClassName: 'border-l-emerald-500', tintClassName: 'bg-emerald-500/15' },
   { value: 'rose', label: 'Red', className: 'bg-accentLibrary', borderClassName: 'border-l-accentLibrary', tintClassName: 'bg-accentLibrary/15' },
 ];
 

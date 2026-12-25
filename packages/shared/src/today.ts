@@ -15,6 +15,7 @@ import {
   type TimeSlot,
 } from './index';
 import { occurrencesBetween, type EventOccurrence } from './calendar';
+import { addDaysKey, daysSinceTouchDue, parseTopThree, type Bill, type Loan, type Person, type Review, type TopItem } from './planner';
 
 export interface TodayInput {
   tasks: Task[];
@@ -26,6 +27,10 @@ export interface TodayInput {
   appointments: DoctorAppointment[];
   /** Every day's slots of the routine in use. */
   slots: TimeSlot[];
+  bills?: Bill[];
+  loans?: Loan[];
+  people?: Person[];
+  reviews?: Review[];
 }
 
 export interface DueItem {
@@ -45,6 +50,13 @@ export interface Today {
   appointments: DoctorAppointment[];
   birthdays: { birthday: Birthday; age: number | null }[];
   exercises: Exercise[];
+  topThree: TopItem[];
+  /** Inside their reminder window, or late. */
+  bills: Bill[];
+  /** Due today or late. */
+  loans: Loan[];
+  /** Not talked to for longer than wanted. */
+  people: Person[];
 }
 
 const DAY_MIN = 24 * 60;
@@ -107,5 +119,9 @@ export function buildToday(input: TodayInput, now: Date): Today {
       .filter((b) => toLocalDateKey(nextBirthdayOccurrence(b, now)) === todayKey)
       .map((birthday) => ({ birthday, age: ageAtOccurrence(birthday, now) })),
     exercises: input.exercises.filter((e) => e.daysOfWeek.split(',').includes(String(now.getDay()))),
+    topThree: parseTopThree(input.reviews?.find((r) => r.id === `day:${todayKey}`)?.topThree),
+    bills: (input.bills ?? []).filter((b) => b.active && b.nextDate <= addDaysKey(todayKey, b.remindDays)).sort((a, b) => a.nextDate.localeCompare(b.nextDate)),
+    loans: (input.loans ?? []).filter((l) => !l.settledAt && l.dueDate && l.dueDate <= todayKey),
+    people: (input.people ?? []).filter((p) => (daysSinceTouchDue(p, todayKey) ?? -1) >= 0),
   };
 }

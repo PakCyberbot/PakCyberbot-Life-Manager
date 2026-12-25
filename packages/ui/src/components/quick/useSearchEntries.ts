@@ -2,7 +2,14 @@ import { useEffect, useMemo } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { BookOpen, Cake, CheckSquare, Flag, Globe, Play } from 'lucide-react';
 import {
+  useBillsStore,
   useBirthdaysStore,
+  useHabitsStore,
+  useInboxStore,
+  useLoansStore,
+  useNotesStore,
+  usePeopleStore,
+  useSavingTargetsStore,
   useBooksStore,
   useCalendarStore,
   useEarningWaysStore,
@@ -48,6 +55,13 @@ export function useSearchEntries(): SearchEntry[] {
   const { items: entertainment, loaded: entertainmentLoaded, fetchItems: fetchEntertainment } = useEntertainmentStore();
   const { items: earning, loaded: earningLoaded, fetchItems: fetchEarning } = useEarningWaysStore();
   const { exercises, appointments, foods, loaded: healthLoaded, fetchAll: fetchHealth } = useHealthStore();
+  const habits = useHabitsStore();
+  const notes = useNotesStore();
+  const people = usePeopleStore();
+  const inbox = useInboxStore();
+  const bills = useBillsStore();
+  const loans = useLoansStore();
+  const targets = useSavingTargetsStore();
   const enabled = useSettingsStore((s) => s.enabledSections);
 
   useEffect(() => {
@@ -64,6 +78,7 @@ export function useSearchEntries(): SearchEntry[] {
     if (!entertainmentLoaded) void fetchEntertainment();
     if (!earningLoaded) void fetchEarning();
     if (!healthLoaded) void fetchHealth();
+    for (const s of [habits, notes, people, inbox, bills, loans, targets]) if (!s.loaded) void s.fetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -95,8 +110,15 @@ export function useSearchEntries(): SearchEntry[] {
     for (const e of exercises) add('health', e.id, e.name, 'Exercise');
     for (const a of appointments) add('health', a.id, a.doctorName, `Appointment · ${formatDate(a.appointmentAt)}`);
     for (const f of foods) add('health', f.id, f.name, 'Food');
+    for (const h of habits.items) add('habits', h.id, h.title, 'Habit');
+    for (const n of notes.items) add('notes', n.id, n.title || 'Untitled note', 'Note', () => ui.setNoteFocus(n.id));
+    for (const p of people.items) add('people', p.id, p.name, p.relation ? `Person · ${p.relation}` : 'Person');
+    for (const i of inbox.items) add('inbox', i.id, i.text, 'Inbox');
+    for (const b of bills.items) add('money', b.id, b.name, 'Bill');
+    for (const l of loans.items) if (!l.settledAt) add('money', l.id, l.person, 'Loan');
+    for (const t of targets.items) add('money', t.id, t.title, 'Saving target');
     return out;
-  }, [goals, byGoalId, tasks, events, birthdays, books, videos, webLinks, maps, wishlist, entertainment, earning, exercises, appointments, foods, enabled]);
+  }, [goals, byGoalId, tasks, events, birthdays, books, videos, webLinks, maps, wishlist, entertainment, earning, exercises, appointments, foods, habits.items, notes.items, people.items, inbox.items, bills.items, loans.items, targets.items, enabled]);
 }
 
 /** Best matches first: starts with it, then a word starts with it, then contains it. Every word

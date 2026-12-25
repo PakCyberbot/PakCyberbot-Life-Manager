@@ -31,6 +31,7 @@ const api: LifeManagerApi = {
       return () => ipcRenderer.removeListener('book:bookmarkUpdated', listener);
     },
     openLocalPath: (path) => ipcRenderer.invoke('system:openLocalPath', path),
+    saveFile: (file) => ipcRenderer.invoke('system:saveFile', file),
   },
   dialog: {
     pickPdf: () => ipcRenderer.invoke('dialog:pickPdf'),

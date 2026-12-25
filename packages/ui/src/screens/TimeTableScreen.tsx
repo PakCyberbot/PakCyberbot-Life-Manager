@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Copy, LayoutList, Pencil, Plus, Repeat2, Sunrise, Sunset, Trash2, Watch } from 'lucide-react';
 import { useTaskSlotLinksStore, useTasksStore, useSettingsStore, useTimeTableStore, useUiFocusStore } from '@life-manager/core';
 import { DAY_NAMES, DEFAULT_TIME_TABLE_ID, formatMinutes, minutesBetween, type TimeSlot, type TimeTable } from '@life-manager/shared';
+import { AreaField } from '../planner/bits';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
@@ -17,7 +18,7 @@ const SLOT_COLORS: { value: string; className: string }[] = [
   { value: 'blue', className: 'bg-accentTimeTable' },
   { value: 'violet', className: 'bg-accentGoals' },
   { value: 'amber', className: 'bg-accentTasks' },
-  { value: 'emerald', className: 'bg-accentMoney' },
+  { value: 'emerald', className: 'bg-emerald-500' },
   { value: 'rose', className: 'bg-accentLibrary' },
 ];
 
@@ -296,7 +297,7 @@ export function TimeTableScreen({ onNavigate }: { onNavigate: (s: ScreenId) => v
       <SlotDialog
         open={slotDialogOpen}
         onClose={() => setSlotDialogOpen(false)}
-        onCreate={(startTime, endTime, label, notes, color) => addSlot(dayOfWeek, startTime, endTime, label, notes, color)}
+        onCreate={(startTime, endTime, label, notes, color, areaId) => addSlot(dayOfWeek, startTime, endTime, label, notes, color, areaId)}
       />
       {editingSlot && (
         <SlotDialog
@@ -560,8 +561,8 @@ function SlotDialog({
   open: boolean;
   onClose: () => void;
   slot?: TimeSlot;
-  onCreate: (startTime: string, endTime: string, label: string, notes: string | null, color: string) => void;
-  onUpdate?: (patch: { startTime: string; endTime: string; label: string; notes: string | null; color: string }) => void;
+  onCreate: (startTime: string, endTime: string, label: string, notes: string | null, color: string, areaId: string | null) => void;
+  onUpdate?: (patch: { startTime: string; endTime: string; label: string; notes: string | null; color: string; areaId: string | null }) => void;
 }) {
   const isEditing = !!slot;
   const [startTime, setStartTime] = useState(slot?.startTime ?? '09:00');
@@ -569,13 +570,14 @@ function SlotDialog({
   const [label, setLabel] = useState(slot?.label ?? '');
   const [notes, setNotes] = useState(slot?.notes ?? '');
   const [color, setColor] = useState(slot?.color ?? 'blue');
+  const [areaId, setAreaId] = useState(slot?.areaId ?? null);
 
   const submit = () => {
     if (!label.trim()) return;
     if (isEditing && onUpdate) {
-      onUpdate({ startTime, endTime, label: label.trim(), notes: notes.trim() || null, color });
+      onUpdate({ startTime, endTime, label: label.trim(), notes: notes.trim() || null, color, areaId });
     } else {
-      onCreate(startTime, endTime, label.trim(), notes.trim() || null, color);
+      onCreate(startTime, endTime, label.trim(), notes.trim() || null, color, areaId);
     }
     setLabel('');
     setNotes('');
@@ -599,6 +601,7 @@ function SlotDialog({
         <Field label="Notes (optional)">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
+        <AreaField value={areaId} onChange={setAreaId} />
         <Field label="Color">
           <div className="flex gap-2">
             {SLOT_COLORS.map((c) => (

@@ -46,6 +46,9 @@ import {
   type TaskPriority,
   type TimeSlot,
 } from '@life-manager/shared';
+import { AreaField, Tabs } from '../planner/bits';
+import { TaskBoard } from '../planner/TaskBoard';
+import { useRemembered } from '../lib/useRemembered';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
@@ -269,6 +272,7 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
     () => tasks.filter((t) => !t.linkedGoalId || (loaded && !goals.some((g) => g.id === t.linkedGoalId))),
     [tasks, goals, loaded]
   );
+  const [view, setView] = useRemembered<'goals' | 'board' | 'matrix'>('goalsView', 'goals', ['goals', 'board', 'matrix']);
   const [showDone, setShowDone] = useState(false);
   const doneQuickTasks = quickTasks.filter((t) => t.status === 'done');
   const visibleQuickTasks = showDone ? quickTasks : quickTasks.filter((t) => t.status !== 'done');
@@ -300,6 +304,20 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
         </Button>
       </div>
 
+      <Tabs
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: 'goals', label: 'Goals' },
+          { id: 'board', label: 'Task board' },
+          { id: 'matrix', label: 'Priorities' },
+        ]}
+      />
+
+      {view !== 'goals' && (
+        <TaskBoard view={view} onEditTask={setEditingQuickTask} onOpenGoal={(id) => setDetailGoal(goals.find((g) => g.id === id) ?? null)} />
+      )}
+      {view === 'goals' && (<>
       {goals.length === 0 ? (
         <EmptyState
           icon={<Target size={28} />}
@@ -515,6 +533,8 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
         )}
       </div>
 
+      </>)}
+
       <CreateGoalDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreate={addGoal} />
 
       <TaskDialog open={quickTaskDialogOpen} onClose={() => setQuickTaskDialogOpen(false)} onCreate={addTask} />
@@ -614,6 +634,7 @@ function CreateGoalDialog({
   const [category, setCategory] = useState('');
   const [type, setType] = useState<GoalType>('short-term');
   const [targetDate, setTargetDate] = useState('');
+  const [areaId, setAreaId] = useState<string | null>(null);
 
   const reset = () => {
     setTitle('');
@@ -621,11 +642,13 @@ function CreateGoalDialog({
     setCategory('');
     setType('short-term');
     setTargetDate('');
+    setAreaId(null);
   };
 
   const submit = async () => {
     if (!title.trim()) return;
     await onCreate({
+      areaId,
       title: title.trim(),
       description: description.trim() || null,
       category: category.trim() || null,
@@ -660,6 +683,7 @@ function CreateGoalDialog({
         <Field label="Target date">
           <Input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
         </Field>
+        <AreaField value={areaId} onChange={setAreaId} />
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -842,6 +866,7 @@ function GoalDetailDialog({
             }}
           />
         </Field>
+        <AreaField value={goal.areaId} onChange={(id) => onUpdate(goal.id, { areaId: id })} />
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="Status">

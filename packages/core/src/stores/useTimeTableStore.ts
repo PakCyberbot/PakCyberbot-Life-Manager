@@ -25,7 +25,7 @@ interface TimeTableState {
   updateSchedule: (dayOfWeek: number, patch: { wakeTime?: string; sleepTime?: string }) => Promise<void>;
   /** Copies wakeTime/sleepTime onto every day in `days` at once — the "apply to selected days" bulk action. */
   applyScheduleToDays: (days: number[], wakeTime: string, sleepTime: string) => Promise<void>;
-  addSlot: (dayOfWeek: number, startTime: string, endTime: string, label: string, notes: string | null, color: string) => Promise<void>;
+  addSlot: (dayOfWeek: number, startTime: string, endTime: string, label: string, notes: string | null, color: string, areaId?: string | null) => Promise<void>;
   updateSlot: (id: string, patch: Partial<TimeSlot>) => Promise<void>;
   removeSlot: (id: string) => Promise<void>;
   /** Copies one slot's time/label/notes/color onto the same time on each day in `days` — "clone to other days." */
@@ -124,7 +124,7 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
     await Promise.all(days.map((d) => get().updateSchedule(d, { wakeTime, sleepTime })));
   },
 
-  async addSlot(dayOfWeek, startTime, endTime, label, notes, color) {
+  async addSlot(dayOfWeek, startTime, endTime, label, notes, color, areaId = null) {
     const slot: TimeSlot = {
       id: newId(),
       tableId: get().activeTableId,
@@ -134,6 +134,7 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
       label,
       notes,
       color,
+      areaId,
       createdAt: nowIso(),
       updatedAt: nowIso(),
       deletedAt: null,
@@ -160,7 +161,7 @@ export const useTimeTableStore = create<TimeTableState>((set, get) => ({
     const source = get().slots.find((s) => s.id === slotId);
     if (!source) return;
     await Promise.all(
-      days.map((d) => get().addSlot(d, source.startTime, source.endTime, source.label, source.notes ?? null, source.color))
+      days.map((d) => get().addSlot(d, source.startTime, source.endTime, source.label, source.notes ?? null, source.color, source.areaId))
     );
   },
 }));

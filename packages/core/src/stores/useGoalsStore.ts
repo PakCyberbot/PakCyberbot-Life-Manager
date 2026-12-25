@@ -11,6 +11,7 @@ export interface NewGoalInput {
   category?: string | null;
   type: Goal['type'];
   targetDate?: string | null;
+  areaId?: string | null;
 }
 
 interface GoalsState {
@@ -43,6 +44,8 @@ export const useGoalsStore = create<GoalsState>((set, get) => ({
       category: input.category ?? null,
       type: input.type,
       targetDate: input.targetDate ?? null,
+      areaId: input.areaId ?? null,
+      completedAt: null,
       status: 'active',
       progressPct: 0,
       imageUrl: null,
@@ -71,6 +74,7 @@ export const useGoalsStore = create<GoalsState>((set, get) => ({
     const before = get().goals.find((g) => g.id === id);
     const justFinished = !!before && patch.status === 'completed' && before.status !== 'completed';
     const updatedAt = nowIso();
+    if (patch.status && patch.status !== before?.status) patch = { ...patch, completedAt: patch.status === 'completed' ? updatedAt : null };
     await getApi().db.update('goals', id, { ...patch, updatedAt });
     set({ goals: get().goals.map((g) => (g.id === id ? { ...g, ...patch, updatedAt } : g)) });
     if (justFinished) celebrate(`Goal finished: ${before.title}`);

@@ -8,13 +8,18 @@ export type MobileScreenId = 'dashboard' | 'more' | 'settings' | MobileSectionId
 export const MOBILE_SECTIONS: MobileSectionId[] = [
   'goals',
   'calendar',
+  'inbox',
+  'habits',
+  'review',
   'money',
   'earningWays',
   'jobs',
   'library',
+  'notes',
   'mindMaps',
   'news',
   'health',
+  'people',
   'entertainment',
 ];
 

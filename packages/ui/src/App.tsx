@@ -23,6 +23,11 @@ const JobsScreen = lazy(() => import('./screens/JobsScreen').then((m) => ({ defa
 const FileManagerScreen = lazy(() => import('./screens/FileManagerScreen').then((m) => ({ default: m.FileManagerScreen })));
 const HealthScreen = lazy(() => import('./screens/HealthScreen').then((m) => ({ default: m.HealthScreen })));
 const MindMapsScreen = lazy(() => import('./screens/MindMapsScreen').then((m) => ({ default: m.MindMapsScreen })));
+const InboxPage = lazy(() => import('./planner/InboxPage').then((m) => ({ default: m.InboxPage })));
+const HabitsPage = lazy(() => import('./planner/HabitsPage').then((m) => ({ default: m.HabitsPage })));
+const ReviewPage = lazy(() => import('./planner/ReviewPage').then((m) => ({ default: m.ReviewPage })));
+const NotesPage = lazy(() => import('./planner/NotesPage').then((m) => ({ default: m.NotesPage })));
+const PeoplePage = lazy(() => import('./planner/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
 export function App() {
@@ -68,6 +73,11 @@ export function App() {
             {screen === 'fileManager' && <FileManagerScreen />}
             {screen === 'health' && <HealthScreen />}
             {screen === 'mindMaps' && <MindMapsScreen onNavigate={navigate} />}
+            {screen === 'inbox' && <InboxPage onNavigate={navigate} />}
+            {screen === 'habits' && <HabitsPage />}
+            {screen === 'review' && <ReviewPage onNavigate={navigate} />}
+            {screen === 'notes' && <NotesPage onNavigate={navigate} />}
+            {screen === 'people' && <PeoplePage />}
             {screen === 'settings' && <SettingsScreen />}
           </Suspense>
         </ErrorBoundary>

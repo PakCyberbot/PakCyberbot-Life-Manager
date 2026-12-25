@@ -19,6 +19,8 @@ export const SCHEMA_STATEMENTS: string[] = [
     status TEXT NOT NULL DEFAULT 'active',
     progressPct INTEGER NOT NULL DEFAULT 0,
     imageUrl TEXT,
+    areaId TEXT,
+    completedAt TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -202,6 +204,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     category TEXT,
     syncedToDrive INTEGER NOT NULL DEFAULT 0,
     driveFileId TEXT,
+    finishedAt TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -444,6 +447,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     label TEXT NOT NULL,
     notes TEXT,
     color TEXT NOT NULL DEFAULT 'blue',
+    areaId TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -529,6 +533,129 @@ export const SCHEMA_STATEMENTS: string[] = [
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
   )`,
+  // Planner — see packages/shared/src/planner.ts for what each one means.
+  `CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT 'emerald',
+    daysOfWeek TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6',
+    timesPerWeek INTEGER,
+    goalId TEXT,
+    areaId TEXT,
+    archived INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS dailyLogs (
+    id TEXT PRIMARY KEY,
+    refId TEXT NOT NULL,
+    date TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 1,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS lifeAreas (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT 'blue',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS inboxItems (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    links TEXT NOT NULL DEFAULT '[]',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS people (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    relation TEXT,
+    phone TEXT,
+    email TEXT,
+    birthdayId TEXT,
+    giftIdeas TEXT,
+    notes TEXT,
+    lastTalked TEXT,
+    contactEveryDays INTEGER,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS bills (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    amount REAL NOT NULL,
+    cycle TEXT NOT NULL DEFAULT 'monthly',
+    nextDate TEXT NOT NULL,
+    anchorDay INTEGER NOT NULL DEFAULT 1,
+    remindDays INTEGER NOT NULL DEFAULT 3,
+    active INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS loans (
+    id TEXT PRIMARY KEY,
+    person TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'lent',
+    amount REAL NOT NULL,
+    date TEXT NOT NULL,
+    dueDate TEXT,
+    settledAt TEXT,
+    notes TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS savingTargets (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    targetAmount REAL NOT NULL,
+    wishlistItemId TEXT,
+    goalId TEXT,
+    targetDate TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS targetDeposits (
+    id TEXT PRIMARY KEY,
+    targetId TEXT NOT NULL,
+    amount REAL NOT NULL,
+    date TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS reviews (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    date TEXT NOT NULL,
+    topThree TEXT NOT NULL DEFAULT '[]',
+    wentWell TEXT,
+    improve TEXT,
+    notes TEXT,
+    aiSummary TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
 ];
 
 /** Columns added to a table after it first shipped, as [table, column, definition]. Both drivers run
@@ -574,6 +701,10 @@ export const COLUMN_MIGRATIONS: [table: string, column: string, definition: stri
   ['events', 'reminders', 'TEXT'],
   ['milestones', 'position', 'INTEGER'],
   ['tasks', 'completedAt', 'TEXT'],
+  ['goals', 'areaId', 'TEXT'],
+  ['goals', 'completedAt', 'TEXT'],
+  ['books', 'finishedAt', 'TEXT'],
+  ['timeSlots', 'areaId', 'TEXT'],
 ];
 
 /** Live digests, replaced wholesale on every refresh. Their deletions aren't worth a tombstone. */

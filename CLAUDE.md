@@ -197,6 +197,15 @@ Plain `fetch` calls against the Drive v3 REST API and Google's OAuth token endpo
 - **Search**: a new kind of item needs a line in `useSearchEntries.ts`, plus a focus target in `useUiFocusStore` if its section can open it directly.
 - **Privacy mode**: wrap any money or health number in `<span className="private">`; charts take `sensitive`.
 
+### Planner (habits, reviews, inbox, notes, people, bills, loans, saving targets, life areas)
+
+- Rules in `packages/shared/src/planner.ts` (tested), stores in `plannerStores.ts`, screens in `packages/ui/src/planner/`. **Both apps use the same screens**: the phone passes `onBack` and gets the compact header. A detail view inside such a page claims Android's back button with `useBackButton()`.
+- A table needing only add/change/delete gets its store from `createListStore(table, label)`.
+- **Rows that must be unique per day have fixed ids**: `dailyLogs` is `<habit or exercise id>:<date>` and is switched with `done`, never deleted; `reviews` is `day:<date>` / `week:<Monday>`. Two devices then merge into one row.
+- Exercises use the same `dailyLogs` as habits.
+- Setting money aside for a target never changes the savings total; paying a bill does only if the user asks.
+- `system.saveFile({ name, base64 })` hands the user a generated file on either platform.
+
 ### Backups, Trash, and talking to the user
 
 - **Backups**: `electron/backups.ts` / `mobileBackups.ts`, with shared naming and retention rules in `packages/shared/src/backups.ts`. Taken daily and before anything that replaces data. Desktop saves are atomic (temp file, then rename), and a damaged database file is recovered from the newest good backup at boot.

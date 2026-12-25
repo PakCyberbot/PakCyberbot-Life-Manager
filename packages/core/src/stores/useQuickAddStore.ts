@@ -6,7 +6,9 @@ interface QuickAddState {
   text: string;
   /** null lets the text decide. */
   kind: QuickKind | null;
-  openQuickAdd: (initial?: { text?: string; kind?: QuickKind }) => void;
+  /** Runs once the item is saved, not when the form is cancelled. */
+  onSaved: (() => void) | null;
+  openQuickAdd: (initial?: { text?: string; kind?: QuickKind; onSaved?: () => void }) => void;
   close: () => void;
 }
 
@@ -15,6 +17,7 @@ export const useQuickAddStore = create<QuickAddState>((set) => ({
   open: false,
   text: '',
   kind: null,
-  openQuickAdd: (initial) => set({ open: true, text: initial?.text ?? '', kind: initial?.kind ?? null }),
+  onSaved: null,
+  openQuickAdd: (initial) => set({ open: true, text: initial?.text ?? '', kind: initial?.kind ?? null, onSaved: initial?.onSaved ?? null }),
   close: () => set({ open: false }),
 }));

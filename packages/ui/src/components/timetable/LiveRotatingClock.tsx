@@ -63,7 +63,7 @@ const SLOT_COLOR_VARS: Record<string, string> = {
   blue: '--color-accent-calendar',
   violet: '--color-accent-goals',
   amber: '--color-accent-tasks',
-  emerald: '--color-accent-money',
+  emerald: '--color-green',
   rose: '--color-accent-library',
 };
 
