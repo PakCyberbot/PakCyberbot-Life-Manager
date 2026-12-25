@@ -834,6 +834,8 @@ export const TOGGLEABLE_SECTIONS = [
 export type ToggleableSectionId = (typeof TOGGLEABLE_SECTIONS)[number];
 
 export * from './library';
+export * from './mindmap';
+export * from './timeline';
 export * from './backups';
 export * from './calendar';
 export * from './health';

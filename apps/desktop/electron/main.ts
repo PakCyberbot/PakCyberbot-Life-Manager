@@ -746,6 +746,15 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('system:startupNotice', () => opened.notice);
   ipcMain.handle('system:openWebsite', (_e, url: string, title?: string) => openWebsitePreviewWindow(url, title));
+  ipcMain.handle('system:printPage', async (e, size: { width: number; height: number }) => {
+    const pdf = await e.sender.printToPDF({
+      printBackground: true,
+      pageSize: { width: size.width / 96, height: size.height / 96 },
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      pageRanges: '1',
+    });
+    return pdf.toString('base64');
+  });
   ipcMain.handle('system:saveFile', async (_e, file: { name: string; base64: string }) => {
     const name = path.basename(file.name);
     const extension = path.extname(name).slice(1);

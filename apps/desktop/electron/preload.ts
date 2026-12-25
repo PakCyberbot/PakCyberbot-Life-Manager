@@ -38,6 +38,7 @@ const api: LifeManagerApi = {
       ipcRenderer.on('app:open', listener);
       return () => ipcRenderer.removeListener('app:open', listener);
     },
+    printPage: (size) => ipcRenderer.invoke('system:printPage', size),
     saveFile: (file) => ipcRenderer.invoke('system:saveFile', file),
   },
   dialog: {

@@ -36,3 +36,18 @@ export async function readPdfInfo(base64: string, targetWidth = 320): Promise<{ 
     return null;
   }
 }
+
+/** The first page as a sharp PNG (base64, no data: prefix), kept within what a canvas can hold. */
+export async function pdfPageToPng(base64: string): Promise<string> {
+  const pdf = await pdfjsLib.getDocument({ data: base64ToBytes(base64) }).promise;
+  const page = await pdf.getPage(1);
+  const size = page.getViewport({ scale: 1 });
+  // PDF points are 3/4 of a pixel, so 8/3 is twice the size on screen.
+  const scale = Math.min(8 / 3, 12_000 / Math.max(size.width, size.height), Math.sqrt(60_000_000 / (size.width * size.height)));
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(viewport.width);
+  canvas.height = Math.floor(viewport.height);
+  await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
+  return canvas.toDataURL('image/png').split(',')[1];
+}

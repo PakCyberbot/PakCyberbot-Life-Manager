@@ -48,6 +48,7 @@ import {
 } from '@life-manager/shared';
 import { AreaField, Tabs } from '../planner/bits';
 import { TaskBoard } from '../planner/TaskBoard';
+import { GoalTimeline } from '../planner/GoalTimeline';
 import { useRemembered } from '../lib/useRemembered';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -272,7 +273,7 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
     () => tasks.filter((t) => !t.linkedGoalId || (loaded && !goals.some((g) => g.id === t.linkedGoalId))),
     [tasks, goals, loaded]
   );
-  const [view, setView] = useRemembered<'goals' | 'board' | 'matrix'>('goalsView', 'goals', ['goals', 'board', 'matrix']);
+  const [view, setView] = useRemembered<'goals' | 'timeline' | 'board' | 'matrix'>('goalsView', 'goals', ['goals', 'timeline', 'board', 'matrix']);
   const [showDone, setShowDone] = useState(false);
   const doneQuickTasks = quickTasks.filter((t) => t.status === 'done');
   const visibleQuickTasks = showDone ? quickTasks : quickTasks.filter((t) => t.status !== 'done');
@@ -309,12 +310,14 @@ export function GoalsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => void 
         onChange={setView}
         tabs={[
           { id: 'goals', label: 'Goals' },
+          { id: 'timeline', label: 'Timeline' },
           { id: 'board', label: 'Task board' },
           { id: 'matrix', label: 'Priorities' },
         ]}
       />
 
-      {view !== 'goals' && (
+      {view === 'timeline' && <GoalTimeline onOpenGoal={(id) => setDetailGoal(goals.find((g) => g.id === id) ?? null)} />}
+      {(view === 'board' || view === 'matrix') && (
         <TaskBoard view={view} onEditTask={setEditingQuickTask} onOpenGoal={(id) => setDetailGoal(goals.find((g) => g.id === id) ?? null)} />
       )}
       {view === 'goals' && (<>

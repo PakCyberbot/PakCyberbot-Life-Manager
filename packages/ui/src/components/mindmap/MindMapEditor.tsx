@@ -21,8 +21,10 @@ import {
   ArrowRight,
   ArrowUpToLine,
   Check,
+  CheckSquare,
   ChevronsUpDown,
   Copy,
+  Download,
   Eraser,
   ExternalLink,
   Hand,
@@ -40,15 +42,18 @@ import {
   Spline,
   Square,
   StickyNote,
+  Target,
   Trash2,
   Type,
   Undo2,
+  Workflow,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { getApi } from '@life-manager/core';
+import { getApi, showToast, useGoalsStore, useTasksStore } from '@life-manager/core';
 import {
+  arrangeNodes,
   newId,
   type MindMapAlign,
   type MindMapColor,
@@ -92,7 +97,8 @@ import {
   ShapeGlyph,
 } from './mindmapShapes';
 import { MindMapDetailsDialog } from './MindMapDetailsDialog';
-import { isRichText, renderMindMapMarkdown } from './mindmapMarkdown';
+import { PrintSheet, type ExportKind } from './exportMap';
+import { isRichText, plainFirstLine, renderMindMapMarkdown } from './mindmapMarkdown';
 import { MindMapInsertDialog, type PickedRef } from './MindMapInsertDialog';
 import {
   fetchLinkPreview,
@@ -131,7 +137,7 @@ type Tool = 'select' | 'pan' | 'text' | 'pen' | 'connect' | 'eraser';
 type Selection = { kind: 'node' | 'edge' | 'stroke'; id: string } | null;
 type Content = Pick<MindMapData, 'nodes' | 'edges' | 'strokes'>;
 type ResizeMode = 'width' | 'aspect' | 'free';
-type Panel = 'emoji' | 'shapes' | null;
+type Panel = 'emoji' | 'shapes' | 'export' | null;
 
 type Interaction =
   | {
@@ -219,6 +225,7 @@ export function MindMapEditor({
   onChange,
   onOpenReference,
   allowLocalPaths = false,
+  exportName,
   readOnly = false,
   className,
 }: {
@@ -233,6 +240,8 @@ export function MindMapEditor({
   onOpenReference?: (node: MindMapNode) => Promise<string | void> | string | void;
   /** Whether the insert dialog offers linking a file/folder on this computer (desktop only). */
   allowLocalPaths?: boolean;
+  /** The file name for exporting as a picture or PDF; without it there's no export button. */
+  exportName?: string;
   className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -265,6 +274,7 @@ export function MindMapEditor({
   const [liveConnect, setLiveConnect] = useState<{ fromId: string; x: number; y: number } | null>(null);
   const [draftCount, setDraftCount] = useState(0);
   const [, setHistoryVersion] = useState(0);
+  const [exporting, setExporting] = useState<ExportKind | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [insertOpen, setInsertOpen] = useState(false);
   const [pendingLinkIds, setPendingLinkIds] = useState<Set<string>>(new Set());
@@ -757,6 +767,51 @@ export function MindMapEditor({
         ids.has(n.id) ? { ...n, color, ...(n.type === 'drawing' ? { strokes: (n.strokes ?? []).map((s) => ({ ...s, color })) } : {}) } : n
       ),
     });
+  };
+
+  const arrange = () => {
+    const only = multiSelection.size > 1 ? multiSelection : undefined;
+    commit({ ...docRef.current, nodes: arrangeNodes(docRef.current.nodes, docRef.current.edges, only) });
+    // After the new positions have been drawn and measured.
+    if (!only) requestAnimationFrame(fitToContent);
+  };
+
+  /** Turns ideas into real goals or tasks. Each keeps its place and connections, as a live card. A
+   * task connected to a goal or milestone card goes under it. */
+  const makeReal = async (kind: 'goal' | 'task', ids: string[]) => {
+    let made = 0;
+    let lastTitle = '';
+    for (const id of ids) {
+      const d = docRef.current;
+      const node = d.nodes.find((n) => n.id === id);
+      const title = plainFirstLine(node?.text).trim();
+      if (!node || !isLabelled(node) || !title) continue;
+      const rest = (node.text ?? '').trim().split('\n').slice(1).join('\n').trim();
+      const details = [rest, node.notes?.trim()].filter(Boolean).join('\n\n') || null;
+      let ref: Partial<MindMapNode>;
+      if (kind === 'goal') {
+        const goal = await useGoalsStore.getState().addGoal({ title, description: details, type: 'long-term' });
+        ref = { refType: 'goal', refId: goal.id };
+      } else {
+        const linked = d.edges
+          .filter((e) => e.from === id || e.to === id)
+          .map((e) => d.nodes.find((n) => n.id === (e.from === id ? e.to : e.from)));
+        const milestone = linked.find((n) => n?.refType === 'milestone');
+        const goal = linked.find((n) => n?.refType === 'goal');
+        const task = await useTasksStore.getState().addTask({
+          title,
+          notes: details,
+          priority: 'medium',
+          linkedGoalId: milestone?.refParentId ?? goal?.refId ?? null,
+          linkedMilestoneId: milestone?.refId ?? null,
+        });
+        ref = { refType: 'task', refId: task.id };
+      }
+      updateNode(id, { type: 'ref', text: title, shape: undefined, shapeKind: undefined, fixedHeight: false, width: Math.max(node.width, DEFAULT_CARD_WIDTH), ...ref });
+      made++;
+      lastTitle = title;
+    }
+    if (made > 0) showToast(made === 1 ? `Added the ${kind} “${lastTitle}”.` : `Added ${made} ${kind}s.`);
   };
 
   const toggleEdgeArrow = (id: string, end: 'start' | 'end') => {
@@ -1656,7 +1711,31 @@ export function MindMapEditor({
           <ToolButton title="Redo (Ctrl+Y)" disabled={future.current.length === 0} onClick={redo}>
             <Redo2 size={16} />
           </ToolButton>
+          <ToolButton title={multiSelection.size > 1 ? 'Tidy up the selected ideas' : 'Tidy up the whole map'} disabled={doc.nodes.length < 2} onClick={arrange}>
+            <Workflow size={16} />
+          </ToolButton>
+          {exportName !== undefined && (
+            <ToolButton active={panel === 'export'} title="Save as a picture or PDF" disabled={isEmpty || !!exporting} onClick={() => setPanel((p) => (p === 'export' ? null : 'export'))}>
+              <Download size={16} />
+            </ToolButton>
+          )}
         </div>
+        {panel === 'export' && (
+          <div className="flex items-center gap-0.5 rounded-xl border border-border bg-surface/95 p-1 shadow-sm backdrop-blur">
+            {(['png', 'pdf'] as const).map((kind) => (
+              <button
+                key={kind}
+                className="h-8 rounded-lg px-3 text-xs font-medium text-muted hover:bg-border/50 hover:text-foreground"
+                onClick={() => {
+                  setPanel(null);
+                  setExporting(kind);
+                }}
+              >
+                {kind === 'png' ? 'Picture (PNG)' : 'PDF'}
+              </button>
+            ))}
+          </div>
+        )}
 
         {tool === 'pen' && (
           <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface/95 p-1 shadow-sm backdrop-blur">
@@ -1753,6 +1832,11 @@ export function MindMapEditor({
               <Divider />
               <ColorSwatches value="default" onChange={setMultiSelectionColor} />
               <Divider />
+              {doc.nodes.some((n) => multiSelection.has(n.id) && isLabelled(n) && n.text?.trim()) && (
+                <ToolButton title="Make these tasks" onClick={() => void makeReal('task', [...multiSelection])}>
+                  <CheckSquare size={15} />
+                </ToolButton>
+              )}
               <ToolButton title="Delete (Del)" onClick={deleteSelection} danger>
                 <Trash2 size={15} />
               </ToolButton>
@@ -1854,6 +1938,16 @@ export function MindMapEditor({
                     <ToolButton title="Fit height to content" onClick={() => updateNode(selectedNode.id, { fixedHeight: false })}>
                       <ChevronsUpDown size={15} />
                     </ToolButton>
+                  )}
+                  {isLabelled(selectedNode) && !!selectedNode.text?.trim() && (
+                    <>
+                      <ToolButton title="Make this a goal" onClick={() => void makeReal('goal', [selectedNode.id])}>
+                        <Target size={15} />
+                      </ToolButton>
+                      <ToolButton title="Make this a task" onClick={() => void makeReal('task', [selectedNode.id])}>
+                        <CheckSquare size={15} />
+                      </ToolButton>
+                    </>
                   )}
                   <ToolButton title="Details, notes & link (D)" onClick={() => setDetailsId(selectedNode.id)}>
                     <Info size={16} />
@@ -1962,6 +2056,41 @@ export function MindMapEditor({
         </div>
       )}
 
+      {exporting && (
+        <PrintSheet kind={exporting} name={exportName ?? ''} doc={doc} onDone={() => setExporting(null)}>
+          <svg width={1} height={1} className="absolute left-0 top-0 overflow-visible">
+            {doc.edges.map((e) => {
+              const a = nodeById.get(e.from);
+              const b = nodeById.get(e.to);
+              if (!a || !b) return null;
+              return (
+                <g key={e.id}>
+                  <path d={edgePath(nodeRect(a), nodeRect(b))} fill="none" stroke={strokeColor(e.color)} strokeWidth={2} strokeLinecap="round" />
+                  {e.arrowStart && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12, 'a')} fill={strokeColor(e.color)} />}
+                  {e.arrowEnd && <path d={arrowHeadPath(nodeRect(a), nodeRect(b), 12, 'b')} fill={strokeColor(e.color)} />}
+                </g>
+              );
+            })}
+            {doc.strokes.map((s) => (
+              <path key={s.id} d={strokePath(s.points)} fill="none" stroke={strokeColor(s.color)} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" />
+            ))}
+          </svg>
+          {doc.nodes.map((node) => (
+            <MindMapNodeView
+              key={node.id}
+              node={node}
+              zoom={1}
+              selected={false}
+              showHandles={false}
+              editing={false}
+              printing
+              onFinishEditing={() => {}}
+              resolved={node.type === 'ref' ? resolveRef(node, refData) : undefined}
+            />
+          ))}
+        </PrintSheet>
+      )}
+
       <input
         ref={fileInputRef}
         type="file"
@@ -2047,6 +2176,7 @@ function MindMapNodeView({
   onFinishEditing,
   resolved,
   pending,
+  printing,
 }: {
   node: MindMapNode;
   zoom: number;
@@ -2056,6 +2186,8 @@ function MindMapNodeView({
   onFinishEditing: (text: string) => void;
   resolved?: ResolvedRef;
   pending?: boolean;
+  /** On the export sheet: no buttons. */
+  printing?: boolean;
 }) {
   const [draft, setDraft] = useState(node.text ?? '');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -2209,14 +2341,14 @@ function MindMapNodeView({
         minHeight: type === 'text' ? 40 : undefined,
         background: boxed ? nodeBackground(node.color) : undefined,
         border: type === 'text' ? (plain ? '1.5px solid transparent' : `1.5px solid ${nodeBorder(node.color)}`) : undefined,
-        boxShadow: boxed ? '0 1px 2px rgb(0 0 0 / 0.06)' : undefined,
+        boxShadow: boxed && !printing ? '0 1px 2px rgb(0 0 0 / 0.06)' : undefined,
         outlineWidth: selected ? 2 / zoom : undefined,
         outlineOffset: selected ? 3 / zoom : undefined,
       }}
     >
       {body}
 
-      {(type === 'link' || type === 'ref') && (
+      {!printing && (type === 'link' || type === 'ref') && (
         <span
           data-handle="open"
           title={type === 'link' ? 'Open link' : 'Open it where it lives'}
@@ -2227,7 +2359,7 @@ function MindMapNodeView({
         </span>
       )}
 
-      {hasExtras && (
+      {!printing && hasExtras && (
         <span
           data-handle="details"
           title={node.notes ? `${node.notes.slice(0, 140)}${node.notes.length > 140 ? '…' : ''}` : node.link}

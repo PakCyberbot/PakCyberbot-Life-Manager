@@ -273,3 +273,28 @@ input::-webkit-calendar-picker-indicator:hover {
 .pdf-text br::selection {
   background: transparent;
 }
+
+/* Mind map export prints one page holding only the map: see exportMap.tsx. */
+#print-sheet {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 0;
+  }
+  body:has(> #print-sheet) > :not(#print-sheet) {
+    display: none !important;
+  }
+  body > #print-sheet {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: hidden;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  #print-sheet .shadow-sm {
+    box-shadow: none;
+  }
+}

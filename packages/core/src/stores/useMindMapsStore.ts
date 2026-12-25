@@ -11,7 +11,7 @@ interface MindMapsState {
   loading: boolean;
   loaded: boolean;
   fetchMaps: () => Promise<void>;
-  createMap: (title?: string) => Promise<MindMap>;
+  createMap: (title?: string, data?: MindMapData) => Promise<MindMap>;
   renameMap: (id: string, title: string) => Promise<void>;
   /** `touch: false` saves without bumping updatedAt — used for viewport-only changes (panning or
    * zooming around a map isn't "editing" it, so it shouldn't reorder the list's "last edited"). */
@@ -31,11 +31,11 @@ export const useMindMapsStore = create<MindMapsState>((set, get) => ({
     set({ maps, loading: false, loaded: true });
   },
 
-  async createMap(title) {
+  async createMap(title, data) {
     const map: MindMap = {
       id: newId(),
       title: title?.trim() || 'Untitled mind map',
-      data: JSON.stringify(emptyMindMapData()),
+      data: JSON.stringify(data ?? emptyMindMapData()),
       createdAt: nowIso(),
       updatedAt: nowIso(),
       deletedAt: null,

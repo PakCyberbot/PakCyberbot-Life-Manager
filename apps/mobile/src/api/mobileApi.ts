@@ -347,6 +347,7 @@ function buildSystem(): SystemApi {
     getDeviceSettings: async () => null,
     setDeviceSettings: async () => ({ closeToTray: false, startWithWindows: false }),
     onOpenRequest: () => () => {},
+    printPage: async () => null,
     saveFile: async ({ name, base64 }) => {
       try {
         const { uri } = await Filesystem.writeFile({ path: name, data: base64, directory: Directory.Cache });

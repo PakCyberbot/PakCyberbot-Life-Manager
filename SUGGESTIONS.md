@@ -185,7 +185,7 @@ The database already supports most of these; only the screens are missing.
 **Goals**
 - [ ] **F13. Goal templates**: exam, fitness, saving, launching a project 🔁 `S`
 - [ ] **F14. Measurable goals**: a number target such as 100,000 PKR or 10 km, updated automatically from Savings or Health 🔁 `M`
-- [x] **F15. Timeline view** of goals and milestones 🖥️ `M`
+- [x] 🏁 **F15. Timeline view** of goals and milestones 🖥️ `M`
 
 **Health**
 - [x] 🏁 **F16. Mark exercises done** and see streaks and history 🔁 `M`
@@ -194,9 +194,9 @@ The database already supports most of these; only the screens are missing.
 - [ ] **F19. Target weight with a trend line** 🔁 `S`
 
 **Mind Maps**
-- [x] **F20. Export as PNG or PDF** 🖥️ `S`
-- [x] **F21. Auto-arrange and ready-made templates** 🖥️ `M`
-- [x] **F22. Turn an idea into a goal or task** 🖥️ `S`
+- [x] 🏁 **F20. Export as PNG or PDF** 🖥️ `S`
+- [x] 🏁 **F21. Auto-arrange and ready-made templates** 🖥️ `M`
+- [x] 🏁 **F22. Turn an idea into a goal or task** 🖥️ `S`
 
 **Jobs, Earning Ways, News, Entertainment**
 - [ ] **F23. Save jobs and track applications**: saved → applied → interview → offer. Refreshing currently replaces the whole list 🔁 `M`

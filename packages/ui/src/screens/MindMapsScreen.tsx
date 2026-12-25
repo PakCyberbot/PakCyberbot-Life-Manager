@@ -8,7 +8,7 @@ import {
   useUiFocusStore,
   useWebLinksStore,
 } from '@life-manager/core';
-import { formatDate, parseMindMapData, type MindMap, type MindMapNode } from '@life-manager/shared';
+import { formatDate, MIND_MAP_TEMPLATES, parseMindMapData, type MindMap, type MindMapNode } from '@life-manager/shared';
 import type { ScreenId } from '../navigation';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -101,8 +101,11 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
 
   const openMap = maps.find((m) => m.id === openId) ?? null;
 
-  const createAndOpen = async () => {
-    const map = await createMap();
+  const [choosing, setChoosing] = useState(false);
+  const createAndOpen = () => setChoosing(true);
+  const createFrom = async (template?: (typeof MIND_MAP_TEMPLATES)[number]) => {
+    const map = await createMap(template?.name, template?.build());
+    setChoosing(false);
     setOpenId(map.id);
   };
 
@@ -167,6 +170,7 @@ export function MindMapsScreen({ onNavigate }: { onNavigate: (s: ScreenId) => vo
         />
       )}
 
+      {choosing && <NewMindMapDialog onPick={createFrom} onClose={() => setChoosing(false)} />}
       {renaming && <RenameMindMapDialog map={renaming} onClose={() => setRenaming(null)} />}
 
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} title="Delete mind map?">
@@ -239,6 +243,31 @@ function MindMapCard({
         </div>
       </div>
     </Card>
+  );
+}
+
+function NewMindMapDialog({ onPick, onClose }: { onPick: (template?: (typeof MIND_MAP_TEMPLATES)[number]) => void; onClose: () => void }) {
+  const previews = useMemo(() => MIND_MAP_TEMPLATES.map((t) => ({ template: t, data: t.build() })), []);
+  const card = 'overflow-hidden rounded-lg border border-border text-left text-sm font-medium transition-colors hover:border-primary';
+  return (
+    <Dialog open onClose={onClose} title="New mind map" className="max-w-2xl">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <button className={card} onClick={() => onPick()}>
+          <span className="flex aspect-video items-center justify-center bg-background text-muted">
+            <Plus size={24} />
+          </span>
+          <span className="block px-3 py-2">Blank</span>
+        </button>
+        {previews.map(({ template, data }) => (
+          <button key={template.id} className={card} onClick={() => onPick(template)}>
+            <span className="block aspect-video bg-background p-2">
+              <MindMapPreview data={data} className="h-full w-full" />
+            </span>
+            <span className="block px-3 py-2">{template.name}</span>
+          </button>
+        ))}
+      </div>
+    </Dialog>
   );
 }
 
@@ -333,6 +362,7 @@ function MindMapWorkspace({
         onChange={onChange}
         onOpenReference={onOpenReference}
         allowLocalPaths
+        exportName={title}
         className="min-h-0 flex-1"
       />
     </div>
