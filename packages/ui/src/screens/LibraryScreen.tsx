@@ -52,6 +52,7 @@ export function LibraryScreen() {
 
   useEffect(() => {
     if (!booksLoaded) fetchBooks();
+    else void useBooksStore.getState().locateFiles();
     if (!videosLoaded) fetchVideos();
     if (!webLinksLoaded) fetchWebLinks();
     useBooksStore.getState().subscribeToBookmarkUpdates();

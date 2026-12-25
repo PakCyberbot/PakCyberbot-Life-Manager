@@ -21,6 +21,8 @@ import {
   useFileManagerStore,
   useGoalsStore,
   useMilestonesStore,
+  pathHere,
+  useLocalPathsStore,
   useTasksStore,
   useVideosStore,
   useWebLinksStore,
@@ -80,6 +82,7 @@ export function useMindMapRefData(types: ReadonlySet<MindMapRefType>, loadAll: b
   const fileCategories = useFileManagerStore((s) => s.categories);
   const hostname = useFileManagerStore((s) => s.hostname);
   const filesLoaded = useFileManagerStore((s) => s.loaded);
+  const foundPaths = useLocalPathsStore((s) => s.found);
   const events = useCalendarStore((s) => s.events);
   const eventsLoaded = useCalendarStore((s) => s.loaded);
 
@@ -123,10 +126,11 @@ export function useMindMapRefData(types: ReadonlySet<MindMapRefType>, loadAll: b
       fileCategories,
       hostname,
       filesLoaded,
+      foundPaths,
       events,
       eventsLoaded,
     }),
-    [goals, goalsLoaded, milestonesByGoalId, tasks, tasksLoaded, books, booksLoaded, videos, videosLoaded, webLinks, webLinksLoaded, fileLinks, fileCategories, hostname, filesLoaded, events, eventsLoaded]
+    [goals, goalsLoaded, milestonesByGoalId, tasks, tasksLoaded, books, booksLoaded, videos, videosLoaded, webLinks, webLinksLoaded, fileLinks, fileCategories, hostname, filesLoaded, foundPaths, events, eventsLoaded]
   );
 }
 
@@ -222,7 +226,7 @@ export function resolveRef(node: MindMapNode, data: MindMapRefData): ResolvedRef
         title: l.label,
         subtitle: [category?.name, l.path].filter(Boolean).join(' · '),
         isFolder: !!l.isFolder,
-        unavailableHere: data.hostname && l.hostname !== data.hostname ? `Only opens on ${l.hostname}` : undefined,
+        unavailableHere: data.hostname && !pathHere(l.path, l.hostname, data.hostname, data.foundPaths) ? `Only opens on ${l.hostname}` : undefined,
         missing: false,
       };
     }
@@ -231,7 +235,7 @@ export function resolveRef(node: MindMapNode, data: MindMapRefData): ResolvedRef
         title: node.text || baseName(node.url ?? ''),
         subtitle: node.url,
         isFolder: node.subtitle === 'folder',
-        unavailableHere: data.hostname && node.refParentId && node.refParentId !== data.hostname ? `Only opens on ${node.refParentId}` : undefined,
+        unavailableHere: data.hostname && !pathHere(node.url, node.refParentId, data.hostname, data.foundPaths) ? `Only opens on ${node.refParentId}` : undefined,
         missing: false,
       };
     case 'event': {

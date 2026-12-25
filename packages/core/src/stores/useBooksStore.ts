@@ -3,6 +3,7 @@ import { newId, nowIso, resolveBookLocalPath, type Book, type BookLocalFile } fr
 import { getApi } from '../api';
 import { logReading, useHighlightsStore } from './libraryStores';
 import { announceDeleted } from './useFeedbackStore';
+import { useLocalPathsStore } from './useLocalPathsStore';
 import { useSettingsStore } from './useSettingsStore';
 
 export interface NewBookInput {
@@ -31,6 +32,8 @@ interface BooksState {
   /** Where (if anywhere) this device can open `book` from right now — null means no local copy
    * here, so the UI should offer a Drive download instead when book.driveFileId is set. */
   resolveLocalPath: (book: Book) => string | null;
+  /** Looks for books added on another computer that a cloud drive has here as well. */
+  locateFiles: () => Promise<void>;
   /** Moves a "to read" book to "reading". */
   markOpened: (book: Book) => Promise<void>;
   /** Links or replaces the PDF this device opens for a book. A copy already on Drive is replaced too. */
@@ -82,6 +85,7 @@ export const useBooksStore = create<BooksState>((set, get) => {
       get().hostname ? Promise.resolve(get().hostname) : getApi().system.hostname(),
     ]);
     set({ books, localFiles, hostname, loading: false, loaded: true });
+    void get().locateFiles();
   },
 
   async addBook(input) {
@@ -138,7 +142,22 @@ export const useBooksStore = create<BooksState>((set, get) => {
   },
 
   resolveLocalPath(book) {
-    return resolveBookLocalPath(book, get().hostname, get().localFiles);
+    const own = resolveBookLocalPath(book, get().hostname, get().localFiles);
+    const { found } = useLocalPathsStore.getState();
+    // Its own path first; the drive may have another letter by now.
+    if (own) return found[own] ?? own;
+    const elsewhere = [book.filePath, ...get().localFiles.filter((f) => f.bookId === book.id).map((f) => f.filePath)];
+    return elsewhere.map((p) => (p ? found[p] : undefined)).find(Boolean) ?? null;
+  },
+
+  async locateFiles() {
+    try {
+      await useLocalPathsStore.getState().locate([...get().books.map((b) => b.filePath), ...get().localFiles.map((f) => f.filePath)]);
+      // Cards ask resolveLocalPath while drawing, so they have to draw again.
+      set({ books: [...get().books] });
+    } catch (err) {
+      console.error('[books] could not look for files:', err);
+    }
   },
 
   async markOpened(book) {

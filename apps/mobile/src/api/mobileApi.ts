@@ -332,6 +332,7 @@ function buildSystem(): SystemApi {
     // readFileAsBase64(file: File) helper below already handles) is a
     // desktop-only need (native file dialogs hand back a path first).
     readFileAsBase64: async () => null,
+    findLocalPaths: async () => ({}),
     detectPdfReader: async () => null,
     openBookInApp: async (input) => openBookWithSystemViewer(input.filePath),
     openBookExternally: async (input) => openBookWithSystemViewer(input.filePath),

@@ -67,6 +67,9 @@ export interface SystemApi {
   startupNotice(): Promise<string | null>;
   /** Reads a file as base64, or null if it doesn't exist on this machine. */
   readFileAsBase64(path: string): Promise<string | null>;
+  /** Files and folders added on another computer that are on this one too (Google Drive, OneDrive…):
+   * their path → where they are here. Ones that aren't here are left out. */
+  findLocalPaths(paths: string[]): Promise<Record<string, string>>;
   /** null where there's no such thing (the phone). */
   getDeviceSettings(): Promise<DeviceSettings | null>;
   setDeviceSettings(patch: Partial<DeviceSettings>): Promise<DeviceSettings>;

@@ -51,7 +51,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { getApi, showToast, useGoalsStore, useTasksStore } from '@life-manager/core';
+import { getApi, showToast, useGoalsStore, useLocalPathsStore, useTasksStore } from '@life-manager/core';
 import {
   arrangeNodes,
   newId,
@@ -287,6 +287,10 @@ export function MindMapEditor({
     [doc.nodes]
   );
   const refData = useMindMapRefData(refTypes, insertOpen);
+  useEffect(() => {
+    void useLocalPathsStore.getState().locate(initialData.nodes.filter((n) => n.refType === 'localPath').map((n) => n.url));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!notice) return;

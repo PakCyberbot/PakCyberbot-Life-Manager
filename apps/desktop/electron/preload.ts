@@ -20,6 +20,7 @@ const api: LifeManagerApi = {
     startupNotice: () => ipcRenderer.invoke('system:startupNotice'),
     hostname: () => ipcRenderer.invoke('system:hostname'),
     readFileAsBase64: (path) => ipcRenderer.invoke('system:readFileAsBase64', path),
+    findLocalPaths: (paths) => ipcRenderer.invoke('system:findLocalPaths', paths),
     detectPdfReader: () => ipcRenderer.invoke('system:detectPdfReader'),
     openBookInApp: (input) => ipcRenderer.invoke('system:openBookInApp', input),
     openBookExternally: (input) => ipcRenderer.invoke('system:openBookExternally', input),

@@ -17,6 +17,7 @@ import { pictureType, tidyPictures } from '@life-manager/db/src/pictures';
 import type { SecretStore } from '@life-manager/db/src/secrets';
 import { isLockedBackup, lockBackup, LOCKED_BACKUP_EXTENSION, unlockBackup } from '@life-manager/core/src/backupFile';
 import { createDeviceSettings } from './deviceSettings';
+import { findLocalPaths } from './localPaths';
 import { createReminders } from './reminders';
 import { fetchNewsForCategory, fetchNewsForRssCategory, summarizeBlogDigest } from './ai/news';
 import { generateEntertainmentVerdict } from './ai/entertainment';
@@ -778,6 +779,7 @@ app.whenReady().then(async () => {
       return null;
     }
   });
+  ipcMain.handle('system:findLocalPaths', (_e, paths: string[]) => findLocalPaths(paths));
   ipcMain.handle('system:detectPdfReader', () => detectPdfReader());
   ipcMain.handle('system:openBookInApp', (_e, input) => openBookInAppWindow(input));
   ipcMain.handle('system:openBookExternally', (_e, input) => openBookExternally(input));

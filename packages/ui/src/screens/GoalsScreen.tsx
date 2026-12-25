@@ -27,7 +27,9 @@ import {
 import { BreakDownDialog } from '../ai/BreakDownDialog';
 import {
   getApi,
+  pathHere,
   useBooksStore,
+  useLocalPathsStore,
   useGoalsStore,
   useMilestonesStore,
   useTaskSlotLinksStore,
@@ -99,8 +101,18 @@ function openTaskLink(task: Task, onNavigate: (s: ScreenId) => void) {
   } else if (task.linkType === 'url' && task.linkPath) {
     getApi().system.openExternal(task.linkPath);
   } else if (task.linkPath) {
-    getApi().system.openLocalPath(task.linkPath);
+    getApi().system.openLocalPath(useLocalPathsStore.getState().found[task.linkPath] ?? task.linkPath);
   }
+}
+
+/** A file or folder link that this computer doesn't have, not even through a cloud drive. */
+function useOnOtherMachine(task: Task, hostname: string | null): boolean {
+  const { found, locate } = useLocalPathsStore();
+  const elsewhere = (task.linkType === 'file' || task.linkType === 'folder') && !!task.linkHostname && !!hostname && task.linkHostname !== hostname;
+  useEffect(() => {
+    if (elsewhere) void locate([task.linkPath]);
+  }, [elsewhere, task.linkPath, locate]);
+  return elsewhere && !pathHere(task.linkPath, task.linkHostname, hostname, found);
 }
 
 /** A task's title, doubling as its "open link" affordance when it has one — clicking the title opens
@@ -119,8 +131,7 @@ function TaskTitle({
   className?: string;
   as?: 'span' | 'p';
 }) {
-  const linkedOnOtherMachine =
-    !!task.linkType && (task.linkType === 'file' || task.linkType === 'folder') && !!task.linkHostname && task.linkHostname !== hostname;
+  const linkedOnOtherMachine = useOnOtherMachine(task, hostname);
   const openable = !!task.linkType && !linkedOnOtherMachine;
   const Tag = as;
   return (
@@ -151,9 +162,8 @@ function TaskTitle({
 /** A small passive icon beside Edit/Delete indicating a task carries a link and what kind — not
  * itself clickable (the title is, via TaskTitle above), so it can't be misclicked for edit/delete. */
 function TaskLinkIcon({ task, hostname }: { task: Task; hostname: string | null }) {
+  const linkedOnOtherMachine = useOnOtherMachine(task, hostname);
   if (!task.linkType) return null;
-  const linkedOnOtherMachine =
-    (task.linkType === 'file' || task.linkType === 'folder') && task.linkHostname && task.linkHostname !== hostname;
   const Icon = linkedOnOtherMachine
     ? FileWarning
     : task.linkType === 'book'

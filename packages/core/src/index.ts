@@ -29,6 +29,7 @@ export * from './stores/useEntertainmentStore';
 export * from './stores/useEarningWaysStore';
 export * from './stores/useJobsStore';
 export * from './stores/useFileManagerStore';
+export * from './stores/useLocalPathsStore';
 export * from './stores/useTimeTableStore';
 export * from './stores/useTaskSlotLinksStore';
 export * from './stores/useHealthStore';

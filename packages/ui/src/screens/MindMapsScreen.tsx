@@ -3,6 +3,7 @@ import { ArrowLeft, Copy, Network, Pencil, Plus, Search, Trash2 } from 'lucide-r
 import {
   getApi,
   useFileManagerStore,
+  useLocalPathsStore,
   useMindMapsStore,
   useTasksStore,
   useUiFocusStore,
@@ -56,7 +57,7 @@ async function openReferenceOnDesktop(node: MindMapNode, onNavigate: (s: ScreenI
     }
     case 'localPath': {
       if (!node.url) return;
-      const result = await getApi().system.openLocalPath(node.url);
+      const result = await getApi().system.openLocalPath(useLocalPathsStore.getState().found[node.url] ?? node.url);
       return result.ok ? undefined : result.error;
     }
     case 'event':

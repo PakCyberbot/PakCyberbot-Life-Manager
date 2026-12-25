@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { newId, nowIso, type FileCategory, type FileLink } from '@life-manager/shared';
 import { getApi } from '../api';
 import { announceDeleted } from './useFeedbackStore';
+import { pathHere, useLocalPathsStore } from './useLocalPathsStore';
 
 interface FileManagerState {
   categories: FileCategory[];
@@ -15,7 +16,7 @@ interface FileManagerState {
   removeCategory: (id: string) => Promise<void>;
   addLink: (categoryId: string, label: string, path: string, isFolder: boolean) => Promise<void>;
   removeLink: (id: string) => Promise<void>;
-  /** No-ops (never even calls out) if the link's hostname doesn't match this machine's — that mismatch is the point, not a bug to work around. */
+  /** Does nothing for a link from another computer, unless a cloud drive has the same file here. */
   openLink: (link: FileLink) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -47,6 +48,7 @@ export const useFileManagerStore = create<FileManagerState>((set, get) => ({
       getApi().system.hostname(),
     ]);
     set({ categories, links, hostname, loaded: true });
+    void useLocalPathsStore.getState().locate(links.filter((l) => l.hostname !== hostname).map((l) => l.path));
   },
 
   async addCategory(name, parentId) {
@@ -101,9 +103,7 @@ export const useFileManagerStore = create<FileManagerState>((set, get) => ({
   },
 
   async openLink(link) {
-    if (link.hostname !== get().hostname) {
-      return { ok: false, error: `Only available on ${link.hostname}.` };
-    }
-    return getApi().system.openLocalPath(link.path);
+    const path = pathHere(link.path, link.hostname, get().hostname, useLocalPathsStore.getState().found);
+    return path ? getApi().system.openLocalPath(path) : { ok: false, error: `Only available on ${link.hostname}.` };
   },
 }));

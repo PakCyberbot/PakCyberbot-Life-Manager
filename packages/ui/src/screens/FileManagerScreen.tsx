@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, File, Folder, FolderOpen, FolderPlus, Home, Link2, Monitor, Trash2 } from 'lucide-react';
-import { getApi, useFileManagerStore } from '@life-manager/core';
+import { getApi, pathHere, useFileManagerStore, useLocalPathsStore } from '@life-manager/core';
 import type { FileCategory, FileLink } from '@life-manager/shared';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -52,8 +52,8 @@ export function FileManagerScreen() {
             )}
           </div>
           <p className="mt-1 text-sm text-muted">
-            Links only open on the machine they were added from — shown above. Anything linked on a different
-            machine still shows up here, just not openable from this one.
+            Links open on the computer they were added from, and on any other that has the same file through
+            Google Drive, OneDrive or Dropbox.
           </p>
         </div>
         <div className="flex gap-2">
@@ -168,7 +168,9 @@ function LinkCard({
   onOpen: () => void;
   onRemove: () => void;
 }) {
-  const onOtherMachine = hostname !== null && link.hostname !== hostname;
+  const found = useLocalPathsStore((s) => s.found);
+  const path = pathHere(link.path, link.hostname, hostname, found);
+  const onOtherMachine = hostname !== null && !path;
   const Icon = link.isFolder ? FolderOpen : File;
 
   return (
@@ -176,7 +178,7 @@ function LinkCard({
       <button
         onClick={onOpen}
         disabled={onOtherMachine}
-        title={onOtherMachine ? `Only available on ${link.hostname}` : link.path}
+        title={onOtherMachine ? `Only available on ${link.hostname}` : path ?? link.path}
         className={clsx('flex w-full flex-1 flex-col items-start gap-2 text-left', onOtherMachine && 'cursor-not-allowed opacity-50')}
       >
         <Icon size={22} className="text-accentMoney" />
@@ -192,7 +194,7 @@ function LinkCard({
           title={link.hostname}
         >
           <Monitor size={11} className="shrink-0" />
-          {link.hostname}
+          {onOtherMachine ? link.hostname : hostname}
         </span>
         <button aria-label="Delete" title="Delete" onClick={onRemove} className="shrink-0 text-muted opacity-0 hover:text-red-500 group-hover:opacity-100">
           <Trash2 size={13} />
