@@ -205,6 +205,8 @@ export const SCHEMA_STATEMENTS: string[] = [
     syncedToDrive INTEGER NOT NULL DEFAULT 0,
     driveFileId TEXT,
     finishedAt TEXT,
+    pageCount INTEGER,
+    tags TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -230,6 +232,31 @@ export const SCHEMA_STATEMENTS: string[] = [
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
   )`,
+  // One row per book per day, id `<bookId>:<date>`.
+  `CREATE TABLE IF NOT EXISTS readingLogs (
+    id TEXT PRIMARY KEY,
+    bookId TEXT NOT NULL,
+    date TEXT NOT NULL,
+    fromPage INTEGER NOT NULL,
+    toPage INTEGER NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS highlights (
+    id TEXT PRIMARY KEY,
+    bookId TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    note TEXT,
+    color TEXT NOT NULL DEFAULT 'yellow',
+    rects TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL,
+    deletedAt TEXT
+  )`,
+
   // Library — videos/playlists tracked by URL (YouTube etc.), with a
   // locally-cached thumbnail so nothing needs a live network call to render.
   `CREATE TABLE IF NOT EXISTS videos (
@@ -241,6 +268,8 @@ export const SCHEMA_STATEMENTS: string[] = [
     status TEXT NOT NULL DEFAULT 'to-watch',
     notes TEXT,
     category TEXT,
+    tags TEXT,
+    minutes INTEGER,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -258,6 +287,9 @@ export const SCHEMA_STATEMENTS: string[] = [
     notes TEXT,
     status TEXT NOT NULL DEFAULT 'to-explore',
     readLength TEXT NOT NULL DEFAULT 'short',
+    tags TEXT,
+    article TEXT,
+    minutes INTEGER,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     deletedAt TEXT
@@ -706,6 +738,13 @@ export const COLUMN_MIGRATIONS: [table: string, column: string, definition: stri
   ['goals', 'areaId', 'TEXT'],
   ['goals', 'completedAt', 'TEXT'],
   ['books', 'finishedAt', 'TEXT'],
+  ['books', 'pageCount', 'INTEGER'],
+  ['books', 'tags', 'TEXT'],
+  ['videos', 'tags', 'TEXT'],
+  ['videos', 'minutes', 'INTEGER'],
+  ['webLinks', 'tags', 'TEXT'],
+  ['webLinks', 'article', 'TEXT'],
+  ['webLinks', 'minutes', 'INTEGER'],
   ['timeSlots', 'areaId', 'TEXT'],
   ['timeTables', 'autoFrom', 'TEXT'],
   ['timeTables', 'autoTo', 'TEXT'],

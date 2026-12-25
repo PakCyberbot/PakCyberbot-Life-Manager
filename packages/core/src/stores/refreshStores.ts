@@ -1,3 +1,4 @@
+import { useHighlightsStore, useReadingLogsStore } from './libraryStores';
 import * as planner from './plannerStores';
 import { useBirthdaysStore } from './useBirthdaysStore';
 import { useBooksStore } from './useBooksStore';
@@ -64,6 +65,8 @@ export async function refreshLoadedStores(): Promise<void> {
     planner.useSavingTargetsStore,
     planner.useTargetDepositsStore,
     planner.useReviewsStore,
+    useHighlightsStore,
+    useReadingLogsStore,
   ]) {
     reload<{ loaded: boolean; fetch: () => Promise<void> }>(store, (s) => s.fetch());
   }

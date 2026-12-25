@@ -19,6 +19,9 @@
     "mobile:run": "npm run mobile:sync && npm run cap:run --workspace=@life-manager/mobile"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "jsdom": "^29.1.1",
     "vitest": "^4.1.12"
   }
 }

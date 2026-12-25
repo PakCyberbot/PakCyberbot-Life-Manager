@@ -233,6 +233,9 @@ export interface Book extends BaseRow {
   status: BookStatus;
   notes?: string | null;
   finishedAt?: string | null;
+  pageCount?: number | null;
+  /** Comma-separated; see splitTags. */
+  tags?: string | null;
   /** Set automatically to a goal's title when a Task links this book — see structure.md's Goals/Tasks section. */
   category?: string | null;
   /** 1 once the desktop user has turned on "Sync to mobile" for this book — the PDF's bytes were
@@ -295,6 +298,11 @@ export interface WebLink extends BaseRow {
   notes?: string | null;
   status: WebLinkStatus;
   readLength: WebLinkReadLength;
+  tags?: string | null;
+  /** The page's text for reading offline: a JSON SavedArticle. */
+  article?: string | null;
+  /** How long the saved article takes to read. */
+  minutes?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -454,6 +462,8 @@ export interface Video extends BaseRow {
   kind: VideoKind;
   /** data: URI of the fetched thumbnail, or null if unavailable. */
   thumbnail?: string | null;
+  tags?: string | null;
+  minutes?: number | null;
   status: VideoStatus;
   notes?: string | null;
   /** Set automatically to a goal's title when a Task links this video — see structure.md's Goals/Tasks section. */
@@ -823,6 +833,7 @@ export const TOGGLEABLE_SECTIONS = [
 
 export type ToggleableSectionId = (typeof TOGGLEABLE_SECTIONS)[number];
 
+export * from './library';
 export * from './backups';
 export * from './calendar';
 export * from './health';

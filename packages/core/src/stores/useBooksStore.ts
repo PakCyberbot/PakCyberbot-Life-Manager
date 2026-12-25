@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 import { newId, nowIso, resolveBookLocalPath, type Book, type BookLocalFile } from '@life-manager/shared';
 import { getApi } from '../api';
+import { logReading, useHighlightsStore } from './libraryStores';
 import { announceDeleted } from './useFeedbackStore';
 import { useSettingsStore } from './useSettingsStore';
 
 export interface NewBookInput {
   title: string;
+  tags?: string | null;
+  pageCount?: number | null;
   filePath?: string | null;
 }
 
@@ -22,6 +25,8 @@ interface BooksState {
   addBook: (input: NewBookInput) => Promise<Book>;
   updateBook: (id: string, patch: Partial<Book>) => Promise<void>;
   setBookmark: (id: string, page: number) => Promise<void>;
+  /** The bookmark moved by reading, so the pages in between count towards today. */
+  readTo: (id: string, page: number) => Promise<void>;
   removeBook: (id: string) => Promise<void>;
   /** Where (if anywhere) this device can open `book` from right now — null means no local copy
    * here, so the UI should offer a Drive download instead when book.driveFileId is set. */
@@ -89,6 +94,8 @@ export const useBooksStore = create<BooksState>((set, get) => {
       coverImage: null,
       bookmarkPage: 1,
       status: 'to-read',
+      tags: input.tags ?? null,
+      pageCount: input.pageCount ?? null,
       notes: null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
@@ -112,11 +119,20 @@ export const useBooksStore = create<BooksState>((set, get) => {
     await get().updateBook(id, { bookmarkPage: Math.max(1, Math.round(page)) });
   },
 
+  async readTo(id, page) {
+    const from = get().books.find((b) => b.id === id)?.bookmarkPage ?? page;
+    if (from === page) return;
+    await get().setBookmark(id, page);
+    await logReading(id, from, page);
+  },
+
   async removeBook(id) {
     const removed = get().books.find((b) => b.id === id);
     await getApi().db.remove('books', id);
     const files = get().localFiles.filter((f) => f.bookId === id);
     await Promise.all(files.map((f) => getApi().db.remove('bookLocalFiles', f.id)));
+    await Promise.all((await getApi().db.list<{ id: string }>('highlights', { bookId: id })).map((h) => getApi().db.remove('highlights', h.id)));
+    if (useHighlightsStore.getState().loaded) await useHighlightsStore.getState().fetch();
     if (removed) announceDeleted('books', id, removed.title);
     set({ books: get().books.filter((b) => b.id !== id), localFiles: get().localFiles.filter((f) => f.bookId !== id) });
   },
@@ -179,6 +195,8 @@ export const useBooksStore = create<BooksState>((set, get) => {
     if (get().subscribed) return;
     set({ subscribed: true });
     getApi().system.onBookmarkUpdate(({ id, page }) => {
+      const from = get().books.find((b) => b.id === id)?.bookmarkPage;
+      if (from) void logReading(id, from, page);
       // The main process already wrote this to the DB — just reflect it locally.
       set({
         books: get().books.map((b) => (b.id === id ? { ...b, bookmarkPage: page, updatedAt: nowIso() } : b)),

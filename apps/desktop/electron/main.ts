@@ -506,6 +506,22 @@ function extractMetaContent(html: string, property: string): string | null {
   return value ? decodeHtmlEntities(value) : null;
 }
 
+const MAX_PAGE_BYTES = 5 * 1024 * 1024;
+
+/** A page's own HTML, or null if it isn't a web page, is huge or can't be reached. */
+async function fetchPageHtml(url: string): Promise<string | null> {
+  try {
+    if (!/^https?:$/.test(new URL(url).protocol)) return null;
+    const res = await fetchWithTimeout(url, { headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'text/html' } });
+    if (!res.ok || !(res.headers.get('content-type') ?? 'text/html').includes('html')) return null;
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_PAGE_BYTES) return null;
+    const html = await res.text();
+    return html.length > MAX_PAGE_BYTES ? null : html;
+  } catch {
+    return null;
+  }
+}
+
 interface WebPreview {
   title: string | null;
   image: string | null;
@@ -786,6 +802,7 @@ app.whenReady().then(async () => {
     return { path: picked, isFolder: fs.statSync(picked).isDirectory() };
   });
 
+  ipcMain.handle('media:fetchPageHtml', (_e, url: string) => fetchPageHtml(url));
   ipcMain.handle('media:fetchYouTubeThumbnail', (_e, url: string) => fetchYouTubeThumbnail(url));
   ipcMain.handle('media:fetchImageAsDataUri', (_e, url: string) => fetchImageAsDataUri(url));
   ipcMain.handle('media:fetchWikipediaThumbnail', (_e, title: string, type: string) => fetchWikipediaThumbnail(title, type));

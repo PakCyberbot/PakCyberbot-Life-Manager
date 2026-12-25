@@ -28,6 +28,8 @@ export interface Prefs {
   remindersMobile: ReminderSwitches;
   /** The hour that once-a-day reminders come. */
   reminderHour: number;
+  /** Books to finish this year; 0 means no goal. */
+  yearlyBooks: number;
   /** The welcome setup was finished or skipped. */
   welcomed: boolean;
 }
@@ -45,6 +47,7 @@ export const DEFAULT_PREFS: Prefs = {
   // Android has to ask for permission first, so on the phone they start off.
   remindersMobile: { events: false, slots: false, tasks: false, appointments: false, birthdays: false, money: false, people: false },
   reminderHour: 9,
+  yearlyBooks: 0,
   welcomed: false,
 };
 

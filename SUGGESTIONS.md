@@ -176,11 +176,11 @@ The database already supports most of these; only the screens are missing.
 - [x] 🏁 **F7. Automatic table switch**, for example "Holiday" between two dates 🔁 `S`
 
 **Library**
-- [x] **F8. Search, sort, tags and status filter** 🔁 `M`
-- [x] **F9. Reading progress**: pages, %, pages per day and a yearly book goal 🔁 `M`
-- [x] **F10. Highlights and notes in the PDF reader** 🔁 `L`
-- [x] **F11. Reader mode**: save the article text to read offline 🔁 `L`
-- [x] **F12. "Pick something for me"**: "I have 15 minutes" suggests a short read or video 🔁 `S`
+- [x] 🏁 **F8. Search, sort, tags and status filter** 🔁 `M`
+- [x] 🏁 **F9. Reading progress**: pages, %, pages per day and a yearly book goal 🔁 `M`
+- [x] 🏁 **F10. Highlights and notes in the PDF reader** 🔁 `L`
+- [x] 🏁 **F11. Reader mode**: save the article text to read offline 🔁 `L`
+- [x] 🏁 **F12. "Pick something for me"**: "I have 15 minutes" suggests a short read or video 🔁 `S`
 
 **Goals**
 - [ ] **F13. Goal templates**: exam, fitness, saving, launching a project 🔁 `S`

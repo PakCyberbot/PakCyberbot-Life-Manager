@@ -1,8 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Download, FileWarning, Globe, Pencil, Play, Plus, Trash2, Upload } from 'lucide-react';
-import { getApi, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
+import { BookOpen, BookOpenText, Download, FileWarning, Globe, Pencil, Play, Plus, Shuffle, Trash2, Upload } from 'lucide-react';
+import { getApi, showToast, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
+import { joinTags } from '@life-manager/shared';
 import type { Book, BookStatus, VideoKind, WebLinkReadLength, WebLinkStatus, VideoStatus, Video, WebLink } from '@life-manager/shared';
-import { Card, Badge, Button, Dialog, Field, Input, Switch, Textarea, EmptyState } from '@life-manager/ui';
+import {
+  ArticleReader,
+  BookProgress,
+  Button,
+  Card,
+  Dialog,
+  EmptyState,
+  Field,
+  Input,
+  NothingFound,
+  PickDialog,
+  readPdfInfo,
+  ReadingStrip,
+  Switch,
+  TagList,
+  TagsField,
+  Textarea,
+  useLibraryView,
+  useReadingPace,
+} from '@life-manager/ui';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import clsx from 'clsx';
 import { readFileAsBase64 } from '../api/mobileApi';
@@ -47,6 +67,10 @@ export function MobileLibraryScreen() {
   // affordance a never-downloaded book gets, rather than silently failing to open.
   const [missingFileIds, setMissingFileIds] = useState<Set<string>>(new Set());
   const { libraryFocus, clearLibraryFocus } = useUiFocusStore();
+  const [picking, setPicking] = useState(false);
+  const [editingBook, setEditingBook] = useState<Book | null>(null);
+  const [readingLinkId, setReadingLinkId] = useState<string | null>(null);
+  const readingLink = webLinks.find((l) => l.id === readingLinkId);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,6 +123,11 @@ export function MobileLibraryScreen() {
     [webLinks, readLengthFilter]
   );
 
+  const bookView = useLibraryView('books', visibleBooks);
+  const videoView = useLibraryView('videos', videos);
+  const linkView = useLibraryView('webLinks', filteredWebLinks);
+  const view = tab === 'books' ? bookView : tab === 'videos' ? videoView : linkView;
+
   const openBookTapped = (book: Book) => {
     const localPath = resolveLocalPath(book);
     if (!localPath) return;
@@ -150,10 +179,13 @@ export function MobileLibraryScreen() {
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
+          <Button size="sm" variant="outline" onClick={() => setPicking(true)} aria-label="Pick something for me">
+            <Shuffle size={15} />
+          </Button>
           <Button size="sm" variant={editMode ? 'primary' : 'outline'} onClick={() => setEditMode((v) => !v)}>
             {editMode ? 'Done' : 'Edit'}
           </Button>
-          <Button size="sm" onClick={() => setAddOpen(true)}>
+          <Button size="sm" onClick={() => setAddOpen(true)} aria-label="Add">
             <Plus size={15} />
           </Button>
         </div>
@@ -174,7 +206,11 @@ export function MobileLibraryScreen() {
         ))}
       </div>
 
-      {tab === 'books' && (
+      {tab === 'books' && <ReadingStrip />}
+      {view.bar}
+      {view.nothingFound && <NothingFound onClear={view.clear} />}
+
+      {tab === 'books' && !view.nothingFound && (
         <>
           {books.some((b) => b.hostname) && (
             <label className="flex items-center justify-between gap-2 rounded-lg bg-background px-3 py-2 text-xs">
@@ -184,7 +220,8 @@ export function MobileLibraryScreen() {
           )}
           {openError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-500">{openError}</p>}
           <BooksList
-            books={visibleBooks}
+            books={bookView.shown}
+            onEdit={setEditingBook}
             highlightId={highlightId}
             editMode={editMode}
             downloadingId={downloadingId}
@@ -196,9 +233,9 @@ export function MobileLibraryScreen() {
           />
         </>
       )}
-      {tab === 'videos' && (
+      {tab === 'videos' && !view.nothingFound && (
         <VideosList
-          videos={videos}
+          videos={videoView.shown}
           onEmptyAdd={() => setAddOpen(true)}
           highlightId={highlightId}
           editMode={editMode}
@@ -221,13 +258,14 @@ export function MobileLibraryScreen() {
               </button>
             ))}
           </div>
-          <WebLinksList
-            webLinks={filteredWebLinks}
+          {!view.nothingFound && <WebLinksList
+            webLinks={linkView.shown}
+            onRead={setReadingLinkId}
             onEmptyAdd={() => setAddOpen(true)}
             highlightId={highlightId}
             editMode={editMode}
             onEdit={setEditingWebLink}
-          />
+          />}
         </>
       )}
 
@@ -236,6 +274,25 @@ export function MobileLibraryScreen() {
       {tab === 'webLinks' && <NewWebLinkDialog open={addOpen} onClose={() => setAddOpen(false)} />}
       {editingVideo && <NewVideoDialog open onClose={() => setEditingVideo(null)} video={editingVideo} />}
       {editingWebLink && <NewWebLinkDialog open onClose={() => setEditingWebLink(null)} webLink={editingWebLink} />}
+      {editingBook && <EditBookDialog book={editingBook} onClose={() => setEditingBook(null)} />}
+      {picking && (
+        <PickDialog
+          onClose={() => setPicking(false)}
+          onOpen={({ kind, id }) => {
+            const link = webLinks.find((l) => l.id === id);
+            const book = books.find((b) => b.id === id);
+            if (link?.article) setReadingLinkId(id);
+            else if (link) void getApi().system.openExternal(link.url);
+            else if (kind === 'video') void getApi().system.openExternal(videos.find((v) => v.id === id)!.url);
+            else if (book && resolveLocalPath(book) && !missingFileIds.has(id)) openBookTapped(book);
+            else {
+              setTab('books');
+              setHighlightId(id);
+            }
+          }}
+        />
+      )}
+      {readingLink && <ArticleReader link={readingLink} onClose={() => setReadingLinkId(null)} />}
       {readingBook && <MobilePdfReaderScreen book={readingBook} onClose={() => setReadingBook(null)} />}
     </div>
   );
@@ -251,6 +308,7 @@ function BooksList({
   onOpen,
   onDownload,
   onRemove,
+  onEdit,
 }: {
   books: Book[];
   highlightId: string | null;
@@ -261,7 +319,9 @@ function BooksList({
   onOpen: (book: Book) => void;
   onDownload: (book: Book) => void;
   onRemove: (id: string) => void;
+  onEdit: (book: Book) => void;
 }) {
+  const pace = useReadingPace();
   if (books.length === 0) {
     return (
       <EmptyState
@@ -313,6 +373,12 @@ function BooksList({
                   <option value="reading">Reading</option>
                   <option value="finished">Finished</option>
                 </select>
+                <TagList tags={b.tags} />
+                {(openable || !!b.pageCount) && (
+                  <div className="mt-1">
+                    <BookProgress book={b} pace={pace} />
+                  </div>
+                )}
                 {onOtherHost && !fileMissing && <p className="mt-1 truncate text-[10px] text-muted">on {b.hostname}</p>}
                 {fileMissing && <p className="mt-1 truncate text-[10px] text-red-500">File missing on this device</p>}
                 {!openable && !b.driveFileId && <p className="mt-1 truncate text-[10px] text-muted">No file linked</p>}
@@ -337,9 +403,14 @@ function BooksList({
                 )}
               </div>
               {editMode && (
-                <button aria-label="Delete" title="Delete" onClick={() => onRemove(b.id)} className="shrink-0 text-muted active:text-red-500">
-                  <Trash2 size={13} />
-                </button>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <button aria-label="Edit" onClick={() => onEdit(b)} className="p-1.5 text-muted active:text-foreground">
+                    <Pencil size={15} />
+                  </button>
+                  <button aria-label="Delete" onClick={() => onRemove(b.id)} className="p-1.5 text-muted active:text-red-500">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               )}
             </div>
           </Card>
@@ -396,6 +467,8 @@ function VideosList({
           </button>
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 text-sm font-medium leading-snug">{v.title}</p>
+            {v.minutes ? <p className="text-[11px] text-muted">{v.minutes} min</p> : null}
+            <TagList tags={v.tags} />
             <select
               value={v.status}
               onChange={(e) => updateVideo(v.id, { status: e.target.value as VideoStatus })}
@@ -428,14 +501,16 @@ function WebLinksList({
   highlightId,
   editMode,
   onEdit,
+  onRead,
 }: {
   webLinks: WebLink[];
+  onRead: (id: string) => void;
   onEmptyAdd: () => void;
   highlightId: string | null;
   editMode: boolean;
   onEdit: (webLink: WebLink) => void;
 }) {
-  const { removeWebLink, updateWebLink } = useWebLinksStore();
+  const { removeWebLink, updateWebLink, savingArticleIds, saveArticle } = useWebLinksStore();
   if (webLinks.length === 0) {
     return (
       <EmptyState
@@ -487,6 +562,22 @@ function WebLinksList({
                 <option value="long">Long read</option>
               </select>
             </div>
+            <TagList tags={link.tags} />
+            {link.article ? (
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => onRead(link.id)}>
+                <BookOpenText size={14} /> Read{link.minutes ? `, ${link.minutes} min` : ''}
+              </Button>
+            ) : (
+              <button
+                onClick={async () => {
+                  if (!(await saveArticle(link.id))) showToast("Couldn't find an article on that page to save.", { tone: 'error' });
+                }}
+                disabled={savingArticleIds.has(link.id)}
+                className="mt-1 py-1 text-xs font-medium text-primary disabled:opacity-50"
+              >
+                {savingArticleIds.has(link.id) ? 'Saving the text…' : 'Save text to read offline'}
+              </button>
+            )}
           </div>
           {editMode && (
             <div className="flex shrink-0 flex-col gap-2 self-start">
@@ -544,7 +635,8 @@ function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }
       await Filesystem.writeFile({ path: fileName, directory: Directory.Data, data: base64 });
       const { uri } = await Filesystem.getUri({ path: fileName, directory: Directory.Data });
       const filePath = uri.startsWith('file://') ? uri.slice('file://'.length) : uri;
-      await addBook({ title: title.trim(), filePath });
+      const book = await addBook({ title: title.trim(), filePath });
+      void readPdfInfo(base64).then((info) => info && useBooksStore.getState().updateBook(book.id, { coverImage: info.cover, pageCount: info.pages }));
       reset();
       onClose();
     } catch (err) {
@@ -582,6 +674,39 @@ function NewBookDialog({ open, onClose }: { open: boolean; onClose: () => void }
   );
 }
 
+function EditBookDialog({ book, onClose }: { book: Book; onClose: () => void }) {
+  const [title, setTitle] = useState(book.title);
+  const [tags, setTags] = useState(book.tags ?? '');
+  const [pages, setPages] = useState(book.pageCount ? String(book.pageCount) : '');
+  return (
+    <Dialog open onClose={onClose} title="Edit book">
+      <div className="space-y-3">
+        <Field label="Title">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+        <Field label="Pages">
+          <Input type="number" min={1} value={pages} onChange={(e) => setPages(e.target.value)} />
+        </Field>
+        <TagsField value={tags} onChange={setTags} />
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!title.trim()}
+            onClick={() => {
+              void useBooksStore.getState().updateBook(book.id, { title: title.trim(), tags: joinTags([tags]), pageCount: Math.round(Number(pages)) || null });
+              onClose();
+            }}
+          >
+            Save
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 // Doubles as the edit dialog when a `video` prop is passed — same dual-purpose pattern desktop's
 // TaskDialog/SlotDialog use. Editing a video only has a title (URL/kind aren't re-fetchable-safe
 // to change in place — thumbnail/kind were set from the original URL), so the URL/playlist fields
@@ -591,12 +716,13 @@ function NewVideoDialog({ open, onClose, video }: { open: boolean; onClose: () =
   const [url, setUrl] = useState('');
   const [kind, setKind] = useState<VideoKind>('video');
   const [title, setTitle] = useState(video?.title ?? '');
+  const [tags, setTags] = useState(video?.tags ?? '');
   const [fetching, setFetching] = useState(false);
 
   const submit = async () => {
     if (video) {
       if (!title.trim()) return;
-      await updateVideo(video.id, { title: title.trim() });
+      await updateVideo(video.id, { title: title.trim(), tags: joinTags([tags]) });
       onClose();
       return;
     }
@@ -614,6 +740,9 @@ function NewVideoDialog({ open, onClose, video }: { open: boolean; onClose: () =
         {video ? (
           <Field label="Title">
             <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+            <div className="mt-3">
+              <TagsField value={tags} onChange={setTags} />
+            </div>
           </Field>
         ) : (
           <>
@@ -647,12 +776,13 @@ function NewWebLinkDialog({ open, onClose, webLink }: { open: boolean; onClose: 
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState(webLink?.title ?? '');
   const [notes, setNotes] = useState(webLink?.notes ?? '');
+  const [tags, setTags] = useState(webLink?.tags ?? '');
   const [readLength, setReadLength] = useState<WebLinkReadLength>(webLink?.readLength ?? 'short');
   const [fetching, setFetching] = useState(false);
 
   const submit = async () => {
     if (webLink) {
-      await updateWebLink(webLink.id, { title: title.trim() || webLink.title, notes: notes.trim() || null, readLength });
+      await updateWebLink(webLink.id, { title: title.trim() || webLink.title, notes: notes.trim() || null, readLength, tags: joinTags([tags]) });
       onClose();
       return;
     }
@@ -681,6 +811,7 @@ function NewWebLinkDialog({ open, onClose, webLink }: { open: boolean; onClose: 
         <Field label="Notes (optional)">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
+        {webLink && <TagsField value={tags} onChange={setTags} />}
         <Field label="How long a read is this?">
           <div className="inline-flex w-full items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
             {(['short', 'long'] as const).map((r) => (

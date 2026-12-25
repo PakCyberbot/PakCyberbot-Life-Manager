@@ -46,6 +46,7 @@ const api: LifeManagerApi = {
     pickFileOrFolder: (kind) => ipcRenderer.invoke('dialog:pickFileOrFolder', kind),
   },
   media: {
+    fetchPageHtml: (url) => ipcRenderer.invoke('media:fetchPageHtml', url),
     fetchYouTubeThumbnail: (url) => ipcRenderer.invoke('media:fetchYouTubeThumbnail', url),
     fetchImageAsDataUri: (url) => ipcRenderer.invoke('media:fetchImageAsDataUri', url),
     fetchWikipediaThumbnail: (title, type) => ipcRenderer.invoke('media:fetchWikipediaThumbnail', title, type),

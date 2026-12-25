@@ -6,6 +6,7 @@ import { announceDeleted } from './useFeedbackStore';
 export interface NewVideoInput {
   url: string;
   kind: VideoKind;
+  tags?: string | null;
   /** Optional manual title override; auto-fetched from the URL when omitted. */
   title?: string;
 }
@@ -18,6 +19,13 @@ interface VideosState {
   addVideo: (input: NewVideoInput) => Promise<Video>;
   updateVideo: (id: string, patch: Partial<Video>) => Promise<void>;
   removeVideo: (id: string) => Promise<void>;
+}
+
+/** The video's page states its length; the thumbnail lookup doesn't. */
+async function addLength(video: Video) {
+  const html = await Promise.resolve().then(() => getApi().media.fetchPageHtml(video.url)).catch(() => null);
+  const seconds = Number(html?.match(/"lengthSeconds":"(\d+)"/)?.[1]);
+  if (seconds > 0) await useVideosStore.getState().updateVideo(video.id, { minutes: Math.max(1, Math.round(seconds / 60)) });
 }
 
 export const useVideosStore = create<VideosState>((set, get) => ({
@@ -42,6 +50,7 @@ export const useVideosStore = create<VideosState>((set, get) => ({
       kind: input.kind,
       thumbnail: meta?.thumbnail ?? null,
       status: 'to-watch',
+      tags: input.tags ?? null,
       notes: null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
@@ -49,6 +58,7 @@ export const useVideosStore = create<VideosState>((set, get) => ({
     };
     await getApi().db.create('videos', video);
     set({ videos: [video, ...get().videos] });
+    if (video.kind === 'video') void addLength(video);
     return video;
   },
 

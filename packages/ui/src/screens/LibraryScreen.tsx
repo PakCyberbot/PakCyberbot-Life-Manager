@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Cloud, CloudOff, Download, ExternalLink, FileWarning, FileX, FolderOpen, Globe, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, BookOpenText, Cloud, CloudOff, Download, ExternalLink, FileWarning, FileX, FolderOpen, Globe, Pencil, Play, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { getApi, showToast, useBooksStore, useUiFocusStore, useVideosStore, useWebLinksStore } from '@life-manager/core';
 import {
   formatDate,
+  joinTags,
   type Book,
   type BookStatus,
   type Video,
@@ -18,7 +19,10 @@ import { Dialog } from '../components/ui/Dialog';
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
-import { renderPdfCoverFromBase64 } from '../lib/pdfCover';
+import { base64ToBytes, readPdfInfo } from '../lib/pdfCover';
+import { ArticleReader } from '../library/ArticleReader';
+import { BookProgress, NothingFound, PickDialog, ReadingStrip, TagList, TagsField, useLibraryView, useReadingPace } from '../library/LibraryBits';
+import { PdfReader } from '../library/PdfReader';
 import { useRemembered } from '../lib/useRemembered';
 import clsx from 'clsx';
 
@@ -41,6 +45,10 @@ export function LibraryScreen() {
   const [readLengthFilter, setReadLengthFilter] = useState<'all' | WebLinkReadLength>('all');
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const { libraryFocus, clearLibraryFocus } = useUiFocusStore();
+  const [picking, setPicking] = useState(false);
+  const [readingBook, setReadingBook] = useState<Book | null>(null);
+  const [readingLinkId, setReadingLinkId] = useState<string | null>(null);
+  const readingLink = webLinks.find((l) => l.id === readingLinkId);
 
   useEffect(() => {
     if (!booksLoaded) fetchBooks();
@@ -76,6 +84,16 @@ export function LibraryScreen() {
     [webLinks, readLengthFilter]
   );
 
+  const bookView = useLibraryView('books', filteredBooks);
+  const videoView = useLibraryView('videos', videos);
+  const linkView = useLibraryView('webLinks', filteredWebLinks);
+  const view = tab === 'books' ? bookView : tab === 'videos' ? videoView : linkView;
+
+  const openBook = (book: Book) => {
+    void useBooksStore.getState().markOpened(book);
+    setReadingBook(book);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
@@ -102,6 +120,10 @@ export function LibraryScreen() {
             </div>
           )}
         </div>
+        <div className="flex shrink-0 gap-2">
+        <Button variant="outline" onClick={() => setPicking(true)}>
+          <Shuffle size={15} /> Pick for me
+        </Button>
         <Button
           onClick={() =>
             tab === 'books' ? setBookDialogOpen(true) : tab === 'videos' ? setVideoDialogOpen(true) : setWebLinkDialogOpen(true)
@@ -110,6 +132,7 @@ export function LibraryScreen() {
           <Plus size={16} />
           {NEW_ITEM_LABEL[tab]}
         </Button>
+        </div>
       </div>
 
       <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
@@ -144,14 +167,55 @@ export function LibraryScreen() {
         </div>
       )}
 
-      {tab === 'books' ? (
-        <BooksGrid books={filteredBooks} highlightId={highlightId} onEmptyAdd={() => setBookDialogOpen(true)} />
+      {tab === 'books' && <ReadingStrip />}
+      {view.bar}
+
+      {view.nothingFound ? (
+        <NothingFound onClear={view.clear} />
+      ) : tab === 'books' ? (
+        <BooksGrid books={bookView.shown} onRead={openBook} highlightId={highlightId} onEmptyAdd={() => setBookDialogOpen(true)} />
       ) : tab === 'videos' ? (
-        <VideosGrid videos={videos} highlightId={highlightId} onEmptyAdd={() => setVideoDialogOpen(true)} />
+        <VideosGrid videos={videoView.shown} highlightId={highlightId} onEmptyAdd={() => setVideoDialogOpen(true)} />
       ) : (
-        <WebLinksGrid highlightId={highlightId} webLinks={filteredWebLinks} onEmptyAdd={() => setWebLinkDialogOpen(true)} />
+        <WebLinksGrid highlightId={highlightId} webLinks={linkView.shown} onRead={setReadingLinkId} onEmptyAdd={() => setWebLinkDialogOpen(true)} />
       )}
 
+      {picking && (
+        <PickDialog
+          onClose={() => setPicking(false)}
+          onOpen={({ kind, id }) => {
+            const link = webLinks.find((l) => l.id === id);
+            const book = books.find((b) => b.id === id);
+            if (link?.article) setReadingLinkId(id);
+            else if (link) void getApi().system.openExternal(link.url);
+            else if (kind === 'video') void getApi().system.openExternal(videos.find((v) => v.id === id)!.url);
+            else if (book && useBooksStore.getState().resolveLocalPath(book)) openBook(book);
+            else {
+              setTab('books');
+              setHighlightId(id);
+            }
+          }}
+        />
+      )}
+      {readingLink && <ArticleReader link={readingLink} onClose={() => setReadingLinkId(null)} />}
+      {readingBook && (
+        <PdfReader
+          book={readingBook}
+          followBookmark
+          load={async () => {
+            const path = useBooksStore.getState().resolveLocalPath(readingBook);
+            const data = path && (await getApi().system.readFileAsBase64(path));
+            if (!data) throw new Error('This PDF is no longer where it was. Edit the book to point at it again.');
+            return base64ToBytes(data);
+          }}
+          onOpenWindow={() => {
+            const book = useBooksStore.getState().books.find((b) => b.id === readingBook.id);
+            setReadingBook(null);
+            if (book) void useBooksStore.getState().openBook(book);
+          }}
+          onClose={() => setReadingBook(null)}
+        />
+      )}
       {bookDialogOpen && <BookDialog onClose={() => setBookDialogOpen(false)} />}
       <NewVideoDialog open={videoDialogOpen} onClose={() => setVideoDialogOpen(false)} />
       <NewWebLinkDialog open={webLinkDialogOpen} onClose={() => setWebLinkDialogOpen(false)} />
@@ -165,14 +229,17 @@ export function LibraryScreen() {
 
 function BooksGrid({
   books,
+  onRead,
   highlightId,
   onEmptyAdd,
 }: {
   books: Book[];
+  onRead: (book: Book) => void;
   highlightId: string | null;
   onEmptyAdd: () => void;
 }) {
-  const { removeBook, setBookmark, updateBook, openBook, openBookExternally, downloadFromDrive, resolveLocalPath, uploadToDrive } = useBooksStore();
+  const { removeBook, updateBook, openBookExternally, downloadFromDrive, resolveLocalPath, uploadToDrive } = useBooksStore();
+  const pace = useReadingPace();
   const [editing, setEditing] = useState<Book | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -264,12 +331,11 @@ function BooksGrid({
                     return;
                   }
                   setOpenError(null);
-                  const result = await openBook(b);
-                  if (!result.ok) setOpenError(result.error ?? 'Could not open this book.');
+                  onRead(b);
                 }}
                 disabled={!openable && !downloadable}
                 className="relative aspect-[3/4] w-full overflow-hidden bg-background disabled:cursor-default"
-                title={openable ? 'Open in-app — bookmark tracked automatically' : downloadable ? 'Download from Drive to open here' : 'No file linked'}
+                title={openable ? 'Read (your place is remembered)' : downloadable ? 'Download from Drive to open here' : 'No file linked'}
               >
                 {b.coverImage ? (
                   <img src={b.coverImage} alt="" className="h-full w-full object-cover" />
@@ -312,19 +378,9 @@ function BooksGrid({
                     </Badge>
                   )}
                 </div>
-                {openable && (
-                  <div className="mt-auto flex items-center gap-1.5 pt-1">
-                    <span className="text-[11px] text-muted">Page</span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={b.bookmarkPage}
-                      onChange={(e) => setBookmark(b.id, Number(e.target.value))}
-                      className="h-6 w-14 rounded border border-border bg-background px-1.5 text-xs"
-                    />
-                  </div>
-                )}
-                <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
+                <TagList tags={b.tags} />
+                <div className="mt-auto pt-1">{(openable || !!b.pageCount) && <BookProgress book={b} pace={pace} />}</div>
+                <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                   {openable && (
                     <button
                       onClick={async () => {
@@ -377,14 +433,16 @@ function BookCoverFallback({ title }: { title: string }) {
 /** Renders the PDF's first page as the book's cover. */
 async function renderCover(bookId: string, filePath: string) {
   const base64 = await getApi().system.readFileAsBase64(filePath);
-  const cover = base64 && (await renderPdfCoverFromBase64(base64));
-  if (cover) await useBooksStore.getState().updateBook(bookId, { coverImage: cover });
+  const info = base64 && (await readPdfInfo(base64));
+  if (info) await useBooksStore.getState().updateBook(bookId, { coverImage: info.cover, pageCount: info.pages });
 }
 
 function BookDialog({ book, onClose }: { book?: Book; onClose: () => void }) {
   const { addBook, updateBook, attachFile, resolveLocalPath } = useBooksStore();
   const currentPath = book ? resolveLocalPath(book) : null;
   const [title, setTitle] = useState(book?.title ?? '');
+  const [tags, setTags] = useState(book?.tags ?? '');
+  const [pages, setPages] = useState(book?.pageCount ? String(book.pageCount) : '');
   const [filePath, setFilePath] = useState<string | null>(currentPath);
   const [saving, setSaving] = useState(false);
 
@@ -401,14 +459,15 @@ function BookDialog({ book, onClose }: { book?: Book; onClose: () => void }) {
 
   const submit = async () => {
     if (!title.trim()) return;
+    const fields = { title: title.trim(), tags: joinTags([tags]), pageCount: Math.round(Number(pages)) || null };
     if (!book) {
-      const added = await addBook({ title: title.trim(), filePath });
+      const added = await addBook({ ...fields, filePath });
       onClose();
       if (filePath) await renderCover(added.id, filePath);
       return;
     }
     setSaving(true);
-    if (title.trim() !== book.title) await updateBook(book.id, { title: title.trim() });
+    await updateBook(book.id, fields);
     if (filePath && filePath !== currentPath) {
       const result = await attachFile(book.id, filePath);
       if (!result.ok) showToast(`The new PDF is linked here, but the copy on Drive is still the old one: ${result.error}`, { tone: 'error' });
@@ -423,6 +482,12 @@ function BookDialog({ book, onClose }: { book?: Book; onClose: () => void }) {
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Deep Work" autoFocus />
         </Field>
+        <TagsField value={tags} onChange={setTags} />
+        {!filePath && (
+          <Field label="Pages (for a printed book)">
+            <Input type="number" min={1} value={pages} onChange={(e) => setPages(e.target.value)} />
+          </Field>
+        )}
         <Field label="PDF file (optional, custom path)">
           <div className="flex gap-2">
             <Input value={filePath ?? ''} readOnly placeholder="No file selected" className="flex-1" />
@@ -506,7 +571,7 @@ function VideosGrid({
               </div>
             )}
             <Badge tone="library" className="absolute left-2 top-2 capitalize">
-              {v.kind}
+              {v.minutes ? `${v.minutes} min` : v.kind}
             </Badge>
           </button>
           <div className="flex flex-1 flex-col gap-1.5 p-3">
@@ -527,6 +592,7 @@ function VideosGrid({
                 </Badge>
               )}
             </div>
+            <TagList tags={v.tags} />
             <div className="mt-auto flex items-center justify-between pt-1">
               <span className="text-[11px] text-muted">{formatDate(v.createdAt)}</span>
               <div className="flex gap-2 text-muted opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -552,21 +618,23 @@ function EditSavedDialog(props: { onClose: () => void } & ({ kind: 'video'; item
   const [title, setTitle] = useState(item.title);
   const [url, setUrl] = useState(item.url);
   const [notes, setNotes] = useState(item.notes ?? '');
+  const [tags, setTags] = useState(item.tags ?? '');
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     if (!title.trim() || !url.trim()) return;
     setSaving(true);
-    const fields = { title: title.trim(), url: url.trim(), notes: notes.trim() || null };
+    const fields = { title: title.trim(), url: url.trim(), notes: notes.trim() || null, tags: joinTags([tags]) };
     const moved = fields.url !== item.url;
     if (kind === 'video') {
       const meta = moved ? await getApi().media.fetchYouTubeThumbnail(fields.url).catch(() => null) : null;
-      await useVideosStore.getState().updateVideo(item.id, { ...fields, ...(moved && { thumbnail: meta?.thumbnail ?? null }) });
+      await useVideosStore.getState().updateVideo(item.id, { ...fields, ...(moved && { thumbnail: meta?.thumbnail ?? null, minutes: null }) });
     } else {
       const preview = moved ? await getApi().media.fetchWebPreview(fields.url).catch(() => null) : null;
       await useWebLinksStore
         .getState()
-        .updateWebLink(item.id, { ...fields, ...(moved && { previewImage: preview?.image ?? null, favicon: preview?.favicon ?? null }) });
+        .updateWebLink(item.id, { ...fields, ...(moved && { previewImage: preview?.image ?? null, favicon: preview?.favicon ?? null, article: null, minutes: null }) });
+      if (moved) void useWebLinksStore.getState().saveArticle(item.id);
     }
     onClose();
   };
@@ -580,6 +648,7 @@ function EditSavedDialog(props: { onClose: () => void } & ({ kind: 'video'; item
         <Field label="Address">
           <Input value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
+        <TagsField value={tags} onChange={setTags} />
         <Field label="Notes (optional)">
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
@@ -640,8 +709,8 @@ function NewVideoDialog({ open, onClose }: { open: boolean; onClose: () => void 
 // Web Links
 // ---------------------------------------------------------------------------
 
-function WebLinksGrid({ webLinks, highlightId, onEmptyAdd }: { webLinks: WebLink[]; highlightId: string | null; onEmptyAdd: () => void }) {
-  const { removeWebLink, updateWebLink, pendingPreviewIds } = useWebLinksStore();
+function WebLinksGrid({ webLinks, highlightId, onEmptyAdd, onRead }: { webLinks: WebLink[]; onRead: (id: string) => void; highlightId: string | null; onEmptyAdd: () => void }) {
+  const { removeWebLink, updateWebLink, pendingPreviewIds, savingArticleIds, saveArticle } = useWebLinksStore();
   const [editing, setEditing] = useState<WebLink | null>(null);
 
   useEffect(() => {
@@ -725,6 +794,22 @@ function WebLinksGrid({ webLinks, highlightId, onEmptyAdd }: { webLinks: WebLink
                   <option value="long">Long read</option>
                 </select>
               </div>
+              <TagList tags={link.tags} />
+              {link.article ? (
+                <Button size="sm" variant="outline" onClick={() => onRead(link.id)}>
+                  <BookOpenText size={14} /> Read{link.minutes ? `, ${link.minutes} min` : ''}
+                </Button>
+              ) : (
+                <button
+                  onClick={async () => {
+                    if (!(await saveArticle(link.id))) showToast("Couldn't find an article on that page to save.", { tone: 'error' });
+                  }}
+                  disabled={savingArticleIds.has(link.id)}
+                  className="w-fit text-xs font-medium text-primary disabled:opacity-50"
+                >
+                  {savingArticleIds.has(link.id) ? 'Saving the text…' : 'Save text to read offline'}
+                </button>
+              )}
               <div className="mt-auto flex items-center justify-between pt-1">
                 <span className="text-[11px] text-muted">{formatDate(link.createdAt)}</span>
                 <div className="flex gap-2 text-muted opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">

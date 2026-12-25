@@ -174,6 +174,22 @@ async function fetchImageAsDataUri(imageUrl: string): Promise<string | null> {
   }
 }
 
+const MAX_PAGE_BYTES = 5 * 1024 * 1024;
+
+/** A page's own HTML, or null if it isn't a web page, is huge or can't be reached. */
+async function fetchPageHtml(url: string): Promise<string | null> {
+  try {
+    if (!/^https?:$/.test(new URL(url).protocol)) return null;
+    const res = await fetchWithTimeout(url, { headers: { Accept: 'text/html' } });
+    if (!res.ok || !(res.headers.get('content-type') ?? 'text/html').includes('html')) return null;
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_PAGE_BYTES) return null;
+    const html = await res.text();
+    return html.length > MAX_PAGE_BYTES ? null : html;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchYouTubeThumbnail(url: string): Promise<{ title: string | null; thumbnail: string | null } | null> {
   try {
     const res = await fetchWithTimeout(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`);
@@ -276,6 +292,7 @@ async function fetchWebPreview(url: string): Promise<{ title: string | null; ima
 }
 
 const media: MediaApi = {
+  fetchPageHtml,
   fetchYouTubeThumbnail,
   fetchImageAsDataUri,
   fetchWikipediaThumbnail,

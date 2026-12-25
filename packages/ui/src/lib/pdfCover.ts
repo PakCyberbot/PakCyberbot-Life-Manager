@@ -16,8 +16,8 @@ export function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-/** Returns a PNG data: URI for the PDF's first page, or null if rendering fails. */
-export async function renderPdfCoverFromBase64(base64: string, targetWidth = 320): Promise<string | null> {
+/** The PDF's first page as a picture (data: URI) and its number of pages, or null if it can't be read. */
+export async function readPdfInfo(base64: string, targetWidth = 320): Promise<{ cover: string; pages: number } | null> {
   try {
     const pdf = await pdfjsLib.getDocument({ data: base64ToBytes(base64) }).promise;
     const page = await pdf.getPage(1);
@@ -31,7 +31,7 @@ export async function renderPdfCoverFromBase64(base64: string, targetWidth = 320
     if (!ctx) return null;
 
     await page.render({ canvasContext: ctx, viewport }).promise;
-    return canvas.toDataURL('image/png');
+    return { cover: canvas.toDataURL('image/jpeg', 0.85), pages: pdf.numPages };
   } catch {
     return null;
   }
