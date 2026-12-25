@@ -216,16 +216,16 @@ You chose to keep mobile mostly view-only, so tick only what you'd really use on
 - [x] **G4. Home-screen widgets**: today's tasks, next slot, quick add 📱 `L`
 - [x] 🏁 **G5. Time Table screen**: other days and switching routine; mobile only shows today 📱 `M`
 - [x] 🏁 **G6. Log health on the phone**: exercise done, weight, food 📱 `M`
-- [x] **G7. Tap a job to open it**: job cards do nothing when tapped 📱 `S`
-- [x] **G8. Full Entertainment, Earning and Food details**: currently cut short or missing 📱 `S`
+- [x] 🏁 **G7. Tap a job to open it**: job cards do nothing when tapped 📱 `S`
+- [x] 🏁 **G8. Full Entertainment, Earning and Food details**: currently cut short or missing 📱 `S`
 - [x] **G9. Fingerprint or PIN lock** 📱 `M`
-- [x] **G10. Pull down to refresh, swipe to finish or delete** 📱 `M`
+- [x] 🏁 **G10. Pull down to refresh, swipe to finish or delete** 📱 `M`
 - [x] 🏁 **G11. Buttons on notifications**: Done, Snooze 📱 `M`
 - [x] 🏁 **G12. More reminders**: tasks, birthdays, appointments 📱 `S`
 - [x] 🏁 **G13. Sync when the app comes back to the front**, not only at startup 📱 `S`
 - [x] **G14. Share PDFs and images into the app** 📱 `M`
-- [x] **G15. Larger touch targets and light vibration** 📱 `S`
-- [x] **G16. Tablet and landscape layout** 📱 `M`
+- [x] 🏁 **G15. Larger touch targets and light vibration** 📱 `S`
+- [x] 🏁 **G16. Tablet and landscape layout** 📱 `M`
 
 ## 8. AI
 

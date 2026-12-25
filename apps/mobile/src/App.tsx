@@ -5,6 +5,7 @@ import {
   AppFeedback,
   AskHost,
   Button,
+  buzz,
   closeTopDialog,
   Dialog,
   ErrorBoundary,
@@ -70,6 +71,14 @@ export function App() {
     return () => {
       void listenerPromise.then((handle) => handle.remove());
     };
+  }, []);
+
+  useEffect(() => {
+    const ticked = (e: Event) => {
+      if (e.target instanceof HTMLInputElement && e.target.type === 'checkbox') buzz();
+    };
+    document.addEventListener('change', ticked);
+    return () => document.removeEventListener('change', ticked);
   }, []);
 
   useEffect(() => {

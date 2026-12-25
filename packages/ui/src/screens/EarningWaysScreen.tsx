@@ -10,7 +10,7 @@ import { Field, Input, Select, Textarea } from '../components/ui/FormControls';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 
-const STATUS_LABEL: Record<EarningWayStatus, string> = {
+export const EARNING_STATUS_LABEL: Record<EarningWayStatus, string> = {
   idea: 'Idea',
   exploring: 'Exploring',
   active: 'Active',
@@ -116,9 +116,9 @@ export function EarningWaysScreen() {
                     onChange={(e) => updateStatus(item.id, e.target.value as EarningWayStatus)}
                     className="h-8 !py-1 !text-xs"
                   >
-                    {(Object.keys(STATUS_LABEL) as EarningWayStatus[]).map((s) => (
+                    {(Object.keys(EARNING_STATUS_LABEL) as EarningWayStatus[]).map((s) => (
                       <option key={s} value={s}>
-                        {STATUS_LABEL[s]}
+                        {EARNING_STATUS_LABEL[s]}
                       </option>
                     ))}
                   </Select>
@@ -238,6 +238,21 @@ function GuideSection({ label, value, asList = false }: { label: string; value?:
   );
 }
 
+export function EarningGuide({ item }: { item: EarningWay }) {
+  return (
+    <div className="space-y-3">
+      <GuideSection label="Overview" value={item.guideOverview} />
+      <GuideSection label="Getting started" value={item.guideSteps} asList />
+      <GuideSection label="Skills needed" value={item.guideSkillsNeeded} />
+      <GuideSection label="Tools & platforms" value={item.guideTools} />
+      <GuideSection label="Timeline" value={item.guideTimeline} />
+      <GuideSection label="Income potential" value={item.guideIncomePotential} />
+      <GuideSection label="Common pitfalls" value={item.guidePitfalls} asList />
+      <GuideSection label="Resources to look into" value={item.guideResources} asList />
+    </div>
+  );
+}
+
 function EarningWayDetailDialog({ item, onClose }: { item: EarningWay; onClose: () => void }) {
   const { items, ensureGuide, regenerateGuide, updateNotes, guideLoadingIds } = useEarningWaysStore();
   const live = items.find((i) => i.id === item.id) ?? item;
@@ -264,14 +279,7 @@ function EarningWayDetailDialog({ item, onClose }: { item: EarningWay; onClose: 
           </div>
         ) : live.guideOverview ? (
           <div className="space-y-3 rounded-lg bg-background p-3">
-            <GuideSection label="Overview" value={live.guideOverview} />
-            <GuideSection label="Getting started" value={live.guideSteps} asList />
-            <GuideSection label="Skills needed" value={live.guideSkillsNeeded} />
-            <GuideSection label="Tools & platforms" value={live.guideTools} />
-            <GuideSection label="Timeline" value={live.guideTimeline} />
-            <GuideSection label="Income potential" value={live.guideIncomePotential} />
-            <GuideSection label="Common pitfalls" value={live.guidePitfalls} asList />
-            <GuideSection label="Resources to look into" value={live.guideResources} asList />
+            <EarningGuide item={live} />
             <Button variant="ghost" size="sm" onClick={() => regenerateGuide(item.id)}>
               <RefreshCw size={13} /> Regenerate
             </Button>

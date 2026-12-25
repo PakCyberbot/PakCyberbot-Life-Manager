@@ -23,6 +23,7 @@ import { TopThree } from '../../planner/ReviewPage';
 import { buildToday, formatDate, toLocalDateKey, formatMinutes, occurrenceTimeLabel, type DueItem, type Today } from '@life-manager/shared';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
+import { SwipeRow } from '../ui/SwipeRow';
 import { DueText } from '../ui/DueText';
 import { eventColor } from '../calendar/eventColors';
 
@@ -244,7 +245,7 @@ function DueRow({ item, onNavigate }: { item: DueItem; onNavigate: (s: TodayTarg
     if (item.kind === 'task') void useTasksStore.getState().setStatus(item.id, 'done');
     else void useMilestonesStore.getState().toggleMilestone(item.goalId!, item.id);
   };
-  return (
+  const row = (
     <div className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 hover:bg-background">
       {item.kind === 'goal' ? (
         <Target size={16} className="shrink-0 text-accentGoals" />
@@ -256,6 +257,14 @@ function DueRow({ item, onNavigate }: { item: DueItem; onNavigate: (s: TodayTarg
         {item.kind === 'milestone' && <Flag size={12} className="shrink-0 text-muted" aria-label="Milestone" />}
       </button>
       <DueText date={item.dueDate} className="shrink-0 text-xs text-muted" />
+    </div>
+  );
+  if (item.kind === 'goal') return row;
+  return (
+    <div className="-mx-2">
+      <SwipeRow onDone={finish} onDelete={item.kind === 'task' ? () => void useTasksStore.getState().removeTask(item.id) : undefined}>
+        <div className="px-2">{row}</div>
+      </SwipeRow>
     </div>
   );
 }

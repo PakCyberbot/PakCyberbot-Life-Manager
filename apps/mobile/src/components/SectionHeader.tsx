@@ -18,9 +18,9 @@ export function SectionHeader({
     <div className="mb-6 flex items-center gap-2">
       <button aria-label="Back" title="Back"
         onClick={onBack}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface"
+        className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-surface"
       >
-        <ChevronLeft size={18} />
+        <ChevronLeft size={20} />
       </button>
       <div className="min-w-0 flex-1">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>

@@ -10,19 +10,19 @@ import { Badge } from '../components/ui/Badge';
 import { AiRetry } from '../components/ui/AiRetry';
 import { EmptyState } from '../components/ui/EmptyState';
 
-const VERDICT_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
+export const VERDICT_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
   'Worth It': 'success',
   Mixed: 'warning',
   Skip: 'danger',
 };
 
-const ADDICTIVENESS_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
+export const ADDICTIVENESS_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
   low: 'success',
   medium: 'warning',
   high: 'danger',
 };
 
-const STATUS_LABEL: Record<EntertainmentStatus, string> = {
+export const ENTERTAINMENT_STATUS_LABEL: Record<EntertainmentStatus, string> = {
   considering: 'Considering',
   'in-progress': 'In progress',
   completed: 'Completed',
@@ -132,32 +132,7 @@ function EntertainmentCard({
           </div>
           <p className="text-xs leading-relaxed text-foreground/90">{item.reasoning}</p>
 
-          <div className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
-            {item.skillsImproved && (
-              <div className="flex items-start gap-1.5">
-                <TrendingUp size={13} className="mt-0.5 shrink-0 text-accentGoals" />
-                <span className="text-muted">{item.skillsImproved}</span>
-              </div>
-            )}
-            {item.timeCostEstimate && (
-              <div className="flex items-start gap-1.5">
-                <Clock size={13} className="mt-0.5 shrink-0 text-accentTasks" />
-                <span className="text-muted">{item.timeCostEstimate}</span>
-              </div>
-            )}
-            {item.benefits && (
-              <div className="flex items-start gap-1.5 sm:col-span-2">
-                <Zap size={13} className="mt-0.5 shrink-0 text-accentMoney" />
-                <span className="text-muted">{item.benefits}</span>
-              </div>
-            )}
-            {item.mentalEffects && (
-              <div className="flex items-start gap-1.5 sm:col-span-2">
-                <Brain size={13} className="mt-0.5 shrink-0 text-accentCalendar" />
-                <span className="text-muted">{item.mentalEffects}</span>
-              </div>
-            )}
-          </div>
+          <EntertainmentFacts item={item} />
         </div>
       ) : (
         <AiRetry message={error ?? 'No AI verdict yet.'} failed={!!error} onRetry={onRetry} />
@@ -170,9 +145,9 @@ function EntertainmentCard({
             onChange={(e) => onStatusChange(e.target.value as EntertainmentStatus)}
             className="h-8 !py-1 !text-xs"
           >
-            {(Object.keys(STATUS_LABEL) as EntertainmentStatus[]).map((s) => (
+            {(Object.keys(ENTERTAINMENT_STATUS_LABEL) as EntertainmentStatus[]).map((s) => (
               <option key={s} value={s}>
-                {STATUS_LABEL[s]}
+                {ENTERTAINMENT_STATUS_LABEL[s]}
               </option>
             ))}
           </Select>
@@ -187,6 +162,38 @@ function EntertainmentCard({
         className="text-xs"
       />
     </Card>
+  );
+}
+
+/** What it gives and what it costs. */
+export function EntertainmentFacts({ item }: { item: Entertainment }) {
+  return (
+    <div className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
+      {item.skillsImproved && (
+        <div className="flex items-start gap-1.5">
+          <TrendingUp size={13} className="mt-0.5 shrink-0 text-accentGoals" />
+          <span className="text-muted">{item.skillsImproved}</span>
+        </div>
+      )}
+      {item.timeCostEstimate && (
+        <div className="flex items-start gap-1.5">
+          <Clock size={13} className="mt-0.5 shrink-0 text-accentTasks" />
+          <span className="text-muted">{item.timeCostEstimate}</span>
+        </div>
+      )}
+      {item.benefits && (
+        <div className="flex items-start gap-1.5 sm:col-span-2">
+          <Zap size={13} className="mt-0.5 shrink-0 text-accentMoney" />
+          <span className="text-muted">{item.benefits}</span>
+        </div>
+      )}
+      {item.mentalEffects && (
+        <div className="flex items-start gap-1.5 sm:col-span-2">
+          <Brain size={13} className="mt-0.5 shrink-0 text-accentCalendar" />
+          <span className="text-muted">{item.mentalEffects}</span>
+        </div>
+      )}
+    </div>
   );
 }
 

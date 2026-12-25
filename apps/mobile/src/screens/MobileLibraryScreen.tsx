@@ -332,7 +332,7 @@ function BooksList({
     );
   }
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
       {books.map((b) => {
         const localPath = resolveLocalPath(b);
         const fileMissing = !!localPath && missingFileIds.has(b.id);
@@ -449,7 +449,7 @@ function VideosList({
     );
   }
   return (
-    <div className="space-y-2.5">
+    <div className="grid gap-2.5 md:grid-cols-2">
       {videos.map((v) => (
         <Card
           key={v.id}
@@ -526,7 +526,7 @@ function WebLinksList({
     );
   }
   return (
-    <div className="space-y-2.5">
+    <div className="grid gap-2.5 md:grid-cols-2">
       {webLinks.map((link) => (
         <Card
           key={link.id}

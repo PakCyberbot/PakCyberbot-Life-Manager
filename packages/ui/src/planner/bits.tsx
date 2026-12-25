@@ -50,7 +50,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 
 export function RowActions({ name, onEdit, onRemove }: { name: string; onEdit?: () => void; onRemove: () => void }) {
   return (
-    <span className="flex shrink-0">
+    <span className="row-actions flex shrink-0">
       {onEdit && (
         <button onClick={onEdit} aria-label={`Edit ${name}`} title="Edit" className="rounded-lg p-2 text-muted hover:text-foreground">
           <Pencil size={14} />

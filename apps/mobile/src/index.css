@@ -8,3 +8,31 @@ body {
   /* This app styles its own pressed states. */
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Fingers need more room than a mouse. Left alone: colour dots, switches (their tappable area grows
+   instead) and anything placed by hand, such as blocks in the week view. */
+button[data-size='sm'] {
+  height: 2.5rem;
+}
+button[data-size='icon'] {
+  height: 2.75rem;
+  width: 2.75rem;
+}
+main button:not([role='switch'], [data-size], .absolute, .w-7, .w-8),
+main select {
+  min-height: 2.5rem;
+}
+main button:not([role='switch'], [data-size], .absolute, .w-7, .w-8) {
+  min-width: 2.5rem;
+}
+main button[aria-label] > svg:only-child {
+  margin-inline: auto;
+}
+button[role='switch'] {
+  position: relative;
+}
+button[role='switch']::after {
+  content: '';
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}

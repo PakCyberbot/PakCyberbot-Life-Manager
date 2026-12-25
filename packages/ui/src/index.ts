@@ -60,3 +60,7 @@ export { PdfReader } from './library/PdfReader';
 export { ArticleReader } from './library/ArticleReader';
 export { BookProgress, NothingFound, PickDialog, ReadingStrip, TagList, TagsField, useLibraryView, useReadingPace } from './library/LibraryBits';
 export { AskHost } from './ai/AskDialog';
+export { SwipeRow } from './components/ui/SwipeRow';
+export { buzz, VIBRATION_OFF_KEY } from './lib/buzz';
+export { ADDICTIVENESS_TONE, ENTERTAINMENT_STATUS_LABEL, EntertainmentFacts, VERDICT_TONE } from './screens/EntertainmentScreen';
+export { EARNING_STATUS_LABEL, EarningGuide } from './screens/EarningWaysScreen';

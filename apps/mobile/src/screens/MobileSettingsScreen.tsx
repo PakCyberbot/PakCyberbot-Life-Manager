@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, BackupCard, DriveSyncCard, RemindersCard, TrashCard } from '@life-manager/ui';
+import { Card, CardContent, CardHeader, CardTitle, ThemePicker, SampleDataCard, sectionMeta, Switch, Button, Field, Select, Textarea, BackupCard, DriveSyncCard, RemindersCard, TrashCard, buzz, VIBRATION_OFF_KEY } from '@life-manager/ui';
 import { getApi, useSettingsStore } from '@life-manager/core';
 import type { ClockStyle, ClockTimeFormat } from '@life-manager/core';
 import { ExternalLink } from 'lucide-react';
@@ -11,7 +11,7 @@ export function MobileSettingsScreen({ onNavigate }: { onNavigate: (s: MobileScr
   return (
     <div>
       <SectionHeader title="Settings" onBack={() => onNavigate('more')} />
-      <div className="space-y-4">
+      <div className="space-y-4 md:mx-auto md:max-w-2xl">
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
@@ -19,6 +19,7 @@ export function MobileSettingsScreen({ onNavigate }: { onNavigate: (s: MobileScr
           <CardContent className="space-y-4">
             <ThemePicker />
             <PrivacyField />
+            <VibrationField />
             <ClockStyleField />
           </CardContent>
         </Card>
@@ -45,6 +46,28 @@ function PrivacyField() {
         <span className="block text-xs text-muted">Covers money and health numbers.</span>
       </p>
       <Switch checked={prefs.privacyMode} onChange={(on) => void setPref('privacyMode', on)} label="Privacy mode" />
+    </div>
+  );
+}
+
+function VibrationField() {
+  const [on, setOn] = useState(() => !localStorage.getItem(VIBRATION_OFF_KEY));
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="text-sm">
+        Vibration
+        <span className="block text-xs text-muted">A light tap when you tick or swipe something.</span>
+      </p>
+      <Switch
+        checked={on}
+        onChange={(next) => {
+          if (next) localStorage.removeItem(VIBRATION_OFF_KEY);
+          else localStorage.setItem(VIBRATION_OFF_KEY, '1');
+          setOn(next);
+          buzz();
+        }}
+        label="Vibration"
+      />
     </div>
   );
 }

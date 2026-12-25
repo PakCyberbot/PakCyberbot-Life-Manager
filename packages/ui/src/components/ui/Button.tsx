@@ -26,6 +26,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', ...props }, ref) => (
     <button
       ref={ref}
+      data-size={size}
       className={clsx(
         'inline-flex items-center font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none',
         variantClasses[variant],

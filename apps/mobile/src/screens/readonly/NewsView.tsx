@@ -82,7 +82,7 @@ export function NewsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => vo
               {(itemsByCategory[c.id] ?? []).length === 0 ? (
                 <p className="text-xs text-muted">{loadingByCategory[c.id] ? 'Fetching…' : 'Nothing cached yet — tap refresh.'}</p>
               ) : (
-                <div className="space-y-2">
+                <div className="grid gap-2 md:grid-cols-2">
                   {(itemsByCategory[c.id] ?? []).map((item) => (
                     <Card key={item.id}>
                       <CardHeader className="items-start p-3.5 pb-2">

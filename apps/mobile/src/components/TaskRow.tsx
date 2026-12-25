@@ -1,7 +1,7 @@
 import { BookOpen, FileWarning, Link2, Play } from 'lucide-react';
 import { getApi, useTasksStore, useUiFocusStore } from '@life-manager/core';
 import { type Task, type TaskPriority } from '@life-manager/shared';
-import { Badge, DueText } from '@life-manager/ui';
+import { Badge, DueText, SwipeRow } from '@life-manager/ui';
 import clsx from 'clsx';
 import type { MobileScreenId } from '../navigation';
 
@@ -45,14 +45,16 @@ export function TaskRow({
   const openable = !!task.linkType && !isFileLink;
   const Icon = task.linkType === 'book' ? BookOpen : task.linkType === 'video' ? Play : task.linkType === 'url' ? Link2 : null;
 
+  const { setStatus, removeTask } = useTasksStore.getState();
   return (
+    <SwipeRow onDone={() => void setStatus(task.id, task.status === 'done' ? 'todo' : 'done')} onDelete={() => void removeTask(task.id)}>
     <div className={clsx('flex items-center gap-2.5 rounded-lg bg-background px-3 py-2.5 text-sm', className)}>
       <label className="-my-2.5 -ml-3 flex shrink-0 items-center py-3 pl-3 pr-1">
         <input
           type="checkbox"
           checked={task.status === 'done'}
           aria-label={`Done: ${task.title}`}
-          onChange={(e) => useTasksStore.getState().setStatus(task.id, e.target.checked ? 'done' : 'todo')}
+          onChange={(e) => setStatus(task.id, e.target.checked ? 'done' : 'todo')}
           className="h-5 w-5 rounded border-border accent-current text-accentGoals"
         />
       </label>
@@ -76,5 +78,6 @@ export function TaskRow({
         Icon && <Icon size={14} className="shrink-0 text-accentGoals" />
       )}
     </div>
+    </SwipeRow>
   );
 }

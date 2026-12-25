@@ -122,7 +122,7 @@ export function GoalsView({ onNavigate }: { onNavigate: (s: MobileScreenId) => v
       {goals.length === 0 ? (
         <EmptyState icon={<Target size={24} />} title="No goals yet" description="Set some up on desktop and sync." />
       ) : (
-        <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-2">
           {goals.map((g) => (
             <Card key={g.id} onClick={() => setSelectedGoal(g)} className="cursor-pointer active:opacity-80">
               <CardHeader>
