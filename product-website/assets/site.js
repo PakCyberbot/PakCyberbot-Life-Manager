@@ -33,6 +33,17 @@
   }), { rootMargin: '-8% 0px' });
   $$('.spr').forEach((el) => { el.dataset.sheet = [...el.classList].find((c) => /^(pak|rift)-/.test(c)); seen.observe(el); });
 
+  /* Buy me a coffee: the link itself still works without the popup */
+  const coffee = $('.coffee');
+  if (coffee?.showModal) {
+    const cup = $('.spr i', coffee);
+    $$('[data-coffee]').forEach((a) => a.addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); coffee.showModal(); }));
+    // A sip, then a pause, for as long as the popup is open.
+    const pak = cup.parentElement; pak.classList.add('once'); let sip;
+    cup.addEventListener('animationend', () => { clearTimeout(sip); sip = setTimeout(() => { if (!coffee.open) return; pak.classList.remove('once', 'pak-drink'); void cup.offsetWidth; pak.classList.add('once', 'pak-drink'); }, 2600); });
+    coffee.addEventListener('click', (e) => { if (e.target === coffee || e.target.closest('button')) coffee.close(); });
+  }
+
   /* Videos: fetched when close, playing only while on screen */
   const load = (v) => { if (v.dataset.src) { v.src = v.dataset.src; delete v.dataset.src; } };
   const play = (v) => { load(v); if (!still) v.play().catch(() => {}); };

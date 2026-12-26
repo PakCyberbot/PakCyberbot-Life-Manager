@@ -191,6 +191,22 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: cente
 footer p { margin-right: auto; }
 footer a { color: #cfdbe9; min-height: 44px; display: inline-flex; align-items: center; }
 
+/* Buy me a coffee */
+.btn.cup { background: #ffdd00; color: #1c1600; }
+.btn.cup:hover { background: #ffe95c; }
+footer .btn.cup { min-height: 46px; padding: 10px 18px; font-size: 1rem; display: inline-flex; }
+.coffee { margin: auto; padding: 0; width: min(720px, 100% - 32px); max-height: calc(100dvh - 32px); border: 1.5px solid #2c6b4a; border-radius: 18px; background: var(--panel); color: var(--text); overflow: hidden auto; }
+.coffee[open] { display: grid; grid-template-columns: 230px minmax(0, 1fr); animation: arrive .22s ease-out; }
+.coffee::backdrop { background: rgb(3 8 14 / .78); }
+.coffee .mug { position: relative; min-height: 340px; background: #0b1530 url(img/night.webp) 62% 100% / auto 150%; }
+.coffee .spr { left: 50%; bottom: 26px; --s: .8; }
+.coffee .talk { padding: 34px 32px 32px; align-self: center; }
+.coffee h2 { font-size: 1.9rem; margin-bottom: 14px; }
+.coffee p { color: #c5d6cc; margin-bottom: 14px; }
+.coffee .btns { margin-top: 24px; }
+.coffee button { cursor: pointer; }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
+
 /* Download page */
 .dl { padding-top: calc(var(--nav) + clamp(40px, 6vw, 84px)); background: linear-gradient(180deg, var(--night), var(--deep) 760px); }
 .dl .open { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); align-items: end; gap: 24px; }
@@ -235,6 +251,10 @@ footer a { color: #cfdbe9; min-height: 44px; display: inline-flex; align-items: 
   .groups > section { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .map .notes { width: calc(100% - 40px); left: 20px; }
   .guard { height: 320px; }
+  .coffee[open] { grid-template-columns: minmax(0, 1fr); }
+  .coffee .mug { min-height: 210px; background-size: cover; }
+  .coffee .spr { --s: .5; bottom: 14px; }
+  .coffee .talk { padding: 24px 22px; }
   .dl .guy { display: none; }
   .end .duo .spr { --s: .56 !important; }
   .ai .frame { order: -1; }
@@ -243,6 +263,7 @@ footer a { color: #cfdbe9; min-height: 44px; display: inline-flex; align-items: 
 
 /* People who asked for less motion get still pages, not scenes */
 .still { scroll-behavior: auto; }
+.still .coffee[open] { animation: none; }
 .still .scene { height: auto; }
 .still .scene > .stage { position: relative; height: auto; min-height: 100svh; }
 .still .spr i, .still .spr.once i { animation: none; }
@@ -273,3 +294,4 @@ footer a { color: #cfdbe9; min-height: 44px; display: inline-flex; align-items: 
 .pak-phone { --img: url(chars/pak-phone.webp); --w: 404; --h: 362; --px: 220; --py: 355; --ms: 100; }
 .pak-celebrate { --img: url(chars/pak-celebrate.webp); --w: 390; --h: 377; --px: 194; --py: 358; --ms: 83; }
 .pak-greet { --img: url(chars/pak-greet.webp); --w: 387; --h: 361; --px: 206; --py: 354; --ms: 100; }
+.pak-drink { --img: url(chars/pak-drink.webp); --w: 360; --h: 362; --px: 186; --py: 357; --ms: 130; }

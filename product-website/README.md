@@ -2,24 +2,27 @@
 
 The public page for PakCyberbot Life Manager. Plain HTML, CSS and JavaScript: no build step and no outside scripts or fonts. Open `index.html` to look at it.
 
-## Put it online with GitHub Pages
+## How it gets online
 
-From the main folder of the repository, after committing your changes:
+`.github/workflows/website.yml` runs when something in this folder is pushed to `main`. It copies the folder to the `gh-pages` branch, and GitHub Pages shows that branch. Never edit `gh-pages` by hand: every run replaces it.
 
-```
-git subtree push --prefix product-website origin gh-pages
-```
+Address: `https://pakcyberbot.com/PakCyberbot-Life-Manager/`. The portfolio repository owns the domain, and GitHub serves this repository's page under it, at the repository's name. So **don't** add a `CNAME` file or a custom domain here.
 
-This copies only this folder to a branch called `gh-pages`. Then, once: GitHub → **Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`**. The page appears at `https://pakcyberbot.github.io/PakCyberbot-Life-Manager/`. Run the same command again after every change.
+Once, the first time:
 
-- The repository must be public, or visitors can't download anything (and Pages needs a paid plan for private ones).
-- With another address or your own domain, change it in the `og:image` lines and in the `<base>` line of `404.html`.
+1. Make the repository public (free accounts need that for Pages, and visitors need it to download the app).
+2. Push `main`, and wait until the "Website" run is green under **Actions**.
+3. **Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)` → Save.**
+4. If the page isn't there after a few minutes, start the workflow again: **Actions → Website → Run workflow**.
+
+If the repository gets another name, the address changes with it: update the `og:image` lines, and the `<base>` line of `404.html`.
 
 ## Change things
 
 - **Tutorial video**: put its YouTube id in `TUTORIAL` at the top of `assets/site.js`. The section appears by itself.
 - **New version**: the download page asks GitHub for the newest release and updates its links and sizes. The version, links, sizes and SHA-256 written in `download.html` are what people get when GitHub doesn't answer, so update them now and then (`certutil -hashfile <file> SHA256`), with "New in 2.1".
 - **Recordings** in `assets/video` show the real app with example data. Never record your own data for this page.
+- **Buy me a coffee**: the text of the popup is at the end of `index.html` and `download.html`. Without JavaScript the button goes straight to the coffee page.
 - **Characters** are rows of 8 frames in `assets/chars`; sizes and foot points are at the end of `assets/site.css`. PakCyberBot is never mirrored.
 - Visitors who asked their system for less motion get a still version of every scene.
 
