@@ -123,6 +123,10 @@ ul, ol { padding: 0; list-style: none; }
 .js .map .notes li { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; transition: opacity .25s; }
 .js .map .notes li.on { opacity: 1; }
 .build { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 80px); align-items: center; }
+.build.flip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.build .lead { margin-top: 18px; }
+.build figure { margin: 0; }
+.build figcaption { margin-top: 12px; font-size: .92rem; color: var(--soft); }
 .frame { border-radius: 14px; overflow: hidden; background: #0c0d11; box-shadow: 0 0 0 1px #2b3f35, 0 30px 80px rgb(0 0 0 / .5); }
 .frame video, .frame img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .dots { display: grid; gap: 14px; margin-top: 26px; }
@@ -242,7 +246,7 @@ footer .btn.cup { min-height: 46px; padding: 10px 18px; font-size: 1rem; display
   .desk .hello .lead { margin: 14px 0 20px; font-size: 1.05rem; line-height: 1.5; }
   .desk .hello small { margin-top: 12px; }
   .nag { width: 262px; min-height: 48px; padding: 8px 12px; font-size: .97rem; }
-  .hours, .build, .phone .row, .safe .open, .ai, .ask .cols, .dl .open, .picks, .news { grid-template-columns: minmax(0, 1fr); }
+  .hours, .build, .build.flip, .phone .row, .safe .open, .ai, .ask .cols, .dl .open, .picks, .news { grid-template-columns: minmax(0, 1fr); }
   .screen { grid-row: 1; top: calc(var(--nav) + 8px); margin: 40px 0 0; z-index: 4; }
   .dial { width: 92px; height: 92px; right: -6px; bottom: -44px; }
   .hour { min-height: 78vh; justify-content: flex-start; padding-top: 34vh; }
