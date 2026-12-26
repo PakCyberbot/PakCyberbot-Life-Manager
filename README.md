@@ -110,6 +110,7 @@ packages/ui/      Desktop's React screens/components, plus a few platform-neutra
 
 ## Documentation
 
+- **[product-website/README.md](product-website/README.md)**: the public product page, and how to put it on GitHub Pages
 - [structure.md](structure.md) — technical architecture, module roadmap, data models
 - [framework.md](framework.md) — the personal life-management methodology/values this app is built to serve (some AI features actually read from it at runtime)
 - [CLAUDE.md](CLAUDE.md) — orientation notes for AI coding assistants working in this repo, including the full release-cutting checklist

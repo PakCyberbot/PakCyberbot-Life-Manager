@@ -33,6 +33,7 @@ npm workspaces, 4 packages + 2 apps, all TypeScript, no build step for internal 
 - **packages/ui** — all React screens/components/theme for **desktop**. `apps/desktop` mounts `<App/>` from here. A handful of platform-neutral pieces (`ThemeProvider`, `ThemeToggle`, `TimeTableClock`, `renderPdfCoverFromBase64`, and the base `Card`/`Badge`/`Button`/`Dialog`/`EmptyState`/`ProgressBar`/form-control components) are also exported from `packages/ui/src/index.ts` specifically so `apps/mobile` can reuse them — mobile does **not** reuse desktop's screens (see the Mobile app section: different interaction model, different nav, not a replica).
 - **apps/desktop** — the primary, shipped app target. Electron main process (`electron/main.ts`), preload (`electron/preload.ts`), Drive sync logic (`electron/driveSync.ts`), AI features (`electron/ai/`), and the Vite renderer entry (`src/main.tsx` + `index.html`).
 - **apps/mobile** — Capacitor/Android companion, Phase 1 in progress. See the Mobile app section below.
+- **product-website** — the public product page: plain HTML/CSS/JS, no build, not a workspace. Published by copying the folder to a `gh-pages` branch; its own README has the command and what to update for a new release (version, links, SHA-256, "New in").
 
 ### Why sql.js instead of better-sqlite3
 
