@@ -19,7 +19,7 @@ If the repository gets another name, the address changes with it: update the `og
 
 ## Change things
 
-- **Tutorial video**: put its YouTube id in `TUTORIAL` at the top of `assets/site.js`. The section appears by itself.
+- **Tutorial video**: the section `#watch` in `index.html`. For a new video change its YouTube id (`data-yt` and the two links) and the picture `assets/img/tutorial.webp`. YouTube is contacted only after pressing play.
 - **New version**: the download page asks GitHub for the newest release and updates its links and sizes. The version, links, sizes and SHA-256 written in `download.html` are what people get when GitHub doesn't answer, so update them now and then (`certutil -hashfile <file> SHA256`), with "New in 2.1".
 - **Recordings** in `assets/video` show the real app with example data. Never record your own data for this page.
 - **Buy me a coffee**: the text of the popup is at the end of `index.html` and `download.html`. Without JavaScript the button goes straight to the coffee page.

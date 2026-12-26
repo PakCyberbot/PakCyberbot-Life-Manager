@@ -1,7 +1,5 @@
 // Everything that moves. Without this file the pages still read top to bottom.
 (() => {
-  // Paste the YouTube id of the tutorial here (the part after "v=") and the video appears on the page.
-  const TUTORIAL = '';
   const REPO = 'PakCyberbot/PakCyberbot-Life-Manager';
 
   const $ = (s, r = document) => r.querySelector(s);
@@ -145,9 +143,16 @@
   const resize = () => { size.forEach((f) => f()); ask(); };
   addEventListener('scroll', ask, { passive: true }); addEventListener('resize', resize); addEventListener('load', resize); document.fonts?.ready.then(resize); resize();
 
-  /* The tutorial, once it's on YouTube. Nothing is asked of YouTube before that. */
-  const watch = $('.watch');
-  if (watch && TUTORIAL) { watch.hidden = false; const f = document.createElement('iframe'); f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(TUTORIAL)}`; f.title = 'PakCyberbot Life Manager tutorial'; f.loading = 'lazy'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; watch.append(f); }
+  /* The tutorial: YouTube is asked for nothing until someone presses play. Without this file it's a plain link. */
+  const tour = $('.watch a[data-yt]');
+  tour?.addEventListener('click', (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const f = document.createElement('iframe');
+    f.src = `https://www.youtube-nocookie.com/embed/${tour.dataset.yt}?autoplay=1&rel=0`;
+    f.title = 'Life Manager tutorial'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.referrerPolicy = 'strict-origin-when-cross-origin';
+    tour.replaceWith(f); f.focus();
+  });
 
   /* Download page: point at the visitor's own system, and at the newest release when GitHub answers */
   const picks = $('.picks');

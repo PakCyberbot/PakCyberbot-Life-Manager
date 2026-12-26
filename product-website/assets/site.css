@@ -171,8 +171,15 @@ ul, ol { padding: 0; list-style: none; }
 .groups li .ico { color: var(--c, var(--green)); margin-top: 3px; }
 .groups li b { font-weight: 650; }
 .groups li span { color: var(--soft); display: block; font-size: 1rem; line-height: 1.5; }
-.watch { margin-top: 80px; }
-.watch iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 14px; margin-top: 28px; }
+.watch .wrap { max-width: min(1080px, 108vh); text-align: center; }
+.watch { scroll-margin-top: calc(40px - clamp(80px, 11vw, 160px)); }
+.watch .lead { margin: 16px auto 34px; }
+.watch .tv, .watch iframe { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 14px; overflow: hidden; background: #0c0d11; box-shadow: 0 0 0 1px #2b3f35, 0 30px 80px rgb(0 0 0 / .5); }
+.watch .tv img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.watch .play { position: absolute; inset: 0; margin: auto; width: clamp(64px, 9vw, 104px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: var(--on-green); box-shadow: 0 0 0 8px rgb(4 23 12 / .55); transition: transform .2s; }
+.watch .play .ico { width: 46%; height: 46%; fill: currentColor; margin-left: 6%; }
+.watch .tv:hover .play { transform: scale(1.08); }
+.watch small { display: block; margin-top: 18px; color: var(--soft); }
 
 /* 8. Questions and the end */
 .ask .cols { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 40px; }
